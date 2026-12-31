@@ -1,0 +1,486 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  getRedirectResult,
+  onAuthStateChanged,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+  type User,
+} from 'firebase/auth';
+import {
+  auth,
+  formatFriendlyFirestoreError,
+  googleProvider,
+  isAdminUser,
+  testFirestoreConnection,
+} from './lib/firebase';
+import {
+  ensureUserProfile,
+  fetchAllPublicData,
+  fetchUserAttempts,
+  saveAttemptAndProgress,
+  toggleLessonCompletion,
+} from './lib/firestoreData';
+import { shuffleArray } from './lib/sanitize';
+import { usePWAInstall } from './hooks/usePWAInstall';
+import { useOnlineStatus } from './hooks/useOnlineStatus';
+import type {
+  ActiveQuizSession,
+  AppConfigSync,
+  AttemptRecord,
+  CourseModule,
+  ExamDef,
+  LayoutMode,
+  Lesson,
+  NavTab,
+  Question,
+  QuizDef,
+  UserProfile,
+} from './types';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { AuthGate } from './components/AuthGate';
+import { NavigationShell } from './components/NavigationShell';
+import { SettingsSheet } from './components/SettingsSheet';
+import { ModulesView } from './components/ModulesView';
+import { PolycopsView } from './components/PolycopsView';
+import { QcmHubView } from './components/QcmHubView';
+import { QuizPlayer } from './components/QuizPlayer';
+import { AdminView } from './components/AdminView';
+
+function MonCahierApp() {
+  const pwa = usePWAInstall();
+  const isOnline = useOnlineStatus();
+
+  // Theme, layout, motion preferences
+  const [darkMode, setDarkMode] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('mc_theme');
+      if (saved === 'dark') return true;
+      if (saved === 'light') return false;
+      return window.matchMedia('(prefers-color-scheme: dark)').matches;
+    } catch {
+      return false;
+    }
+  });
+  const [layoutMode, setLayoutMode] = useState<LayoutMode>(() => {
+    try {
+      return localStorage.getItem('mc_layout') === 'grid' ? 'grid' : 'list';
+    } catch {
+      return 'list';
+    }
+  });
+  const [motionEnabled, setMotionEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('mc_motion') !== 'off';
+    } catch {
+      return true;
+    }
+  });
+
+  // Auth state
+  const [authReady, setAuthReady] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+
+  // Study data
+  const [modules, setModules] = useState<CourseModule[]>([]);
+  const [lessons, setLessons] = useState<Lesson[]>([]);
+  const [questions, setQuestions] = useState<Question[]>([]);
+  const [quizzes, setQuizzes] = useState<QuizDef[]>([]);
+  const [exams, setExams] = useState<ExamDef[]>([]);
+  const [syncConfig, setSyncConfig] = useState<AppConfigSync | null>(null);
+  const [attempts, setAttempts] = useState<AttemptRecord[]>([]);
+  const [dataLoading, setDataLoading] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+
+  // Navigation & overlays
+  const [activeTab, setActiveTab] = useState<NavTab>('modules');
+  const [polycopModuleId, setPolycopModuleId] = useState<string>('all');
+  const [qcmInitialModuleId, setQcmInitialModuleId] = useState<string | undefined>(undefined);
+  const [qcmInitialLessonId, setQcmInitialLessonId] = useState<string | undefined>(undefined);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [activeSession, setActiveSession] = useState<ActiveQuizSession | null>(null);
+
+  const adminAccess = useMemo(() => isAdminUser(user), [user]);
+
+  const completedLessonIds = useMemo(
+    () => new Set(profile?.completedLessonIds || []),
+    [profile?.completedLessonIds]
+  );
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => {
+      setToast((prev) => (prev === msg ? null : prev));
+    }, 3200);
+  }, []);
+
+  // Sync dark mode class & theme-color meta
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle('dark', darkMode);
+    document
+      .querySelector('meta[name="theme-color"]')
+      ?.setAttribute('content', darkMode ? '#06100C' : '#063226');
+    try {
+      localStorage.setItem('mc_theme', darkMode ? 'dark' : 'light');
+    } catch {
+      // ignore storage errors
+    }
+  }, [darkMode]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('mc_layout', layoutMode);
+    } catch {
+      // ignore
+    }
+  }, [layoutMode]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('reduce-motion', !motionEnabled);
+    try {
+      localStorage.setItem('mc_motion', motionEnabled ? 'on' : 'off');
+    } catch {
+      // ignore
+    }
+  }, [motionEnabled]);
+
+  // Listen to Firebase Auth state & resolve redirect fallback
+  useEffect(() => {
+    void testFirestoreConnection();
+    getRedirectResult(auth).catch((err) => {
+      console.warn('Redirect sign-in check:', err);
+    });
+
+    const unsub = onAuthStateChanged(auth, (nextUser) => {
+      setUser(nextUser);
+      setAuthReady(true);
+      if (!nextUser) {
+        setProfile(null);
+        setModules([]);
+        setLessons([]);
+        setQuestions([]);
+        setQuizzes([]);
+        setExams([]);
+        setAttempts([]);
+        setActiveSession(null);
+        if (activeTab === 'admin') setActiveTab('modules');
+      }
+    });
+    return () => unsub();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const loadStudyData = useCallback(
+    async (currentUser: User, isManualSync = false) => {
+      if (isManualSync) setSyncing(true);
+      else setDataLoading(true);
+
+      try {
+        const [publicData, userProfile, userAttempts] = await Promise.all([
+          fetchAllPublicData(),
+          ensureUserProfile(currentUser),
+          fetchUserAttempts(currentUser.uid),
+        ]);
+
+        setModules(publicData.modules);
+        setLessons(publicData.lessons);
+        setQuizzes(publicData.quizzes);
+        setExams(publicData.exams);
+        setQuestions(publicData.questions);
+        setSyncConfig(publicData.syncConfig);
+        setProfile(userProfile);
+        setAttempts(userAttempts);
+
+        if (isManualSync) {
+          showToast('Données synchronisées avec succès.');
+        }
+      } catch (err) {
+        showToast(formatFriendlyFirestoreError(err));
+      } finally {
+        setDataLoading(false);
+        setSyncing(false);
+      }
+    },
+    [showToast]
+  );
+
+  // Load Firestore data once authenticated
+  useEffect(() => {
+    if (!authReady || !user) return;
+    void loadStudyData(user, false);
+  }, [authReady, user, loadStudyData]);
+
+  // Google Sign-In (signInWithPopup with signInWithRedirect fallback)
+  const handleSignIn = async () => {
+    setAuthLoading(true);
+    setAuthError(null);
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code || '';
+      if (
+        code === 'auth/popup-blocked' ||
+        code === 'auth/operation-not-supported-in-this-environment'
+      ) {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirectErr) {
+          setAuthError(formatFriendlyFirestoreError(redirectErr));
+        }
+      } else if (code === 'auth/popup-closed-by-user') {
+        setAuthError('Fenêtre de connexion fermée avant la fin.');
+      } else {
+        setAuthError('Impossible de vous connecter avec Google. Réessayez.');
+      }
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    await signOut(auth);
+    setActiveTab('modules');
+    setActiveSession(null);
+  };
+
+  const handleOpenModule = (moduleId: string) => {
+    setPolycopModuleId(moduleId);
+    setActiveTab('polycops');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleToggleLessonComplete = async (lessonId: string, markDone: boolean) => {
+    if (!user || !profile) return;
+    // Optimistic local update
+    setProfile((prev) => {
+      if (!prev) return prev;
+      const set = new Set(prev.completedLessonIds);
+      if (markDone) set.add(lessonId);
+      else set.delete(lessonId);
+      return { ...prev, completedLessonIds: Array.from(set) };
+    });
+
+    try {
+      await toggleLessonCompletion(user.uid, lessonId, markDone);
+      showToast(markDone ? 'Leçon marquée comme lue.' : 'Leçon retirée des terminées.');
+    } catch (err) {
+      showToast(formatFriendlyFirestoreError(err));
+      // Revert if failed
+      setProfile((prev) => {
+        if (!prev) return prev;
+        const set = new Set(prev.completedLessonIds);
+        if (markDone) set.delete(lessonId);
+        else set.add(lessonId);
+        return { ...prev, completedLessonIds: Array.from(set) };
+      });
+    }
+  };
+
+  const handlePracticeLesson = (lesson: Lesson) => {
+    const lessonQuestions = questions.filter(
+      (q) => q.lessonId === lesson.id && q.options.length >= 2 && q.correctIndices.length >= 1
+    );
+    if (lessonQuestions.length > 0) {
+      setActiveSession({
+        id: `lesson_${lesson.id}_${Date.now()}`,
+        title: lesson.title,
+        subtitle: lesson.moduleTitle,
+        moduleId: lesson.moduleId,
+        lessonId: lesson.id,
+        source: 'bank',
+        isMockExam: false,
+        questions: shuffleArray(lessonQuestions).slice(0, 20),
+        startedAtMs: Date.now(),
+      });
+      return;
+    }
+
+    // Otherwise open QCM hub pre-filtered to this lesson's module
+    setQcmInitialModuleId(lesson.moduleId);
+    setQcmInitialLessonId(lesson.id);
+    setActiveTab('qcm');
+    showToast('Configurez une série depuis la banque QCM pour ce module.');
+  };
+
+  const handleSaveQuizAttempt = async (result: {
+    score: number;
+    total: number;
+    answeredCount: number;
+    answersMap: Record<string, number[]>;
+  }) => {
+    if (!user || !activeSession) return;
+    const saved = await saveAttemptAndProgress({
+      uid: user.uid,
+      displayName: profile?.displayName || user.displayName || 'Étudiant',
+      quizId: activeSession.id,
+      title: activeSession.title,
+      moduleId: activeSession.moduleId,
+      lessonId: activeSession.lessonId,
+      score: result.score,
+      total: result.total,
+      answeredCount: result.answeredCount,
+      source: activeSession.source,
+      answersMap: result.answersMap,
+    });
+    setAttempts((prev) => [saved, ...prev]);
+  };
+
+  // Boot loading screen
+  if (!authReady) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-[var(--bg)]">
+        <div className="flex flex-col items-center gap-4">
+          <img src="/icon.svg" alt="Mon Cahier" className="h-14 w-14 rounded-2xl shadow-md" />
+          <div className="h-6 w-6 animate-spin rounded-full border-2 border-[var(--primary)] border-t-transparent" />
+        </div>
+      </div>
+    );
+  }
+
+  // Require Google Sign-In
+  if (!user) {
+    return (
+      <AuthGate
+        onSignIn={handleSignIn}
+        loading={authLoading}
+        error={authError}
+        isOnline={isOnline}
+        pwa={pwa}
+      />
+    );
+  }
+
+  // Focus-Mode Quiz Player (Hides sidebar, top bar & floating capsule)
+  if (activeSession) {
+    return (
+      <QuizPlayer
+        session={activeSession}
+        onExit={() => setActiveSession(null)}
+        onSaveAttempt={handleSaveQuizAttempt}
+      />
+    );
+  }
+
+  return (
+    <>
+      <NavigationShell
+        activeTab={activeTab}
+        onSelectTab={(tab) => {
+          if (tab === 'admin' && !adminAccess) return;
+          setActiveTab(tab);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        isAdmin={adminAccess}
+        isOnline={isOnline}
+        syncing={syncing}
+        onSync={() => void loadStudyData(user, true)}
+        onOpenSettings={() => setSettingsOpen(true)}
+        profile={profile}
+        photoURL={user.photoURL}
+        pwa={pwa}
+      >
+        {dataLoading && modules.length === 0 ? (
+          <div className="space-y-4">
+            <div className="h-44 animate-pulse rounded-[28px] bg-[var(--surface-variant)]" />
+            <div className="h-24 animate-pulse rounded-[24px] bg-[var(--surface)]" />
+            <div className="h-24 animate-pulse rounded-[24px] bg-[var(--surface)]" />
+            <div className="h-24 animate-pulse rounded-[24px] bg-[var(--surface)]" />
+          </div>
+        ) : activeTab === 'modules' ? (
+          <ModulesView
+            modules={modules}
+            lessons={lessons}
+            completedLessonIds={completedLessonIds}
+            layoutMode={layoutMode}
+            onSetLayoutMode={setLayoutMode}
+            onOpenModule={handleOpenModule}
+          />
+        ) : activeTab === 'polycops' ? (
+          <PolycopsView
+            modules={modules}
+            lessons={lessons}
+            completedLessonIds={completedLessonIds}
+            selectedModuleId={polycopModuleId}
+            onChangeModuleId={setPolycopModuleId}
+            onToggleComplete={handleToggleLessonComplete}
+            onPracticeLesson={handlePracticeLesson}
+          />
+        ) : activeTab === 'qcm' ? (
+          <QcmHubView
+            modules={modules}
+            lessons={lessons}
+            questions={questions}
+            quizzes={quizzes}
+            exams={exams}
+            attempts={attempts}
+            isAdmin={adminAccess}
+            initialModuleId={qcmInitialModuleId}
+            initialLessonId={qcmInitialLessonId}
+            onStartSession={(session) => {
+              setActiveSession(session);
+              window.scrollTo({ top: 0, behavior: 'auto' });
+            }}
+          />
+        ) : activeTab === 'admin' && adminAccess ? (
+          <AdminView
+            adminEmail={user.email || ''}
+            modules={modules}
+            lessons={lessons}
+            questions={questions}
+            questionsVersion={syncConfig?.questionsVersion}
+            onImportSuccess={() => loadStudyData(user, false)}
+          />
+        ) : null}
+      </NavigationShell>
+
+      <SettingsSheet
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        profile={profile}
+        photoURL={user.photoURL}
+        isAdmin={adminAccess}
+        completedCount={completedLessonIds.size}
+        totalLessons={lessons.length}
+        attemptCount={attempts.length}
+        darkMode={darkMode}
+        onToggleDarkMode={() => setDarkMode((prev) => !prev)}
+        layoutMode={layoutMode}
+        onSetLayoutMode={setLayoutMode}
+        motionEnabled={motionEnabled}
+        onToggleMotion={() => setMotionEnabled((prev) => !prev)}
+        syncing={syncing}
+        onSync={() => void loadStudyData(user, true)}
+        onSignOut={() => void handleSignOut()}
+        pwa={pwa}
+      />
+
+      {toast && (
+        <div
+          role="status"
+          className="fixed bottom-24 left-1/2 z-50 -translate-x-1/2 rounded-2xl border border-[#D4AF6A]/45 bg-[#063226] px-5 py-3 text-sm font-medium text-[#FFFEFA] shadow-xl sm:bottom-6"
+        >
+          {toast}
+        </div>
+      )}
+    </>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <MonCahierApp />
+    </ErrorBoundary>
+  );
+}

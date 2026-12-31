@@ -1,0 +1,305 @@
+import React, { useState } from 'react';
+import {
+  BookOpen,
+  ClipboardCheck,
+  Download,
+  FileText,
+  RefreshCw,
+  ShieldCheck,
+  Smartphone,
+  WifiOff,
+} from 'lucide-react';
+import type { NavTab, UserProfile } from '../types';
+import { IOSInstallHint } from './IOSInstallHint';
+
+interface NavigationShellProps {
+  activeTab: NavTab;
+  onSelectTab: (tab: NavTab) => void;
+  isAdmin: boolean;
+  isOnline: boolean;
+  syncing: boolean;
+  onSync: () => void;
+  onOpenSettings: () => void;
+  profile: UserProfile | null;
+  photoURL?: string | null;
+  pwa: {
+    isInstallable: boolean;
+    isInstalled: boolean;
+    isIOS: boolean;
+    install: () => Promise<boolean>;
+  };
+  children: React.ReactNode;
+}
+
+export const NavigationShell: React.FC<NavigationShellProps> = ({
+  activeTab,
+  onSelectTab,
+  isAdmin,
+  isOnline,
+  syncing,
+  onSync,
+  onOpenSettings,
+  profile,
+  photoURL,
+  pwa,
+  children,
+}) => {
+  const [showIOS, setShowIOS] = useState(false);
+
+  const navItems: { id: NavTab; label: string; shortLabel: string; icon: React.ComponentType<{ className?: string }> }[] = [
+    { id: 'modules', label: 'Modules', shortLabel: 'Modules', icon: BookOpen },
+    { id: 'polycops', label: 'Polycops', shortLabel: 'Polycops', icon: FileText },
+    { id: 'qcm', label: 'QCM & Examens', shortLabel: 'QCM', icon: ClipboardCheck },
+    ...(isAdmin
+      ? [{ id: 'admin' as NavTab, label: 'Admin', shortLabel: 'Admin', icon: ShieldCheck }]
+      : []),
+  ];
+
+  const handleInstall = () => {
+    if (pwa.isInstallable) {
+      void pwa.install();
+    } else if (pwa.isIOS) {
+      setShowIOS(true);
+    }
+  };
+
+  return (
+    <div className="min-h-dvh bg-[var(--bg)] text-[var(--ink)]">
+      {/* Desktop Fixed Left Liquid Glass Sidebar (>= 1024px) */}
+      <aside className="liquid-glass fixed inset-y-0 left-0 z-40 hidden w-[264px] flex-col border-y-0 border-l-0 lg:flex">
+        <div className="flex h-full flex-col px-4 py-6">
+          {/* Brand */}
+          <button
+            type="button"
+            onClick={() => onSelectTab('modules')}
+            className="flex items-center gap-3 rounded-2xl px-2 py-1.5 text-left transition hover:bg-[var(--primary-soft)]/50"
+          >
+            <img
+              src="/icon.svg"
+              alt="Mon Cahier"
+              className="h-10 w-10 shrink-0 rounded-xl border border-[var(--gold)]/35 shadow-sm"
+            />
+            <span className="font-display text-lg font-bold tracking-tight text-[var(--ink)] whitespace-nowrap">
+              Mon Cahier
+            </span>
+          </button>
+
+          {/* Primary Navigation */}
+          <nav className="mt-8 flex-1 space-y-1.5" aria-label="Navigation principale">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => onSelectTab(item.id)}
+                  className={`flex min-h-[48px] w-full items-center gap-3 rounded-2xl px-3.5 text-sm font-semibold transition whitespace-nowrap ${
+                    active
+                      ? 'bg-[var(--primary)] text-[var(--on-primary)] shadow-sm'
+                      : 'text-[var(--muted)] hover:bg-[var(--surface-variant)]/75 hover:text-[var(--ink)]'
+                  }`}
+                >
+                  <Icon className="h-[19px] w-[19px] shrink-0" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Actions: Install & Sync */}
+          <div className="space-y-2 border-t border-[var(--outline-soft)] pt-4">
+            {!pwa.isInstalled && (pwa.isInstallable || pwa.isIOS) && (
+              <button
+                type="button"
+                onClick={handleInstall}
+                className="flex min-h-[48px] w-full items-center gap-3 rounded-2xl border border-[var(--gold)]/50 bg-[var(--gold-soft)] px-3.5 text-sm font-semibold text-[var(--gold-ink)] transition hover:opacity-92 whitespace-nowrap"
+              >
+                {pwa.isInstallable ? (
+                  <Download className="h-[18px] w-[18px] shrink-0" />
+                ) : (
+                  <Smartphone className="h-[18px] w-[18px] shrink-0" />
+                )}
+                <span>{pwa.isInstallable ? 'Installer l’app' : 'Installer (iOS)'}</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={onSync}
+              disabled={syncing}
+              className="flex min-h-[48px] w-full items-center gap-3 rounded-2xl border border-[var(--outline-soft)] bg-[var(--surface)]/70 px-3.5 text-sm font-medium text-[var(--muted)] transition hover:border-[var(--primary)]/40 hover:text-[var(--ink)] disabled:opacity-60 whitespace-nowrap"
+            >
+              <RefreshCw
+                className={`h-[18px] w-[18px] shrink-0 ${syncing ? 'animate-spin text-[var(--primary)]' : ''}`}
+              />
+              <span>{syncing ? 'Synchronisation…' : 'Synchroniser'}</span>
+            </button>
+
+            {/* User Avatar Card */}
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="mt-2 flex min-h-[58px] w-full items-center gap-3 rounded-2xl border border-[var(--outline-soft)] bg-[var(--surface)] px-3 py-2 text-left transition hover:border-[var(--gold)]"
+            >
+              {photoURL ? (
+                <img
+                  src={photoURL}
+                  alt={profile?.displayName || 'Profil'}
+                  referrerPolicy="no-referrer"
+                  className="h-9 w-9 shrink-0 rounded-xl object-cover"
+                />
+              ) : (
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#063226] text-xs font-bold text-[#F2D79A]">
+                  {profile?.initials || 'MC'}
+                </div>
+              )}
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-semibold text-[var(--ink)]">
+                  {profile?.displayName || 'Profil'}
+                </p>
+                <p className="truncate text-[11px] text-[var(--subtle)]">Paramètres & compte</p>
+              </div>
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      {/* Tablet Sticky Glass Top Bar (640px – 1023px) */}
+      <header className="liquid-glass sticky top-0 z-30 hidden h-16 items-center justify-between gap-6 border-x-0 border-t-0 px-6 sm:flex lg:hidden">
+        <button
+          type="button"
+          onClick={() => onSelectTab('modules')}
+          className="font-display text-lg font-bold tracking-tight text-[var(--ink)] whitespace-nowrap shrink-0"
+        >
+          Mon Cahier
+        </button>
+
+        <nav className="flex items-center gap-5" aria-label="Navigation tablette">
+          {navItems.map((item) => {
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onSelectTab(item.id)}
+                className={`min-h-[44px] border-b-2 px-1 text-sm font-semibold transition whitespace-nowrap shrink-0 ${
+                  active
+                    ? 'border-[var(--primary)] text-[var(--primary)]'
+                    : 'border-transparent text-[var(--muted)] hover:text-[var(--ink)]'
+                }`}
+              >
+                {item.shortLabel}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            aria-label="Ouvrir les paramètres"
+            className="flex h-11 w-11 items-center justify-center rounded-2xl transition hover:opacity-90"
+          >
+            {photoURL ? (
+              <img
+                src={photoURL}
+                alt={profile?.displayName || 'Profil'}
+                referrerPolicy="no-referrer"
+                className="h-9 w-9 rounded-xl border border-[var(--gold)]/45 object-cover"
+              />
+            ) : (
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#063226] text-xs font-bold text-[#F2D79A]">
+                {profile?.initials || 'MC'}
+              </div>
+            )}
+          </button>
+        </div>
+      </header>
+
+      {/* Mobile Compact Header (< 640px) */}
+      <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-4 border-b border-[var(--outline-soft)] bg-[var(--bg)]/85 px-4 backdrop-blur-xl sm:hidden">
+        <button
+          type="button"
+          onClick={() => onSelectTab('modules')}
+          className="font-display text-lg font-bold tracking-tight text-[var(--ink)] whitespace-nowrap shrink-0"
+        >
+          Mon Cahier
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          aria-label="Ouvrir les paramètres et le profil"
+          className="flex h-11 w-11 items-center justify-center rounded-2xl shrink-0"
+        >
+          {photoURL ? (
+            <img
+              src={photoURL}
+              alt={profile?.displayName || 'Profil'}
+              referrerPolicy="no-referrer"
+              className="h-9 w-9 rounded-xl border border-[var(--gold)]/45 object-cover"
+            />
+          ) : (
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#063226] text-xs font-bold text-[#F2D79A]">
+              {profile?.initials || 'MC'}
+            </div>
+          )}
+        </button>
+      </header>
+
+      {/* Offline Banner */}
+      {!isOnline && (
+        <div className="lg:pl-[264px]">
+          <div className="mx-auto max-w-[1180px] px-4 pt-3 sm:px-6 lg:px-8">
+            <div className="flex items-center gap-2.5 rounded-2xl border border-[var(--warning)]/40 bg-[var(--warning-soft)] px-4 py-2.5 text-xs font-semibold text-[var(--warning)]">
+              <WifiOff className="h-4 w-4 shrink-0" />
+              <span>Mode hors ligne — Lecture et quiz disponibles depuis le cache local.</span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Main Content Area */}
+      <main className="lg:pl-[264px]">
+        <div className="mx-auto w-full max-w-[1180px] px-4 pt-5 pb-28 sm:px-6 sm:pb-12 lg:px-8 lg:py-7">
+          {children}
+        </div>
+      </main>
+
+      {/* Mobile Floating iPhone-style Liquid Glass Bottom Capsule (< 640px) */}
+      <nav
+        aria-label="Navigation mobile"
+        style={{
+          bottom: 'max(14px, env(safe-area-inset-bottom))',
+        }}
+        className="liquid-capsule fixed left-4 right-4 z-40 flex h-[66px] items-center justify-around rounded-[32px] px-2 sm:hidden"
+      >
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          const active = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => onSelectTab(item.id)}
+              className={`flex min-h-[48px] flex-1 flex-col items-center justify-center gap-0.5 rounded-[24px] px-2 transition ${
+                active
+                  ? 'bg-[var(--primary)]/14 text-[var(--primary)]'
+                  : 'text-[var(--subtle)] active:scale-95'
+              }`}
+            >
+              <Icon className="h-[20px] w-[20px]" />
+              <span className="text-[11px] font-semibold leading-none whitespace-nowrap">
+                {item.shortLabel}
+              </span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {showIOS && <IOSInstallHint onClose={() => setShowIOS(false)} />}
+    </div>
+  );
+};
