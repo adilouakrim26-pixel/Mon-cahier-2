@@ -10,6 +10,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import type { NavTab, UserProfile } from '../types';
+import { useScrollDirection } from '../hooks/useScrollDirection';
 import { IOSInstallHint } from './IOSInstallHint';
 
 interface NavigationShellProps {
@@ -45,8 +46,14 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
   children,
 }) => {
   const [showIOS, setShowIOS] = useState(false);
+  const headerHidden = useScrollDirection(64);
 
-  const navItems: { id: NavTab; label: string; shortLabel: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  const navItems: {
+    id: NavTab;
+    label: string;
+    shortLabel: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }[] = [
     { id: 'modules', label: 'Modules', shortLabel: 'Modules', icon: BookOpen },
     { id: 'polycops', label: 'Polycops', shortLabel: 'Polycops', icon: FileText },
     { id: 'qcm', label: 'QCM & Examens', shortLabel: 'QCM', icon: ClipboardCheck },
@@ -54,6 +61,11 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
       ? [{ id: 'admin' as NavTab, label: 'Admin', shortLabel: 'Admin', icon: ShieldCheck }]
       : []),
   ];
+
+  const activeIdx = Math.max(
+    0,
+    navItems.findIndex((item) => item.id === activeTab)
+  );
 
   const handleInstall = () => {
     if (pwa.isInstallable) {
@@ -68,7 +80,6 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
       {/* Desktop Fixed Left Liquid Glass Sidebar (>= 1024px) */}
       <aside className="liquid-glass fixed inset-y-0 left-0 z-40 hidden w-[264px] flex-col border-y-0 border-l-0 lg:flex">
         <div className="flex h-full flex-col px-4 py-6">
-          {/* Brand */}
           <button
             type="button"
             onClick={() => onSelectTab('modules')}
@@ -84,7 +95,6 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
             </span>
           </button>
 
-          {/* Primary Navigation */}
           <nav className="mt-8 flex-1 space-y-1.5" aria-label="Navigation principale">
             {navItems.map((item) => {
               const Icon = item.icon;
@@ -107,7 +117,6 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
             })}
           </nav>
 
-          {/* Actions: Install & Sync */}
           <div className="space-y-2 border-t border-[var(--outline-soft)] pt-4">
             {!pwa.isInstalled && (pwa.isInstallable || pwa.isIOS) && (
               <button
@@ -128,15 +137,16 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
               type="button"
               onClick={onSync}
               disabled={syncing}
-              className="flex min-h-[48px] w-full items-center gap-3 rounded-2xl border border-[var(--outline-soft)] bg-[var(--surface)]/70 px-3.5 text-sm font-medium text-[var(--muted)] transition hover:border-[var(--primary)]/40 hover:text-[var(--ink)] disabled:opacity-60 whitespace-nowrap"
+              className="flex min-h-[48px] w-full items-center gap-3 rounded-2xl border border-[var(--outline-soft)] bg-[var(--surface)]/75 px-3.5 text-sm font-medium text-[var(--muted)] transition hover:border-[var(--primary)]/40 hover:text-[var(--ink)] disabled:opacity-60 whitespace-nowrap"
             >
               <RefreshCw
-                className={`h-[18px] w-[18px] shrink-0 ${syncing ? 'animate-spin text-[var(--primary)]' : ''}`}
+                className={`h-[18px] w-[18px] shrink-0 ${
+                  syncing ? 'animate-spin text-[var(--primary)]' : ''
+                }`}
               />
               <span>{syncing ? 'Synchronisation…' : 'Synchroniser'}</span>
             </button>
 
-            {/* User Avatar Card */}
             <button
               type="button"
               onClick={onOpenSettings}
@@ -165,42 +175,47 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
         </div>
       </aside>
 
-      {/* Tablet Sticky Glass Top Bar (640px – 1023px) */}
-      <header className="liquid-glass sticky top-0 z-30 hidden h-16 items-center justify-between gap-6 border-x-0 border-t-0 px-6 sm:flex lg:hidden">
-        <button
-          type="button"
-          onClick={() => onSelectTab('modules')}
-          className="font-display text-lg font-bold tracking-tight text-[var(--ink)] whitespace-nowrap shrink-0"
-        >
-          Mon Cahier
-        </button>
+      {/* Tablet Auto-Hiding Sticky Glass Top Bar (640px – 1023px) */}
+      <header
+        style={{ paddingTop: 'env(safe-area-inset-top)' }}
+        className={`liquid-glass sticky top-0 z-30 hidden border-x-0 border-t-0 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] sm:block lg:hidden ${
+          headerHidden ? '-translate-y-full opacity-0 pointer-events-none' : 'translate-y-0 opacity-100'
+        }`}
+      >
+        <div className="flex h-16 items-center justify-between gap-6 px-6">
+          <button
+            type="button"
+            onClick={() => onSelectTab('modules')}
+            className="font-display text-lg font-bold tracking-tight text-[var(--ink)] whitespace-nowrap shrink-0"
+          >
+            Mon Cahier
+          </button>
 
-        <nav className="flex items-center gap-5" aria-label="Navigation tablette">
-          {navItems.map((item) => {
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => onSelectTab(item.id)}
-                className={`min-h-[44px] border-b-2 px-1 text-sm font-semibold transition whitespace-nowrap shrink-0 ${
-                  active
-                    ? 'border-[var(--primary)] text-[var(--primary)]'
-                    : 'border-transparent text-[var(--muted)] hover:text-[var(--ink)]'
-                }`}
-              >
-                {item.shortLabel}
-              </button>
-            );
-          })}
-        </nav>
+          <nav className="flex items-center gap-5" aria-label="Navigation tablette">
+            {navItems.map((item) => {
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => onSelectTab(item.id)}
+                  className={`min-h-[44px] border-b-2 px-1 text-sm font-semibold transition whitespace-nowrap shrink-0 ${
+                    active
+                      ? 'border-[var(--primary)] text-[var(--primary)]'
+                      : 'border-transparent text-[var(--muted)] hover:text-[var(--ink)]'
+                  }`}
+                >
+                  {item.shortLabel}
+                </button>
+              );
+            })}
+          </nav>
 
-        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={onOpenSettings}
             aria-label="Ouvrir les paramètres"
-            className="flex h-11 w-11 items-center justify-center rounded-2xl transition hover:opacity-90"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl transition hover:opacity-90"
           >
             {photoURL ? (
               <img
@@ -218,35 +233,49 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
         </div>
       </header>
 
-      {/* Mobile Compact Header (< 640px) */}
-      <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-4 border-b border-[var(--outline-soft)] bg-[var(--bg)]/85 px-4 backdrop-blur-xl sm:hidden">
-        <button
-          type="button"
-          onClick={() => onSelectTab('modules')}
-          className="font-display text-lg font-bold tracking-tight text-[var(--ink)] whitespace-nowrap shrink-0"
-        >
-          Mon Cahier
-        </button>
+      {/* Mobile Safe-Area Shield so battery/clock/signal ALWAYS stay clearly visible */}
+      <div
+        aria-hidden="true"
+        style={{ height: 'env(safe-area-inset-top)' }}
+        className="fixed inset-x-0 top-0 z-40 bg-[var(--bg)] sm:hidden"
+      />
 
-        <button
-          type="button"
-          onClick={onOpenSettings}
-          aria-label="Ouvrir les paramètres et le profil"
-          className="flex h-11 w-11 items-center justify-center rounded-2xl shrink-0"
-        >
-          {photoURL ? (
-            <img
-              src={photoURL}
-              alt={profile?.displayName || 'Profil'}
-              referrerPolicy="no-referrer"
-              className="h-9 w-9 rounded-xl border border-[var(--gold)]/45 object-cover"
-            />
-          ) : (
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#063226] text-xs font-bold text-[#F2D79A]">
-              {profile?.initials || 'MC'}
-            </div>
-          )}
-        </button>
+      {/* Mobile Auto-Hiding Compact Header (< 640px) */}
+      <header
+        style={{ paddingTop: 'env(safe-area-inset-top)' }}
+        className={`sticky top-0 z-30 border-b border-[var(--outline-soft)] bg-[var(--bg)]/88 backdrop-blur-xl transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] sm:hidden ${
+          headerHidden ? '-translate-y-full opacity-0 pointer-events-none' : 'translate-y-0 opacity-100'
+        }`}
+      >
+        <div className="flex h-14 items-center justify-between gap-4 px-4">
+          <button
+            type="button"
+            onClick={() => onSelectTab('modules')}
+            className="font-display text-lg font-bold tracking-tight text-[var(--ink)] whitespace-nowrap shrink-0"
+          >
+            Mon Cahier
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            aria-label="Ouvrir les paramètres et le profil"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl transition active:scale-95"
+          >
+            {photoURL ? (
+              <img
+                src={photoURL}
+                alt={profile?.displayName || 'Profil'}
+                referrerPolicy="no-referrer"
+                className="h-9 w-9 rounded-xl border border-[var(--gold)]/45 object-cover"
+              />
+            ) : (
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#063226] text-xs font-bold text-[#F2D79A]">
+                {profile?.initials || 'MC'}
+              </div>
+            )}
+          </button>
+        </div>
       </header>
 
       {/* Offline Banner */}
@@ -263,40 +292,52 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
 
       {/* Main Content Area */}
       <main className="lg:pl-[264px]">
-        <div className="mx-auto w-full max-w-[1180px] px-4 pt-5 pb-28 sm:px-6 sm:pb-12 lg:px-8 lg:py-7">
+        <div className="mx-auto w-full max-w-[1180px] px-4 pt-4 pb-28 sm:px-6 sm:pb-12 lg:px-8 lg:py-7">
           {children}
         </div>
       </main>
 
-      {/* Mobile Floating iPhone-style Liquid Glass Bottom Capsule (< 640px) */}
+      {/* Mobile Floating iPhone-style Liquid Glass Bottom Capsule with sliding indicator */}
       <nav
         aria-label="Navigation mobile"
         style={{
           bottom: 'max(14px, env(safe-area-inset-bottom))',
         }}
-        className="liquid-capsule fixed left-4 right-4 z-40 flex h-[66px] items-center justify-around rounded-[32px] px-2 sm:hidden"
+        className="liquid-capsule fixed left-4 right-4 z-40 h-[66px] rounded-[33px] p-1.5 sm:hidden"
       >
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const active = activeTab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => onSelectTab(item.id)}
-              className={`flex min-h-[48px] flex-1 flex-col items-center justify-center gap-0.5 rounded-[24px] px-2 transition ${
-                active
-                  ? 'bg-[var(--primary)]/14 text-[var(--primary)]'
-                  : 'text-[var(--subtle)] active:scale-95'
-              }`}
-            >
-              <Icon className="h-[20px] w-[20px]" />
-              <span className="text-[11px] font-semibold leading-none whitespace-nowrap">
-                {item.shortLabel}
-              </span>
-            </button>
-          );
-        })}
+        <div className="relative flex h-full w-full items-center">
+          {/* Smooth sliding glass active pill */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 left-0 rounded-[27px] bg-[var(--primary)]/14 shadow-[inset_0_1px_0_rgba(255,255,255,0.65)] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] dark:bg-[var(--primary)]/20 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]"
+            style={{
+              width: `${100 / navItems.length}%`,
+              transform: `translate3d(${activeIdx * 100}%, 0, 0)`,
+            }}
+          />
+
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onSelectTab(item.id)}
+                className={`relative z-10 flex min-h-[48px] flex-1 flex-col items-center justify-center gap-0.5 rounded-[27px] px-2 transition-colors duration-200 ${
+                  active
+                    ? 'text-[var(--primary)]'
+                    : 'text-[var(--subtle)] active:scale-95'
+                }`}
+              >
+                <Icon className="h-[20px] w-[20px]" />
+                <span className="text-[11px] font-semibold leading-none whitespace-nowrap">
+                  {item.shortLabel}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </nav>
 
       {showIOS && <IOSInstallHint onClose={() => setShowIOS(false)} />}

@@ -209,7 +209,7 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
   const path = `users/${user.uid}`;
   try {
     const snap = await getDoc(userRef);
-    const displayName = user.displayName || user.email?.split('@')[0] || 'Étudiant ISPITS';
+    const displayName = user.displayName || user.email?.split('@')[0] || 'Étudiant UM6SS';
     const initials = computeInitials(displayName, user.email);
     const email = user.email || '';
 

@@ -1,14 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronRight, LayoutGrid, List, Search, X } from 'lucide-react';
-import type { CourseModule, LayoutMode, Lesson } from '../types';
+import { ChevronRight, Search, X } from 'lucide-react';
+import type { CourseModule, Lesson } from '../types';
 import { ModuleArtwork } from './ModuleArtwork';
 
 interface ModulesViewProps {
   modules: CourseModule[];
   lessons: Lesson[];
   completedLessonIds: Set<string>;
-  layoutMode: LayoutMode;
-  onSetLayoutMode: (mode: LayoutMode) => void;
   onOpenModule: (moduleId: string) => void;
 }
 
@@ -16,8 +14,6 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
   modules,
   lessons,
   completedLessonIds,
-  layoutMode,
-  onSetLayoutMode,
   onOpenModule,
 }) => {
   const [query, setQuery] = useState('');
@@ -59,7 +55,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
         <div className="flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <p className="text-xs font-semibold tracking-wide text-[#D4AF6A]">
-              Programme IPS1 · ISPITS Maroc
+              Programme IPS1 · UM6SS
             </p>
             <h1 className="mt-1.5 font-display text-3xl sm:text-[34px] font-bold tracking-tight text-[#FFFEFA] text-balance">
               Vos modules d’étude
@@ -92,7 +88,6 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
           </div>
         </div>
 
-        {/* Subtle progress bar */}
         <div className="mt-6">
           <div className="flex items-center justify-between text-xs text-[#E1EFE7]/85">
             <span>Progression de lecture</span>
@@ -109,8 +104,8 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
         </div>
       </section>
 
-      {/* Search & Layout Toggle Toolbar */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      {/* Clean Search Bar */}
+      <div className="flex items-center justify-between gap-3">
         <div className="relative flex-1 max-w-xl">
           <Search
             className="pointer-events-none absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2 text-[var(--subtle)]"
@@ -136,46 +131,12 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
           )}
         </div>
 
-        <div className="flex items-center justify-between gap-3 sm:justify-end">
-          <p className="text-xs font-medium text-[var(--subtle)] tabular-nums">
-            {filteredModules.length} module{filteredModules.length > 1 ? 's' : ''}
-          </p>
-          <div
-            className="inline-flex rounded-2xl border border-[var(--outline-soft)] bg-[var(--surface-variant)] p-1"
-            role="group"
-            aria-label="Mode d’affichage"
-          >
-            <button
-              type="button"
-              onClick={() => onSetLayoutMode('list')}
-              aria-pressed={layoutMode === 'list'}
-              className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold transition whitespace-nowrap ${
-                layoutMode === 'list'
-                  ? 'bg-[var(--surface)] text-[var(--ink)] shadow-sm'
-                  : 'text-[var(--subtle)] hover:text-[var(--ink)]'
-              }`}
-            >
-              <List className="h-4 w-4" />
-              <span>Liste</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onSetLayoutMode('grid')}
-              aria-pressed={layoutMode === 'grid'}
-              className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold transition whitespace-nowrap ${
-                layoutMode === 'grid'
-                  ? 'bg-[var(--surface)] text-[var(--ink)] shadow-sm'
-                  : 'text-[var(--subtle)] hover:text-[var(--ink)]'
-              }`}
-            >
-              <LayoutGrid className="h-4 w-4" />
-              <span>Grille</span>
-            </button>
-          </div>
-        </div>
+        <p className="hidden text-xs font-medium text-[var(--subtle)] tabular-nums sm:block">
+          {filteredModules.length} module{filteredModules.length > 1 ? 's' : ''}
+        </p>
       </div>
 
-      {/* Modules List / Grid */}
+      {/* Unified Refined Wide Cards — zero truncated titles */}
       {filteredModules.length === 0 ? (
         <div className="mc-card rounded-3xl p-10 text-center">
           <p className="font-display text-base font-semibold text-[var(--ink)]">
@@ -187,8 +148,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
               : 'Essayez avec un autre terme de recherche.'}
           </p>
         </div>
-      ) : layoutMode === 'list' ? (
-        /* Default Wide Single-Column List Cards — full titles NEVER truncate mid-word */
+      ) : (
         <div className="space-y-3">
           {filteredModules.map((mod) => {
             const counts = lessonCounts.get(mod.id) || { total: 0, done: 0 };
@@ -240,54 +200,6 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                   className="h-5 w-5 shrink-0 text-[var(--subtle)]"
                   aria-hidden="true"
                 />
-              </button>
-            );
-          })}
-        </div>
-      ) : (
-        /* Grid Mode: 2 columns on Tablet, 3 columns on Desktop */
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {filteredModules.map((mod) => {
-            const counts = lessonCounts.get(mod.id) || { total: 0, done: 0 };
-            const pct = counts.total > 0 ? Math.round((counts.done / counts.total) * 100) : 0;
-            return (
-              <button
-                key={mod.id}
-                type="button"
-                onClick={() => onOpenModule(mod.id)}
-                className="mc-card mc-card-hover flex h-full flex-col justify-between rounded-[24px] p-5 text-left"
-              >
-                <div>
-                  <div className="flex items-start justify-between gap-3">
-                    <ModuleArtwork artworkKey={mod.artworkKey} code={mod.code} size="sm" />
-                    <span className="font-mono-num text-xs font-semibold text-[var(--primary)]">
-                      {mod.code}
-                    </span>
-                  </div>
-                  <h2 className="mt-4 font-display text-base font-bold leading-snug text-[var(--ink)]">
-                    {mod.title}
-                  </h2>
-                  {mod.subtitle && (
-                    <p className="mt-1.5 text-sm leading-relaxed text-[var(--muted)]">
-                      {mod.subtitle}
-                    </p>
-                  )}
-                </div>
-
-                <div className="mt-5 pt-3 border-t border-[var(--outline-soft)]">
-                  <div className="flex items-center justify-between text-xs text-[var(--subtle)] tabular-nums">
-                    <span>
-                      {counts.total} leçon{counts.total > 1 ? 's' : ''}
-                    </span>
-                    <span className="font-semibold text-[var(--ink)]">{pct}%</span>
-                  </div>
-                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-variant)]">
-                    <div
-                      className="h-full rounded-full bg-[var(--primary)] transition-all duration-300"
-                      style={{ width: `${pct}%` }}
-                    />
-                  </div>
-                </div>
               </button>
             );
           })}

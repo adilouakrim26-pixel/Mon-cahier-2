@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   getRedirectResult,
   onAuthStateChanged,
@@ -26,7 +26,6 @@ import {
   saveAttemptAndProgress,
   toggleLessonCompletion,
 } from './lib/firestoreData';
-import { shuffleArray } from './lib/sanitize';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import type {
@@ -35,7 +34,6 @@ import type {
   AttemptRecord,
   CourseModule,
   ExamDef,
-  LayoutMode,
   Lesson,
   NavTab,
   Question,
@@ -46,6 +44,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthGate } from './components/AuthGate';
 import { NavigationShell } from './components/NavigationShell';
 import { SettingsSheet } from './components/SettingsSheet';
+import { QuizBuilderSheet } from './components/QuizBuilderSheet';
 import { ModulesView } from './components/ModulesView';
 import { PolycopsView } from './components/PolycopsView';
 import { QcmHubView } from './components/QcmHubView';
@@ -55,8 +54,9 @@ import { AdminView } from './components/AdminView';
 function MonCahierApp() {
   const pwa = usePWAInstall();
   const isOnline = useOnlineStatus();
+  const themeTimerRef = useRef<number | null>(null);
 
-  // Theme, layout, motion preferences
+  // Theme, reading language, text size, motion preferences
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     try {
       const saved = localStorage.getItem('mc_theme');
@@ -67,11 +67,18 @@ function MonCahierApp() {
       return false;
     }
   });
-  const [layoutMode, setLayoutMode] = useState<LayoutMode>(() => {
+  const [showArabicTips, setShowArabicTips] = useState<boolean>(() => {
     try {
-      return localStorage.getItem('mc_layout') === 'grid' ? 'grid' : 'list';
+      return localStorage.getItem('mc_ar_tips') !== 'off';
     } catch {
-      return 'list';
+      return true;
+    }
+  });
+  const [largeText, setLargeText] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('mc_text_size') === 'large';
+    } catch {
+      return false;
     }
   });
   const [motionEnabled, setMotionEnabled] = useState<boolean>(() => {
@@ -104,9 +111,10 @@ function MonCahierApp() {
   // Navigation & overlays
   const [activeTab, setActiveTab] = useState<NavTab>('modules');
   const [polycopModuleId, setPolycopModuleId] = useState<string>('all');
-  const [qcmInitialModuleId, setQcmInitialModuleId] = useState<string | undefined>(undefined);
-  const [qcmInitialLessonId, setQcmInitialLessonId] = useState<string | undefined>(undefined);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [builderOpen, setBuilderOpen] = useState(false);
+  const [builderLessonId, setBuilderLessonId] = useState<string | undefined>(undefined);
+  const [builderModuleId, setBuilderModuleId] = useState<string | undefined>(undefined);
   const [activeSession, setActiveSession] = useState<ActiveQuizSession | null>(null);
 
   const adminAccess = useMemo(() => isAdminUser(user), [user]);
@@ -123,13 +131,16 @@ function MonCahierApp() {
     }, 3200);
   }, []);
 
-  // Sync dark mode class & theme-color meta
+  // Sync dark mode class, theme-color, and iOS status bar style cleanly
   useEffect(() => {
     const root = document.documentElement;
     root.classList.toggle('dark', darkMode);
     document
       .querySelector('meta[name="theme-color"]')
-      ?.setAttribute('content', darkMode ? '#06100C' : '#063226');
+      ?.setAttribute('content', darkMode ? '#07120E' : '#F3EEE2');
+    document
+      .querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')
+      ?.setAttribute('content', darkMode ? 'black' : 'default');
     try {
       localStorage.setItem('mc_theme', darkMode ? 'dark' : 'light');
     } catch {
@@ -137,13 +148,33 @@ function MonCahierApp() {
     }
   }, [darkMode]);
 
+  // Smooth theme cross-fade toggle handler
+  const handleToggleDarkMode = useCallback(() => {
+    const root = document.documentElement;
+    root.classList.add('theme-transitioning');
+    if (themeTimerRef.current) window.clearTimeout(themeTimerRef.current);
+    setDarkMode((prev) => !prev);
+    themeTimerRef.current = window.setTimeout(() => {
+      root.classList.remove('theme-transitioning');
+    }, 380);
+  }, []);
+
   useEffect(() => {
     try {
-      localStorage.setItem('mc_layout', layoutMode);
+      localStorage.setItem('mc_ar_tips', showArabicTips ? 'on' : 'off');
     } catch {
       // ignore
     }
-  }, [layoutMode]);
+  }, [showArabicTips]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('text-large', largeText);
+    try {
+      localStorage.setItem('mc_text_size', largeText ? 'large' : 'normal');
+    } catch {
+      // ignore
+    }
+  }, [largeText]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('reduce-motion', !motionEnabled);
@@ -173,6 +204,7 @@ function MonCahierApp() {
         setExams([]);
         setAttempts([]);
         setActiveSession(null);
+        setBuilderOpen(false);
         if (activeTab === 'admin') setActiveTab('modules');
       }
     });
@@ -214,7 +246,6 @@ function MonCahierApp() {
     [showToast]
   );
 
-  // Load Firestore data once authenticated
   useEffect(() => {
     if (!authReady || !user) return;
     void loadStudyData(user, false);
@@ -252,6 +283,7 @@ function MonCahierApp() {
     await signOut(auth);
     setActiveTab('modules');
     setActiveSession(null);
+    setBuilderOpen(false);
   };
 
   const handleOpenModule = (moduleId: string) => {
@@ -262,7 +294,6 @@ function MonCahierApp() {
 
   const handleToggleLessonComplete = async (lessonId: string, markDone: boolean) => {
     if (!user || !profile) return;
-    // Optimistic local update
     setProfile((prev) => {
       if (!prev) return prev;
       const set = new Set(prev.completedLessonIds);
@@ -276,7 +307,6 @@ function MonCahierApp() {
       showToast(markDone ? 'Leçon marquée comme lue.' : 'Leçon retirée des terminées.');
     } catch (err) {
       showToast(formatFriendlyFirestoreError(err));
-      // Revert if failed
       setProfile((prev) => {
         if (!prev) return prev;
         const set = new Set(prev.completedLessonIds);
@@ -287,30 +317,14 @@ function MonCahierApp() {
     }
   };
 
-  const handlePracticeLesson = (lesson: Lesson) => {
-    const lessonQuestions = questions.filter(
-      (q) => q.lessonId === lesson.id && q.options.length >= 2 && q.correctIndices.length >= 1
-    );
-    if (lessonQuestions.length > 0) {
-      setActiveSession({
-        id: `lesson_${lesson.id}_${Date.now()}`,
-        title: lesson.title,
-        subtitle: lesson.moduleTitle,
-        moduleId: lesson.moduleId,
-        lessonId: lesson.id,
-        source: 'bank',
-        isMockExam: false,
-        questions: shuffleArray(lessonQuestions).slice(0, 20),
-        startedAtMs: Date.now(),
-      });
-      return;
-    }
+  const openQuizBuilder = useCallback((opts?: { moduleId?: string; lessonId?: string }) => {
+    setBuilderModuleId(opts?.moduleId);
+    setBuilderLessonId(opts?.lessonId);
+    setBuilderOpen(true);
+  }, []);
 
-    // Otherwise open QCM hub pre-filtered to this lesson's module
-    setQcmInitialModuleId(lesson.moduleId);
-    setQcmInitialLessonId(lesson.id);
-    setActiveTab('qcm');
-    showToast('Configurez une série depuis la banque QCM pour ce module.');
+  const handlePracticeLesson = (lesson: Lesson) => {
+    openQuizBuilder({ moduleId: lesson.moduleId, lessonId: lesson.id });
   };
 
   const handleSaveQuizAttempt = async (result: {
@@ -336,7 +350,6 @@ function MonCahierApp() {
     setAttempts((prev) => [saved, ...prev]);
   };
 
-  // Boot loading screen
   if (!authReady) {
     return (
       <div className="flex min-h-dvh items-center justify-center bg-[var(--bg)]">
@@ -348,7 +361,6 @@ function MonCahierApp() {
     );
   }
 
-  // Require Google Sign-In
   if (!user) {
     return (
       <AuthGate
@@ -361,11 +373,11 @@ function MonCahierApp() {
     );
   }
 
-  // Focus-Mode Quiz Player (Hides sidebar, top bar & floating capsule)
   if (activeSession) {
     return (
       <QuizPlayer
         session={activeSession}
+        showArabicTips={showArabicTips}
         onExit={() => setActiveSession(null)}
         onSaveAttempt={handleSaveQuizAttempt}
       />
@@ -402,8 +414,6 @@ function MonCahierApp() {
             modules={modules}
             lessons={lessons}
             completedLessonIds={completedLessonIds}
-            layoutMode={layoutMode}
-            onSetLayoutMode={setLayoutMode}
             onOpenModule={handleOpenModule}
           />
         ) : activeTab === 'polycops' ? (
@@ -418,15 +428,12 @@ function MonCahierApp() {
           />
         ) : activeTab === 'qcm' ? (
           <QcmHubView
-            modules={modules}
-            lessons={lessons}
             questions={questions}
             quizzes={quizzes}
             exams={exams}
             attempts={attempts}
             isAdmin={adminAccess}
-            initialModuleId={qcmInitialModuleId}
-            initialLessonId={qcmInitialLessonId}
+            onOpenBuilder={openQuizBuilder}
             onStartSession={(session) => {
               setActiveSession(session);
               window.scrollTo({ top: 0, behavior: 'auto' });
@@ -444,6 +451,22 @@ function MonCahierApp() {
         ) : null}
       </NavigationShell>
 
+      {/* Compact Liquid Glass Quiz Builder Sheet */}
+      <QuizBuilderSheet
+        open={builderOpen}
+        onClose={() => setBuilderOpen(false)}
+        modules={modules}
+        lessons={lessons}
+        questions={questions}
+        initialLessonId={builderLessonId}
+        initialModuleId={builderModuleId}
+        onLaunch={(session) => {
+          setActiveSession(session);
+          window.scrollTo({ top: 0, behavior: 'auto' });
+        }}
+      />
+
+      {/* Swipeable Liquid Glass Settings Sheet */}
       <SettingsSheet
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
@@ -454,9 +477,11 @@ function MonCahierApp() {
         totalLessons={lessons.length}
         attemptCount={attempts.length}
         darkMode={darkMode}
-        onToggleDarkMode={() => setDarkMode((prev) => !prev)}
-        layoutMode={layoutMode}
-        onSetLayoutMode={setLayoutMode}
+        onToggleDarkMode={handleToggleDarkMode}
+        showArabicTips={showArabicTips}
+        onToggleArabicTips={() => setShowArabicTips((prev) => !prev)}
+        largeText={largeText}
+        onToggleLargeText={() => setLargeText((prev) => !prev)}
         motionEnabled={motionEnabled}
         onToggleMotion={() => setMotionEnabled((prev) => !prev)}
         syncing={syncing}

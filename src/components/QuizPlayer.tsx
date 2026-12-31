@@ -18,6 +18,7 @@ type QuestionOutcome = 'exact' | 'wrong' | 'skipped';
 
 interface QuizPlayerProps {
   session: ActiveQuizSession;
+  showArabicTips?: boolean;
   onExit: () => void;
   onSaveAttempt: (result: {
     score: number;
@@ -35,7 +36,12 @@ function evaluateQuestion(q: Question, selected: number[] | undefined): Question
   return expected.every((v, i) => v === chosen[i]) ? 'exact' : 'wrong';
 }
 
-export const QuizPlayer: React.FC<QuizPlayerProps> = ({ session, onExit, onSaveAttempt }) => {
+export const QuizPlayer: React.FC<QuizPlayerProps> = ({
+  session,
+  showArabicTips = true,
+  onExit,
+  onSaveAttempt,
+}) => {
   const [answers, setAnswers] = useState<Record<string, number[]>>({});
   const [submitted, setSubmitted] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -248,8 +254,11 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({ session, onExit, onSaveA
 
   return (
     <div className="min-h-dvh bg-[var(--bg)] text-[var(--ink)]">
-      {/* Sticky Deep Emerald Focus Header (#063226) */}
-      <header className="sticky top-0 z-40 bg-[#063226] text-[#FFFEFA] shadow-md">
+      {/* Sticky Deep Emerald Focus Header (#063226) with safe-area top padding */}
+      <header
+        style={{ paddingTop: 'env(safe-area-inset-top)' }}
+        className="sticky top-0 z-40 bg-[#063226] text-[#FFFEFA] shadow-md"
+      >
         <div className="mx-auto flex max-w-[860px] items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <button
@@ -748,7 +757,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({ session, onExit, onSaveA
                       )}
 
                       {/* Separate Golden RTL Arabic Tip Card */}
-                      {parsedExp.arabicTip && (
+                      {showArabicTips && parsedExp.arabicTip && (
                         <div
                           dir="rtl"
                           className="rounded-2xl border border-[#D4AF6A] bg-[#F6EBD3] px-4 py-3 text-right text-[#33260C] dark:bg-[#2D2411] dark:text-[#F5D892]"

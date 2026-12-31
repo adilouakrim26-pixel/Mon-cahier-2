@@ -1,14 +1,14 @@
 {
   "id": "/",
-  "name": "Mon Cahier — IPS1 / ISPITS",
+  "name": "Mon Cahier — IPS1 / UM6SS",
   "short_name": "Mon Cahier",
-  "description": "Plateforme d'étude IPS1 / ISPITS Maroc — Modules, polycops, résumés, QCM et examens blancs synchronisés hors ligne.",
+  "description": "Plateforme d'étude IPS1 / UM6SS — Modules, polycops, résumés, QCM et examens blancs synchronisés hors ligne.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#063226",
-  "theme_color": "#063226",
+  "background_color": "#F3EEE2",
+  "theme_color": "#F3EEE2",
   "lang": "fr",
   "icons": [
     {

@@ -1,6 +1,6 @@
 {
   "name": "Mon Cahier",
-  "description": "Plateforme d'étude IPS1 / ISPITS Maroc — Modules, polycops, résumés, QCM et examens blancs synchronisés hors ligne.",
+  "description": "Plateforme d'étude IPS1 / UM6SS — Modules, polycops, résumés, QCM et examens blancs synchronisés hors ligne.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

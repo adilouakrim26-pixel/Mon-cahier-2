@@ -1,18 +1,18 @@
 import React, { useState } from 'react';
 import {
   Download,
-  LayoutGrid,
-  List,
+  Globe,
   LogOut,
   Moon,
   RefreshCw,
   Smartphone,
   Sparkles,
   Sun,
-  X,
+  Type,
 } from 'lucide-react';
-import type { LayoutMode, UserProfile } from '../types';
+import type { UserProfile } from '../types';
 import { IOSInstallHint } from './IOSInstallHint';
+import { GlassSheet } from './GlassSheet';
 
 interface SettingsSheetProps {
   open: boolean;
@@ -25,8 +25,10 @@ interface SettingsSheetProps {
   attemptCount: number;
   darkMode: boolean;
   onToggleDarkMode: () => void;
-  layoutMode: LayoutMode;
-  onSetLayoutMode: (mode: LayoutMode) => void;
+  showArabicTips: boolean;
+  onToggleArabicTips: () => void;
+  largeText: boolean;
+  onToggleLargeText: () => void;
   motionEnabled: boolean;
   onToggleMotion: () => void;
   syncing: boolean;
@@ -51,8 +53,10 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
   attemptCount,
   darkMode,
   onToggleDarkMode,
-  layoutMode,
-  onSetLayoutMode,
+  showArabicTips,
+  onToggleArabicTips,
+  largeText,
+  onToggleLargeText,
   motionEnabled,
   onToggleMotion,
   syncing,
@@ -62,54 +66,27 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
 }) => {
   const [showIOS, setShowIOS] = useState(false);
 
-  if (!open) return null;
-
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-0 backdrop-blur-md sm:items-center sm:p-5"
-      onClick={onClose}
-    >
-      <div
-        className="liquid-glass mc-sheet-in flex max-h-[90dvh] w-full max-w-[460px] flex-col overflow-hidden rounded-t-[32px] sm:rounded-[32px]"
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="settings-modal-title"
+    <>
+      <GlassSheet
+        open={open}
+        onClose={onClose}
+        title="Profil & Préférences"
+        maxWidthClass="max-w-[440px]"
       >
-        {/* Drag handle on mobile */}
-        <div className="flex justify-center pt-3 sm:hidden" aria-hidden="true">
-          <div className="h-1.5 w-10 rounded-full bg-[var(--outline)]/70" />
-        </div>
-
-        {/* Sheet Header */}
-        <div className="flex items-center justify-between px-6 pt-4 pb-3">
-          <h2 id="settings-modal-title" className="font-display text-lg font-bold text-[var(--ink)]">
-            Profil & Préférences
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Fermer"
-            className="flex h-11 w-11 items-center justify-center rounded-2xl text-[var(--muted)] transition hover:bg-[var(--surface-variant)]"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-
-        {/* Scrollable Grouped Cards */}
-        <div className="space-y-4 overflow-y-auto px-6 pb-8">
+        <div className="space-y-3.5 pb-2">
           {/* Card 1: Profile */}
-          <section className="rounded-3xl border border-[var(--outline-soft)] bg-[var(--surface)]/85 p-5">
-            <div className="flex items-center gap-4">
+          <section className="liquid-group rounded-[24px] p-4">
+            <div className="flex items-center gap-3.5">
               {photoURL ? (
                 <img
                   src={photoURL}
                   alt={profile?.displayName || 'Avatar'}
                   referrerPolicy="no-referrer"
-                  className="h-14 w-14 rounded-2xl border border-[var(--gold)]/50 object-cover"
+                  className="h-14 w-14 shrink-0 rounded-2xl border border-[var(--gold)]/50 object-cover"
                 />
               ) : (
-                <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#063226] font-display text-lg font-bold text-[#F2D79A] border border-[#D4AF6A]/45">
+                <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-[#D4AF6A]/45 bg-[#063226] font-display text-lg font-bold text-[#F2D79A]">
                   {profile?.initials || 'MC'}
                 </div>
               )}
@@ -126,12 +103,12 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                 </div>
                 <p className="truncate text-xs text-[var(--subtle)]">{profile?.email}</p>
                 <p className="mt-1 text-xs font-medium text-[var(--primary)]">
-                  Filière {profile?.track || 'IPS1'} · ISPITS
+                  Filière {profile?.track || 'IPS1'} · UM6SS
                 </p>
               </div>
             </div>
 
-            <div className="mt-4 grid grid-cols-2 gap-3 border-t border-[var(--outline-soft)] pt-4">
+            <div className="mt-3.5 grid grid-cols-2 gap-3 border-t border-[var(--outline-soft)] pt-3.5">
               <div>
                 <p className="text-[11px] font-medium text-[var(--subtle)]">Leçons lues</p>
                 <p className="mt-0.5 font-mono-num text-base font-semibold text-[var(--ink)] tabular-nums">
@@ -148,109 +125,114 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
             </div>
           </section>
 
-          {/* Card 2: Appearance & UX */}
-          <section className="overflow-hidden rounded-3xl border border-[var(--outline-soft)] bg-[var(--surface)]/85">
-            <div className="px-5 pt-4 pb-2">
-              <h3 className="text-xs font-semibold text-[var(--subtle)]">Apparence & confort</h3>
+          {/* Card 2: Appearance, Language & Reading */}
+          <section className="liquid-group overflow-hidden rounded-[24px]">
+            <div className="px-4 pt-3.5 pb-1.5">
+              <h3 className="text-xs font-semibold text-[var(--subtle)]">
+                Apparence & lecture
+              </h3>
             </div>
 
             {/* Dark mode */}
             <button
               type="button"
               onClick={onToggleDarkMode}
-              className="flex min-h-[56px] w-full items-center justify-between px-5 py-3 text-left transition hover:bg-[var(--surface-variant)]/55"
+              className="flex min-h-[54px] w-full items-center justify-between px-4 py-2.5 text-left transition hover:bg-[var(--ink)]/5"
             >
               <div className="flex items-center gap-3">
                 {darkMode ? (
-                  <Moon className="h-5 w-5 text-[var(--gold)]" />
+                  <Moon className="h-[19px] w-[19px] text-[var(--gold)]" />
                 ) : (
-                  <Sun className="h-5 w-5 text-[var(--warning)]" />
+                  <Sun className="h-[19px] w-[19px] text-[var(--warning)]" />
                 )}
                 <div>
                   <p className="text-sm font-semibold text-[var(--ink)]">Mode sombre</p>
                   <p className="text-xs text-[var(--subtle)]">
-                    {darkMode ? 'Ardoise forêt activée' : 'Ivoire académique activé'}
+                    {darkMode ? 'Ardoise forêt' : 'Ivoire académique'}
                   </p>
                 </div>
               </div>
               <span
-                className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ${
+                className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors duration-300 ${
                   darkMode ? 'bg-[var(--primary)]' : 'bg-[var(--outline)]'
                 }`}
               >
                 <span
-                  className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
+                  className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform duration-300 ${
                     darkMode ? 'translate-x-6' : 'translate-x-1'
                   }`}
                 />
               </span>
             </button>
 
-            <div className="mx-5 border-t border-[var(--outline-soft)]" />
+            <div className="mx-4 border-t border-[var(--outline-soft)]" />
 
-            {/* Grid / List layout */}
-            <div className="flex min-h-[56px] items-center justify-between gap-3 px-5 py-3">
+            {/* Language / Arabic explanations */}
+            <button
+              type="button"
+              onClick={onToggleArabicTips}
+              className="flex min-h-[54px] w-full items-center justify-between px-4 py-2.5 text-left transition hover:bg-[var(--ink)]/5"
+            >
               <div className="flex items-center gap-3">
-                {layoutMode === 'grid' ? (
-                  <LayoutGrid className="h-5 w-5 text-[var(--primary)]" />
-                ) : (
-                  <List className="h-5 w-5 text-[var(--primary)]" />
-                )}
+                <Globe className="h-[19px] w-[19px] text-[var(--info)]" />
                 <div>
-                  <p className="text-sm font-semibold text-[var(--ink)]">Disposition des cartes</p>
-                  <p className="text-xs text-[var(--subtle)]">Liste large recommandée</p>
+                  <p className="text-sm font-semibold text-[var(--ink)]">Langue des explications</p>
+                  <p className="text-xs text-[var(--subtle)]">
+                    {showArabicTips ? 'Français + astuces العربية' : 'Français uniquement'}
+                  </p>
                 </div>
               </div>
-              <div className="flex rounded-xl bg-[var(--surface-variant)] p-1">
-                <button
-                  type="button"
-                  onClick={() => onSetLayoutMode('list')}
-                  className={`min-h-[34px] rounded-lg px-2.5 text-xs font-semibold transition ${
-                    layoutMode === 'list'
-                      ? 'bg-[var(--surface)] text-[var(--ink)] shadow-sm'
-                      : 'text-[var(--subtle)] hover:text-[var(--ink)]'
-                  }`}
-                >
-                  Liste
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onSetLayoutMode('grid')}
-                  className={`min-h-[34px] rounded-lg px-2.5 text-xs font-semibold transition ${
-                    layoutMode === 'grid'
-                      ? 'bg-[var(--surface)] text-[var(--ink)] shadow-sm'
-                      : 'text-[var(--subtle)] hover:text-[var(--ink)]'
-                  }`}
-                >
-                  Grille
-                </button>
-              </div>
-            </div>
+              <span className="shrink-0 rounded-lg bg-[var(--surface-variant)] px-2.5 py-1 text-xs font-semibold text-[var(--ink)]">
+                {showArabicTips ? 'FR + AR' : 'FR'}
+              </span>
+            </button>
 
-            <div className="mx-5 border-t border-[var(--outline-soft)]" />
+            <div className="mx-4 border-t border-[var(--outline-soft)]" />
+
+            {/* Reading Text Size */}
+            <button
+              type="button"
+              onClick={onToggleLargeText}
+              className="flex min-h-[54px] w-full items-center justify-between px-4 py-2.5 text-left transition hover:bg-[var(--ink)]/5"
+            >
+              <div className="flex items-center gap-3">
+                <Type className="h-[19px] w-[19px] text-[var(--primary)]" />
+                <div>
+                  <p className="text-sm font-semibold text-[var(--ink)]">Taille du texte</p>
+                  <p className="text-xs text-[var(--subtle)]">
+                    {largeText ? 'Confort + (agrandi)' : 'Standard'}
+                  </p>
+                </div>
+              </div>
+              <span className="shrink-0 rounded-lg bg-[var(--surface-variant)] px-2.5 py-1 text-xs font-semibold text-[var(--ink)]">
+                {largeText ? 'Grand' : 'Normal'}
+              </span>
+            </button>
+
+            <div className="mx-4 border-t border-[var(--outline-soft)]" />
 
             {/* Motion effects */}
             <button
               type="button"
               onClick={onToggleMotion}
-              className="flex min-h-[56px] w-full items-center justify-between px-5 py-3 text-left transition hover:bg-[var(--surface-variant)]/55"
+              className="flex min-h-[54px] w-full items-center justify-between px-4 py-2.5 text-left transition hover:bg-[var(--ink)]/5"
             >
               <div className="flex items-center gap-3">
-                <Sparkles className="h-5 w-5 text-[var(--violet)]" />
+                <Sparkles className="h-[19px] w-[19px] text-[var(--violet)]" />
                 <div>
-                  <p className="text-sm font-semibold text-[var(--ink)]">Effets de mouvement</p>
+                  <p className="text-sm font-semibold text-[var(--ink)]">Animations fluides</p>
                   <p className="text-xs text-[var(--subtle)]">
-                    {motionEnabled ? 'Animations fluides actives' : 'Animations réduites'}
+                    {motionEnabled ? 'Activées' : 'Réduites'}
                   </p>
                 </div>
               </div>
               <span
-                className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ${
+                className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors duration-300 ${
                   motionEnabled ? 'bg-[var(--primary)]' : 'bg-[var(--outline)]'
                 }`}
               >
                 <span
-                  className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
+                  className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform duration-300 ${
                     motionEnabled ? 'translate-x-6' : 'translate-x-1'
                   }`}
                 />
@@ -259,9 +241,9 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
           </section>
 
           {/* Card 3: Actions */}
-          <section className="overflow-hidden rounded-3xl border border-[var(--outline-soft)] bg-[var(--surface)]/85">
-            <div className="px-5 pt-4 pb-2">
-              <h3 className="text-xs font-semibold text-[var(--subtle)]">Actions</h3>
+          <section className="liquid-group overflow-hidden rounded-[24px]">
+            <div className="px-4 pt-3.5 pb-1.5">
+              <h3 className="text-xs font-semibold text-[var(--subtle)]">Compte & synchronisation</h3>
             </div>
 
             {!pwa.isInstalled && (pwa.isInstallable || pwa.isIOS) && (
@@ -275,12 +257,12 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                       setShowIOS(true);
                     }
                   }}
-                  className="flex min-h-[54px] w-full items-center gap-3 px-5 py-3 text-left text-sm font-semibold text-[var(--gold-ink)] bg-[var(--gold-soft)]/55 transition hover:bg-[var(--gold-soft)]"
+                  className="flex min-h-[52px] w-full items-center gap-3 bg-[var(--gold-soft)]/55 px-4 py-2.5 text-left text-sm font-semibold text-[var(--gold-ink)] transition hover:bg-[var(--gold-soft)]"
                 >
                   {pwa.isInstallable ? (
-                    <Download className="h-5 w-5 shrink-0" />
+                    <Download className="h-[19px] w-[19px] shrink-0" />
                   ) : (
-                    <Smartphone className="h-5 w-5 shrink-0" />
+                    <Smartphone className="h-[19px] w-[19px] shrink-0" />
                   )}
                   <span>
                     {pwa.isInstallable
@@ -288,7 +270,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                       : 'Guide d’installation iPhone / iPad'}
                   </span>
                 </button>
-                <div className="mx-5 border-t border-[var(--outline-soft)]" />
+                <div className="mx-4 border-t border-[var(--outline-soft)]" />
               </>
             )}
 
@@ -299,13 +281,17 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                 onClose();
               }}
               disabled={syncing}
-              className="flex min-h-[54px] w-full items-center gap-3 px-5 py-3 text-left text-sm font-semibold text-[var(--ink)] transition hover:bg-[var(--surface-variant)]/55 disabled:opacity-60"
+              className="flex min-h-[52px] w-full items-center gap-3 px-4 py-2.5 text-left text-sm font-semibold text-[var(--ink)] transition hover:bg-[var(--ink)]/5 disabled:opacity-60"
             >
-              <RefreshCw className={`h-5 w-5 shrink-0 text-[var(--primary)] ${syncing ? 'animate-spin' : ''}`} />
-              <span>{syncing ? 'Synchronisation…' : 'Forcer la synchronisation'}</span>
+              <RefreshCw
+                className={`h-[19px] w-[19px] shrink-0 text-[var(--primary)] ${
+                  syncing ? 'animate-spin' : ''
+                }`}
+              />
+              <span>{syncing ? 'Synchronisation…' : 'Synchroniser les données'}</span>
             </button>
 
-            <div className="mx-5 border-t border-[var(--outline-soft)]" />
+            <div className="mx-4 border-t border-[var(--outline-soft)]" />
 
             <button
               type="button"
@@ -313,16 +299,16 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                 onClose();
                 onSignOut();
               }}
-              className="flex min-h-[54px] w-full items-center gap-3 px-5 py-3 text-left text-sm font-semibold text-[var(--danger)] transition hover:bg-[var(--danger-soft)]/60"
+              className="flex min-h-[52px] w-full items-center gap-3 px-4 py-2.5 text-left text-sm font-semibold text-[var(--danger)] transition hover:bg-[var(--danger-soft)]/60"
             >
-              <LogOut className="h-5 w-5 shrink-0" />
+              <LogOut className="h-[19px] w-[19px] shrink-0" />
               <span>Se déconnecter</span>
             </button>
           </section>
         </div>
-      </div>
+      </GlassSheet>
 
       {showIOS && <IOSInstallHint onClose={() => setShowIOS(false)} />}
-    </div>
+    </>
   );
 };
