@@ -29,6 +29,9 @@ export interface Lesson {
   summaryText?: string;
   driveUrl?: string;
   pageCount?: number;
+  chunkCount?: number;
+  sizeBytes?: number;
+  sourceType?: string;
   keywords: string[];
   visibility?: string;
   debugFieldKeys?: string[];

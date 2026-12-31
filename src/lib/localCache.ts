@@ -171,3 +171,18 @@ export function saveLastLessonId(lessonId: string): void {
     // ignore
   }
 }
+
+export async function readCachedPdfBytes(lessonId: string): Promise<Uint8Array | null> {
+  const buf = await idbGet<ArrayBuffer | Uint8Array>(`pdf_bytes_${lessonId}`);
+  if (!buf) return null;
+  if (buf instanceof Uint8Array) return buf;
+  if (buf instanceof ArrayBuffer) return new Uint8Array(buf);
+  return null;
+}
+
+export async function writeCachedPdfBytes(lessonId: string, bytes: Uint8Array): Promise<void> {
+  // Store a clean detached ArrayBuffer copy so IndexedDB persists it reliably
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  await idbSet(`pdf_bytes_${lessonId}`, copy.buffer);
+}

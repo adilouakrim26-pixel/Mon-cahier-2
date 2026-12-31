@@ -128,7 +128,12 @@ function MonCahierApp() {
   const [dataLoading, setDataLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [loadErrors, setLoadErrors] = useState<string[]>([]);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{
+    message: string;
+    undoLabel?: string;
+    onUndo?: () => void;
+  } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
   // Navigation & overlays
   const [activeTab, setActiveTab] = useState<NavTab>('modules');
@@ -154,12 +159,19 @@ function MonCahierApp() {
     [lessons, lastLessonId]
   );
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    window.setTimeout(() => {
-      setToast((prev) => (prev === msg ? null : prev));
-    }, 3000);
-  }, []);
+  const showToast = useCallback(
+    (msg: string, opts?: { undoLabel?: string; onUndo?: () => void }) => {
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+      setToast({ message: msg, undoLabel: opts?.undoLabel, onUndo: opts?.onUndo });
+      toastTimerRef.current = window.setTimeout(
+        () => {
+          setToast(null);
+        },
+        opts?.onUndo ? 4800 : 3000
+      );
+    },
+    []
+  );
 
   // Sync dark mode class, theme-color, and iOS status bar style cleanly
   useEffect(() => {
@@ -544,8 +556,13 @@ function MonCahierApp() {
     saveLastLessonId(lessonId);
   }, []);
 
-  const handleToggleLessonComplete = async (lessonId: string, markDone: boolean) => {
+  const handleToggleLessonComplete = async (
+    lessonId: string,
+    markDone: boolean,
+    isUndo = false
+  ) => {
     if (!user || !profile) return;
+    const prevProfile = profile;
     const optimistic: UserProfile = {
       ...profile,
       completedLessonIds: (() => {
@@ -560,11 +577,23 @@ function MonCahierApp() {
 
     try {
       await toggleLessonCompletion(user.uid, lessonId, markDone);
-      showToast(markDone ? 'Leçon marquée comme lue.' : 'Leçon retirée des terminées.');
+      if (isUndo) {
+        showToast('Action rétablie.');
+      } else {
+        showToast(
+          markDone ? 'Leçon marquée comme lue.' : 'Leçon retirée des terminées.',
+          {
+            undoLabel: 'Rétablir',
+            onUndo: () => {
+              void handleToggleLessonComplete(lessonId, !markDone, true);
+            },
+          }
+        );
+      }
     } catch (err) {
       showToast(formatFriendlyFirestoreError(err));
-      setProfile(profile);
-      void writeCachedProfile(profile);
+      setProfile(prevProfile);
+      void writeCachedProfile(prevProfile);
     }
   };
 
@@ -783,9 +812,23 @@ function MonCahierApp() {
       {toast && (
         <div
           role="status"
-          className="fixed bottom-24 left-1/2 z-50 -translate-x-1/2 rounded-2xl border border-[#D4AF6A]/45 bg-[#063226] px-5 py-3 text-sm font-medium text-[#FFFEFA] shadow-xl sm:bottom-6"
+          className="fixed bottom-24 left-1/2 z-50 flex max-w-[calc(100vw-32px)] -translate-x-1/2 items-center gap-3 rounded-2xl border border-[#D4AF6A]/45 bg-[#063226] px-4 py-3 text-sm font-medium text-[#FFFEFA] shadow-xl sm:bottom-6"
         >
-          {toast}
+          <span>{toast.message}</span>
+          {toast.onUndo && (
+            <button
+              type="button"
+              onClick={() => {
+                const fn = toast.onUndo;
+                setToast(null);
+                if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+                fn?.();
+              }}
+              className="shrink-0 rounded-lg bg-white/14 px-2.5 py-1 text-xs font-bold text-[#F2D79A] transition hover:bg-white/22"
+            >
+              {toast.undoLabel || 'Rétablir'}
+            </button>
+          )}
         </div>
       )}
     </>

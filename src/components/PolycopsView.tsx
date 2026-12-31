@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import type { CourseModule, Lesson } from '../types';
 import { lessonMatchesModule } from '../lib/firestoreData';
+import { loadLessonPdfFromChunks } from '../lib/pdfChunks';
 import { sanitizeExternalUrl } from '../lib/sanitize';
 import { SafeMarkdown } from './SafeMarkdown';
 import { PdfReader } from './PdfReader';
@@ -46,8 +47,14 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
   const [search, setSearch] = useState('');
   const [activeLessonId, setActiveLessonId] = useState<string | null>(initialLessonId || null);
   const [mobileShowReader, setMobileShowReader] = useState(Boolean(openReaderOnMount && initialLessonId));
-  const [readerTab, setReaderTab] = useState<'summary' | 'pdf'>('summary');
+  const [readerTab, setReaderTab] = useState<'summary' | 'pdf'>('pdf');
   const [togglingId, setTogglingId] = useState<string | null>(null);
+
+  // Chunked Firestore PDF state (cached in IndexedDB for instant offline reads)
+  const [pdfBytes, setPdfBytes] = useState<Uint8Array | null>(null);
+  const [pdfLoading, setPdfLoading] = useState(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
+  const [pdfDebug, setPdfDebug] = useState<string | undefined>(undefined);
 
   // Sync direct jump-to-lesson request from ModulesView
   useEffect(() => {
@@ -96,23 +103,59 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
   );
 
   const activeLesson = activeIndex >= 0 ? filteredLessons[activeIndex] : null;
-  const nextLesson = activeIndex >= 0 && activeIndex < filteredLessons.length - 1
-    ? filteredLessons[activeIndex + 1]
-    : null;
+  const nextLesson =
+    activeIndex >= 0 && activeIndex < filteredLessons.length - 1
+      ? filteredLessons[activeIndex + 1]
+      : null;
 
   const activeIsDone = activeLesson ? completedLessonIds.has(activeLesson.id) : false;
   const safeDriveUrl = activeLesson ? sanitizeExternalUrl(activeLesson.driveUrl) : null;
+  const hasChunkedPdf = Boolean(
+    activeLesson &&
+      ((activeLesson.chunkCount && activeLesson.chunkCount > 0) ||
+        activeLesson.contentType === 'pdf')
+  );
+  const hasPdfAvailable = Boolean(safeDriveUrl || hasChunkedPdf);
   const hasSummary = Boolean(activeLesson?.summaryText && activeLesson.summaryText.trim().length > 0);
 
-  // Auto-select PDF tab when lesson has a PDF link and no summary
+  // Auto-select PDF tab whenever the lesson is a PDF (or has no summary)
   useEffect(() => {
     if (!activeLesson) return;
-    if (safeDriveUrl && !hasSummary) {
+    if (hasPdfAvailable && (!hasSummary || activeLesson.contentType === 'pdf')) {
       setReaderTab('pdf');
-    } else {
+    } else if (hasSummary) {
       setReaderTab('summary');
+    } else {
+      setReaderTab('pdf');
     }
-  }, [activeLesson?.id, safeDriveUrl, hasSummary]);
+  }, [activeLesson?.id, hasPdfAvailable, hasSummary, activeLesson?.contentType]);
+
+  // Fetch & reassemble chunked PDF from Firestore when reading pane shows a chunked PDF
+  useEffect(() => {
+    setPdfBytes(null);
+    setPdfError(null);
+    setPdfDebug(undefined);
+
+    if (!activeLesson || !hasChunkedPdf || safeDriveUrl) {
+      setPdfLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setPdfLoading(true);
+
+    void loadLessonPdfFromChunks(activeLesson.id).then((res) => {
+      if (cancelled) return;
+      setPdfBytes(res.bytes);
+      setPdfError(res.error);
+      setPdfDebug(res.debugInfo);
+      setPdfLoading(false);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeLesson?.id, hasChunkedPdf, safeDriveUrl]);
 
   const handleSelectLesson = (lessonId: string) => {
     setActiveLessonId(lessonId);
@@ -140,7 +183,7 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
             Polycops & Résumés
           </h1>
           <p className="mt-0.5 text-sm text-[var(--muted)]">
-            Ouvrez un cours, lisez-le ici, puis passez directement aux exercices.
+            Ouvrez un cours, lisez le PDF ici, puis passez directement aux exercices.
           </p>
         </div>
 
@@ -216,7 +259,11 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
               filteredLessons.map((lesson, idx) => {
                 const selected = lesson.id === activeLessonId;
                 const done = completedLessonIds.has(lesson.id);
-                const hasPdf = Boolean(sanitizeExternalUrl(lesson.driveUrl));
+                const lessonHasPdf = Boolean(
+                  sanitizeExternalUrl(lesson.driveUrl) ||
+                    (lesson.chunkCount && lesson.chunkCount > 0) ||
+                    lesson.contentType === 'pdf'
+                );
                 return (
                   <div
                     key={lesson.id}
@@ -226,7 +273,6 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
                         : 'border-[var(--outline)]/60 bg-[var(--surface)] shadow-[0_1px_6px_rgba(6,50,38,0.03)] hover:border-[var(--gold)]'
                     }`}
                   >
-                    {/* Quick 1-tap toggle done right on the list */}
                     <button
                       type="button"
                       onClick={(e) => {
@@ -260,7 +306,7 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
                         <span className="truncate max-w-[165px]">
                           {lesson.moduleTitle || 'Module'}
                         </span>
-                        {hasPdf && (
+                        {lessonHasPdf && (
                           <>
                             <span aria-hidden="true">·</span>
                             <span className="font-bold text-[var(--gold-ink)] dark:text-[var(--gold)]">
@@ -283,7 +329,7 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
           </div>
         </section>
 
-        {/* Right Reading Pane (Summary + Embedded HiDPI PDF Reader) */}
+        {/* Right Reading Pane (Embedded Chunked/URL HiDPI PDF Reader + Summary) */}
         <section
           className={`mc-card min-h-[420px] rounded-[26px] p-4 sm:p-6 ${
             mobileShowReader ? 'block' : 'hidden lg:block'
@@ -354,20 +400,9 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
                 </button>
               </div>
 
-              {/* In-App Switcher: Résumé vs PDF intégré */}
-              {safeDriveUrl && (
+              {/* Switcher only when BOTH PDF and text summary exist */}
+              {hasPdfAvailable && hasSummary && (
                 <div className="mt-4 inline-flex rounded-xl border border-[var(--outline-soft)] bg-[var(--surface-variant)]/75 p-1">
-                  <button
-                    type="button"
-                    onClick={() => setReaderTab('summary')}
-                    className={`min-h-[38px] rounded-lg px-4 text-xs font-bold transition ${
-                      readerTab === 'summary'
-                        ? 'bg-[var(--surface)] text-[var(--primary)] shadow-sm'
-                        : 'text-[var(--subtle)] hover:text-[var(--ink)]'
-                    }`}
-                  >
-                    Résumé
-                  </button>
                   <button
                     type="button"
                     onClick={() => setReaderTab('pdf')}
@@ -379,39 +414,75 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
                   >
                     PDF intégré
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setReaderTab('summary')}
+                    className={`min-h-[38px] rounded-lg px-4 text-xs font-bold transition ${
+                      readerTab === 'summary'
+                        ? 'bg-[var(--surface)] text-[var(--primary)] shadow-sm'
+                        : 'text-[var(--subtle)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    Résumé
+                  </button>
                 </div>
               )}
 
               {/* Reading Content */}
-              <div className="pt-5">
-                {readerTab === 'pdf' && safeDriveUrl ? (
-                  <PdfReader url={safeDriveUrl} title={activeLesson.title} />
+              <div className="pt-4">
+                {readerTab === 'pdf' && hasPdfAvailable ? (
+                  safeDriveUrl ? (
+                    <PdfReader
+                      url={safeDriveUrl}
+                      title={activeLesson.title}
+                      fileName={activeLesson.fileName}
+                    />
+                  ) : pdfLoading ? (
+                    <div className="flex min-h-[300px] flex-col items-center justify-center gap-3 rounded-2xl border border-[var(--outline-soft)] bg-[var(--bg)] p-6 text-center">
+                      <div className="h-7 w-7 animate-spin rounded-full border-2 border-[var(--primary)] border-t-transparent" />
+                      <p className="text-sm font-semibold text-[var(--ink)]">
+                        Ouverture du PDF intégré…
+                      </p>
+                      <p className="text-xs text-[var(--subtle)]">
+                        Enregistrement sur votre téléphone pour une lecture hors ligne instantanée.
+                      </p>
+                    </div>
+                  ) : pdfBytes ? (
+                    <PdfReader
+                      data={pdfBytes}
+                      title={activeLesson.title}
+                      fileName={activeLesson.fileName}
+                    />
+                  ) : (
+                    <div className="rounded-2xl border border-[var(--outline-soft)] bg-[var(--bg)] p-5 text-center">
+                      <FileText className="mx-auto h-8 w-8 text-[var(--outline)]" />
+                      <p className="mt-2.5 text-sm font-semibold text-[var(--ink)]">
+                        {pdfError || 'PDF indisponible pour ce cours.'}
+                      </p>
+                      {isAdmin && pdfDebug && (
+                        <p className="mt-3 rounded-xl bg-[var(--surface-variant)]/70 px-3 py-2 font-mono-num text-[11px] text-[var(--muted)] break-words">
+                          Info Admin : {pdfDebug}
+                        </p>
+                      )}
+                    </div>
+                  )
                 ) : hasSummary ? (
                   <SafeMarkdown text={activeLesson.summaryText} />
                 ) : (
                   <div className="rounded-2xl border border-[var(--outline-soft)] bg-[var(--bg)] p-5 text-center">
                     <FileText className="mx-auto h-8 w-8 text-[var(--outline)]" />
                     <p className="mt-2.5 text-sm font-semibold text-[var(--ink)]">
-                      {activeLesson.contentType === 'pdf'
-                        ? 'Fichier PDF non rattaché à un lien web'
-                        : 'Contenu texte indisponible pour ce cours'}
+                      Contenu indisponible pour ce cours
                     </p>
-                    <p className="mt-1 text-xs leading-relaxed text-[var(--subtle)]">
-                      {activeLesson.contentType === 'pdf'
-                        ? 'Ce cours est enregistré comme PDF dans la base, mais aucun lien Drive/PDF public n’y est attaché.'
-                        : 'Vous pouvez tout de même vous entraîner sur ce cours avec les exercices QCM.'}
+                    <p className="mt-1 text-xs text-[var(--subtle)]">
+                      Vous pouvez tout de même vous entraîner avec les exercices QCM.
                     </p>
-                    {isAdmin && activeLesson.debugFieldKeys && activeLesson.debugFieldKeys.length > 0 && (
-                      <p className="mt-3 rounded-xl bg-[var(--surface-variant)]/70 px-3 py-2 font-mono-num text-[11px] text-[var(--muted)] break-words">
-                        Champs détectés (Admin) : {activeLesson.debugFieldKeys.join(', ')}
-                      </p>
-                    )}
                   </div>
                 )}
               </div>
 
               {/* Bottom Flow Footer: Practice QCM or Jump to Next Lesson */}
-              <div className="mt-8 flex flex-col gap-2.5 border-t border-[var(--outline-soft)] pt-5 sm:flex-row sm:items-center sm:justify-between">
+              <div className="mt-6 flex flex-col gap-2.5 border-t border-[var(--outline-soft)] pt-5 sm:flex-row sm:items-center sm:justify-between">
                 <button
                   type="button"
                   onClick={() => onPracticeLesson(activeLesson)}

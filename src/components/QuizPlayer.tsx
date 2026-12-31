@@ -13,6 +13,7 @@ import {
 import type { ActiveQuizSession, Question } from '../types';
 import { parseExplanation } from '../lib/explanations';
 import { formatCountdown, formatMoroccanGrade, indexToLetter } from '../lib/sanitize';
+import { ConfirmDialog } from './ConfirmDialog';
 
 type QuestionOutcome = 'exact' | 'wrong' | 'skipped';
 
@@ -47,6 +48,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
   const [saving, setSaving] = useState(false);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [activeCardIdx, setActiveCardIdx] = useState(0);
+  const [confirmKind, setConfirmKind] = useState<'exit' | 'submit' | 'restart' | null>(null);
   const [secondsLeft, setSecondsLeft] = useState<number>(() =>
     session.isMockExam && session.durationMinutes ? session.durationMinutes * 60 : 0
   );
@@ -209,13 +211,43 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
     return () => observer.disconnect();
   }, [session.questions.length]);
 
-  // PC Keyboard Shortcuts: 1-8 selects option on visible card, Esc exits
+  const requestExit = useCallback(() => {
+    if (!submitted && answeredCount > 0) {
+      setConfirmKind('exit');
+      return;
+    }
+    onExit();
+  }, [submitted, answeredCount, onExit]);
+
+  const requestSubmit = useCallback(() => {
+    if (!submitted && answeredCount < total) {
+      setConfirmKind('submit');
+      return;
+    }
+    void handleSubmit();
+  }, [submitted, answeredCount, total, handleSubmit]);
+
+  const requestRestart = useCallback(() => {
+    if (answeredCount > 0) {
+      setConfirmKind('restart');
+      return;
+    }
+    submittedRef.current = false;
+    setAnswers({});
+    setSubmitted(false);
+    setSaveNotice(null);
+    setSecondsLeft(session.isMockExam && session.durationMinutes ? session.durationMinutes * 60 : 0);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [answeredCount, session.isMockExam, session.durationMinutes]);
+
+  // PC Keyboard Shortcuts: 1-8 selects option on visible card, Esc requests exit
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (confirmKind) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.key === 'Escape') {
         e.preventDefault();
-        onExit();
+        requestExit();
         return;
       }
       if (!submitted && /^[1-8]$/.test(e.key)) {
@@ -229,7 +261,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeCardIdx, onExit, session.questions, submitted, toggleOption]);
+  }, [activeCardIdx, confirmKind, requestExit, session.questions, submitted, toggleOption]);
 
   const scrollToFirstError = () => {
     const idx = session.questions.findIndex((q) => outcomes.map[q.id] !== 'exact');
@@ -263,7 +295,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
-              onClick={onExit}
+              onClick={requestExit}
               aria-label="Quitter le quiz (Échap)"
               className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/10 text-[#FFFEFA] transition hover:bg-white/20"
             >
@@ -781,7 +813,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
           {!submitted ? (
             <button
               type="button"
-              onClick={() => void handleSubmit()}
+              onClick={requestSubmit}
               className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-[var(--primary)] px-6 text-base font-bold text-[var(--on-primary)] shadow-md transition hover:opacity-92 active:scale-[0.99]"
             >
               <Send className="h-5 w-5" />
@@ -793,7 +825,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <button
                 type="button"
-                onClick={handleRestart}
+                onClick={requestRestart}
                 className="flex min-h-[52px] items-center justify-center gap-2 rounded-2xl border border-[var(--outline)] bg-[var(--surface)] px-5 text-sm font-semibold text-[var(--ink)] transition hover:border-[var(--primary)]"
               >
                 <RotateCcw className="h-4 w-4" />
@@ -811,6 +843,73 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
           )}
         </div>
       </main>
+
+      <ConfirmDialog
+        open={confirmKind === 'exit'}
+        title="Quitter sans enregistrer ?"
+        description={
+          <p>
+            Vos {answeredCount} réponse{answeredCount > 1 ? 's' : ''} en cours pour{' '}
+            <strong className="font-semibold text-[#1E2623] dark:text-[#F0F7F3]">
+              « {session.title} »
+            </strong>{' '}
+            ne seront pas enregistrées.
+          </p>
+        }
+        safeLabel="Rester ici"
+        confirmLabel="Quitter sans enregistrer"
+        intent="destructive"
+        onCancel={() => setConfirmKind(null)}
+        onConfirm={() => {
+          setConfirmKind(null);
+          onExit();
+        }}
+      />
+
+      <ConfirmDialog
+        open={confirmKind === 'submit'}
+        title={session.isMockExam ? 'Soumettre l’examen ?' : 'Soumettre la série ?'}
+        description={
+          <p>
+            Il reste {total - answeredCount} question{total - answeredCount > 1 ? 's' : ''} sans
+            réponse dans{' '}
+            <strong className="font-semibold text-[#1E2623] dark:text-[#F0F7F3]">
+              « {session.title} »
+            </strong>
+            . Les réponses envoyées seront corrigées immédiatement.
+          </p>
+        }
+        safeLabel="Continuer"
+        confirmLabel={session.isMockExam ? 'Soumettre l’examen' : 'Soumettre la série'}
+        intent="primary"
+        onCancel={() => setConfirmKind(null)}
+        onConfirm={() => {
+          setConfirmKind(null);
+          void handleSubmit();
+        }}
+      />
+
+      <ConfirmDialog
+        open={confirmKind === 'restart'}
+        title="Recommencer la série ?"
+        description={
+          <p>
+            Les réponses actuelles de{' '}
+            <strong className="font-semibold text-[#1E2623] dark:text-[#F0F7F3]">
+              « {session.title} »
+            </strong>{' '}
+            seront effacées pour repartir de zéro.
+          </p>
+        }
+        safeLabel="Annuler"
+        confirmLabel="Recommencer la série"
+        intent="destructive"
+        onCancel={() => setConfirmKind(null)}
+        onConfirm={() => {
+          setConfirmKind(null);
+          handleRestart();
+        }}
+      />
     </div>
   );
 };

@@ -314,24 +314,24 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
 
       {/* Main Content Area */}
       <main className="lg:pl-[264px]">
-        <div className="mx-auto w-full max-w-[1180px] px-4 pt-4 pb-28 sm:px-6 sm:pb-12 lg:px-8 lg:py-7">
+        <div className="mx-auto w-full max-w-[1180px] px-4 pt-4 pb-32 sm:px-6 sm:pb-12 lg:px-8 lg:py-7">
           {children}
         </div>
       </main>
 
-      {/* Mobile SOLID Opaque Docked Bottom Navigation Bar (ZERO bleed-through behind buttons) */}
+      {/* Mobile Floating Frosted Milk-Glass Capsule (glass look, ZERO readable text behind it) */}
       <nav
         aria-label="Navigation mobile"
         style={{
-          paddingBottom: 'max(8px, env(safe-area-inset-bottom))',
+          bottom: 'max(14px, env(safe-area-inset-bottom))',
         }}
-        className="solid-bottom-nav fixed inset-x-0 bottom-0 z-40 px-2 pt-2 sm:hidden"
+        className="frosted-glass-nav fixed inset-x-4 z-40 h-[66px] rounded-[33px] p-1.5 sm:hidden"
       >
-        <div className="relative mx-auto flex h-[56px] max-w-[520px] items-center">
-          {/* Crisp opaque sliding indicator */}
+        <div className="relative flex h-full w-full items-center">
+          {/* Smooth sliding glass pill indicator */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-y-0.5 left-0 rounded-2xl bg-[var(--primary-soft)] ring-1 ring-[var(--primary)]/15 transition-transform duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform"
+            className="pointer-events-none absolute inset-y-0 left-0 rounded-[27px] bg-[var(--primary-soft)] shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] ring-1 ring-[var(--primary)]/15 transition-transform duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]"
             style={{
               width: `${100 / navItems.length}%`,
               transform: `translate3d(${activeIdx * 100}%, 0, 0)`,

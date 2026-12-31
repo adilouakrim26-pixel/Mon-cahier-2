@@ -18,6 +18,7 @@ import type {
 } from '../types';
 import { formatCountdown, formatDateFr, formatMoroccanGrade, shuffleArray } from '../lib/sanitize';
 import { ModuleArtwork } from './ModuleArtwork';
+import { ConfirmDialog } from './ConfirmDialog';
 
 interface QcmHubViewProps {
   modules: CourseModule[];
@@ -42,6 +43,7 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
 }) => {
   const [subTab, setSubTab] = useState<'modules' | 'exams'>('modules');
   const [launcherError, setLauncherError] = useState<string | null>(null);
+  const [pendingExam, setPendingExam] = useState<ExamDef | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const hasUpcomingExam = useMemo(
@@ -369,7 +371,7 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
 
                     <button
                       type="button"
-                      onClick={() => handleLaunchExam(exam)}
+                      onClick={() => setPendingExam(exam)}
                       className="mt-5 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl border border-[var(--gold)]/60 bg-[var(--gold-soft)] px-4 text-sm font-semibold text-[var(--gold-ink)] transition hover:opacity-92"
                     >
                       <Clock className="h-4 w-4" />
@@ -436,6 +438,31 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
           </div>
         </section>
       )}
+
+      <ConfirmDialog
+        open={Boolean(pendingExam)}
+        title="Commencer l’examen ?"
+        description={
+          pendingExam ? (
+            <p>
+              <strong className="font-semibold text-[#1E2623] dark:text-[#F0F7F3]">
+                « {pendingExam.title} »
+              </strong>{' '}
+              lancera un chronomètre de {pendingExam.durationMinutes} minutes pour{' '}
+              {pendingExam.questionCount} questions.
+            </p>
+          ) : undefined
+        }
+        safeLabel="Annuler"
+        confirmLabel="Commencer l’examen"
+        intent="primary"
+        onCancel={() => setPendingExam(null)}
+        onConfirm={() => {
+          const exam = pendingExam;
+          setPendingExam(null);
+          if (exam) handleLaunchExam(exam);
+        }}
+      />
     </div>
   );
 };

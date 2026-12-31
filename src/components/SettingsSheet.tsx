@@ -13,6 +13,7 @@ import {
 import type { UserProfile } from '../types';
 import { IOSInstallHint } from './IOSInstallHint';
 import { GlassSheet } from './GlassSheet';
+import { ConfirmDialog } from './ConfirmDialog';
 
 interface SettingsSheetProps {
   open: boolean;
@@ -65,6 +66,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
   pwa,
 }) => {
   const [showIOS, setShowIOS] = useState(false);
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
 
   return (
     <>
@@ -295,10 +297,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
 
             <button
               type="button"
-              onClick={() => {
-                onClose();
-                onSignOut();
-              }}
+              onClick={() => setConfirmSignOut(true)}
               className="flex min-h-[52px] w-full items-center gap-3 px-4 py-2.5 text-left text-sm font-semibold text-[var(--danger)] transition hover:bg-[var(--danger-soft)]/60"
             >
               <LogOut className="h-[19px] w-[19px] shrink-0" />
@@ -307,6 +306,29 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
           </section>
         </div>
       </GlassSheet>
+
+      <ConfirmDialog
+        open={confirmSignOut}
+        title="Se déconnecter ?"
+        description={
+          <p>
+            Votre session{' '}
+            <strong className="font-semibold text-[#1E2623] dark:text-[#F0F7F3]">
+              « {profile?.email || profile?.displayName || 'Mon Cahier'} »
+            </strong>{' '}
+            sera fermée sur cet appareil. Vos cours resteront enregistrés hors ligne.
+          </p>
+        }
+        safeLabel="Annuler"
+        confirmLabel="Se déconnecter"
+        intent="destructive"
+        onCancel={() => setConfirmSignOut(false)}
+        onConfirm={() => {
+          setConfirmSignOut(false);
+          onClose();
+          onSignOut();
+        }}
+      />
 
       {showIOS && <IOSInstallHint onClose={() => setShowIOS(false)} />}
     </>

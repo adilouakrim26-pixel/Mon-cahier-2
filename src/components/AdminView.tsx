@@ -25,6 +25,7 @@ import type {
 import { importQuestionsBatch, type ValidatedQuestionInput } from '../lib/firestoreData';
 import { formatFriendlyFirestoreError } from '../lib/firebase';
 import { sanitizeExternalUrl } from '../lib/sanitize';
+import { ConfirmDialog } from './ConfirmDialog';
 
 interface AdminViewProps {
   adminEmail: string;
@@ -72,9 +73,16 @@ export const AdminView: React.FC<AdminViewProps> = ({
   const [importing, setImporting] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
+  const [pendingBatch, setPendingBatch] = useState<ValidatedQuestionInput[] | null>(null);
 
   const pdfCount = useMemo(
-    () => lessons.filter((l) => Boolean(sanitizeExternalUrl(l.driveUrl))).length,
+    () =>
+      lessons.filter(
+        (l) =>
+          Boolean(sanitizeExternalUrl(l.driveUrl)) ||
+          Boolean(l.chunkCount && l.chunkCount > 0) ||
+          l.contentType === 'pdf'
+      ).length,
     [lessons]
   );
 
@@ -258,14 +266,21 @@ export const AdminView: React.FC<AdminViewProps> = ({
     return validated;
   };
 
-  const handleImport = async () => {
+  const handleRequestImport = () => {
     const validated = validateAndParse();
     if (!validated) return;
+    setPendingBatch(validated);
+  };
+
+  const executeImport = async () => {
+    if (!pendingBatch) return;
+    const batchToUpload = pendingBatch;
+    setPendingBatch(null);
 
     setImporting(true);
     setFeedback(null);
     try {
-      const res = await importQuestionsBatch(validated, adminEmail);
+      const res = await importQuestionsBatch(batchToUpload, adminEmail);
       setFeedback({
         type: 'ok',
         text: `${res.count} question${res.count > 1 ? 's' : ''} importée${
@@ -562,13 +577,39 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
           <button
             type="button"
-            onClick={() => void handleImport()}
+            onClick={handleRequestImport}
             disabled={importing}
             className="mt-5 flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[var(--primary)] px-6 text-sm font-bold text-[var(--on-primary)] transition hover:opacity-92 disabled:opacity-60"
           >
             <Upload className="h-4 w-4" />
             <span>{importing ? 'Import en cours…' : 'Valider et importer vers Firestore'}</span>
           </button>
+
+          <ConfirmDialog
+            open={Boolean(pendingBatch)}
+            title="Publier les questions ?"
+            description={
+              pendingBatch ? (
+                <p>
+                  {pendingBatch.length} question{pendingBatch.length > 1 ? 's' : ''} seront
+                  ajoutées à{' '}
+                  <strong className="font-semibold text-[#1E2623] dark:text-[#F0F7F3]">
+                    «{' '}
+                    {pendingBatch[0]?.lessonTitle ||
+                      pendingBatch[0]?.moduleTitle ||
+                      'Banque QCM'}{' '}
+                    »
+                  </strong>{' '}
+                  et deviendront visibles par tous les étudiants.
+                </p>
+              ) : undefined
+            }
+            safeLabel="Annuler"
+            confirmLabel="Publier les questions"
+            intent="primary"
+            onCancel={() => setPendingBatch(null)}
+            onConfirm={() => void executeImport()}
+          />
         </section>
       )}
 
