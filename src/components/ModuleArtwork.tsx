@@ -18,6 +18,10 @@ interface ModuleArtworkProps {
   size?: 'sm' | 'md';
 }
 
+/**
+ * Refined academic crest medallion combining subtle geometric framing,
+ * metallic gold rim, and crisp subject emblem.
+ */
 export const ModuleArtwork: React.FC<ModuleArtworkProps> = ({
   artworkKey = '',
   code = '',
@@ -26,46 +30,120 @@ export const ModuleArtwork: React.FC<ModuleArtworkProps> = ({
   const key = `${artworkKey} ${code}`.toLowerCase();
 
   let Icon = BookOpen;
-  let accentClass = 'from-[#063226] to-[#0E5E46] text-[#F2D79A]';
+  let gradId = 'mc-crest-emerald';
+  let stops: [string, string] = ['#0D5C43', '#04271D'];
+  let iconColor = '#F6DC9E';
 
   if (key.includes('anat') || key.includes('physio') || key.includes('cardio')) {
     Icon = HeartPulse;
-    accentClass = 'from-[#0A4A36] to-[#116849] text-[#F5D892]';
+    gradId = 'mc-crest-anat';
+    stops = ['#0E5A42', '#05261C'];
+    iconColor = '#F7DF9F';
   } else if (key.includes('micro') || key.includes('bio') || key.includes('parasit')) {
     Icon = Microscope;
-    accentClass = 'from-[#0F3D3E] to-[#195480] text-[#E6F4F1]';
+    gradId = 'mc-crest-micro';
+    stops = ['#195A85', '#0B2D44'];
+    iconColor = '#D8EEFB';
   } else if (key.includes('pharm') || key.includes('chim') || key.includes('tox')) {
     Icon = FlaskConical;
-    accentClass = 'from-[#2A224F] to-[#53439E] text-[#EDEAF8]';
+    gradId = 'mc-crest-pharm';
+    stops = ['#5846A6', '#251B4D'];
+    iconColor = '#EAE5FF';
   } else if (key.includes('soin') || key.includes('nurs') || key.includes('clin')) {
     Icon = Stethoscope;
-    accentClass = 'from-[#063226] to-[#0A4A36] text-[#F2D79A]';
+    gradId = 'mc-crest-soin';
+    stops = ['#0A533C', '#04231A'];
+    iconColor = '#F5DA95';
   } else if (key.includes('urg') || key.includes('reanim') || key.includes('secour')) {
     Icon = Activity;
-    accentClass = 'from-[#5A1E24] to-[#8E2D2D] text-[#FBEAEA]';
+    gradId = 'mc-crest-urg';
+    stops = ['#962E2E', '#471216'];
+    iconColor = '#FDE5E5';
   } else if (key.includes('hyg') || key.includes('prevent') || key.includes('sante')) {
     Icon = ShieldPlus;
-    accentClass = 'from-[#0D4A3A] to-[#196B52] text-[#DCEEE5]';
+    gradId = 'mc-crest-hyg';
+    stops = ['#176951', '#073125'];
+    iconColor = '#D9F5E6';
   } else if (key.includes('inj') || key.includes('vacc') || key.includes('tech')) {
     Icon = Syringe;
-    accentClass = 'from-[#4A3310] to-[#7D5718] text-[#F6EBD3]';
+    gradId = 'mc-crest-inj';
+    stops = ['#8C6018', '#422B09'];
+    iconColor = '#FBEFD3';
   } else if (key.includes('psych') || key.includes('neuro') || key.includes('comm')) {
     Icon = Brain;
-    accentClass = 'from-[#2B274D] to-[#463B7A] text-[#E9E4FA]';
+    gradId = 'mc-crest-psych';
+    stops = ['#493D80', '#20193C'];
+    iconColor = '#E9E4FA';
   } else if (key.includes('socio') || key.includes('ethiq') || key.includes('droit')) {
     Icon = Users;
-    accentClass = 'from-[#16364D] to-[#235474] text-[#E4EFF7]';
+    gradId = 'mc-crest-socio';
+    stops = ['#235474', '#0E283B'];
+    iconColor = '#E0EFF9';
   }
 
-  const dim = size === 'sm' ? 'h-11 w-11 rounded-xl' : 'h-14 w-14 rounded-2xl';
-  const iconDim = size === 'sm' ? 'h-5 w-5' : 'h-6 w-6';
+  const dim = size === 'sm' ? 'h-12 w-12' : 'h-[52px] w-[52px]';
+  const iconDim = size === 'sm' ? 'h-[19px] w-[19px]' : 'h-[21px] w-[21px]';
 
   return (
     <div
-      className={`${dim} shrink-0 bg-gradient-to-br ${accentClass} flex items-center justify-center border border-white/15 shadow-sm`}
+      className={`relative ${dim} shrink-0 flex items-center justify-center`}
       aria-hidden="true"
     >
-      <Icon className={iconDim} />
+      {/* Bespoke geometric medallion SVG backdrop */}
+      <svg
+        viewBox="0 0 64 64"
+        className="absolute inset-0 h-full w-full drop-shadow-[0_6px_12px_rgba(6,50,38,0.18)]"
+      >
+        <defs>
+          <linearGradient id={gradId} x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor={stops[0]} />
+            <stop offset="100%" stopColor={stops[1]} />
+          </linearGradient>
+          <linearGradient id={`${gradId}-gold`} x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#F5DD9E" stopOpacity="0.88" />
+            <stop offset="50%" stopColor="#C9A255" stopOpacity="0.52" />
+            <stop offset="100%" stopColor="#F5DD9E" stopOpacity="0.72" />
+          </linearGradient>
+          <radialGradient id={`${gradId}-glow`} cx="30%" cy="24%" r="55%">
+            <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.22" />
+            <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+        {/* Outer soft squircle */}
+        <rect x="2" y="2" width="60" height="60" rx="18" fill={`url(#${gradId})`} />
+        {/* Specular light sweep */}
+        <rect x="2" y="2" width="60" height="60" rx="18" fill={`url(#${gradId}-glow)`} />
+        {/* Delicate rotated geometric frame accent */}
+        <rect
+          x="14"
+          y="14"
+          width="36"
+          height="36"
+          rx="10"
+          transform="rotate(45 32 32)"
+          fill="none"
+          stroke="#F2D79A"
+          strokeOpacity="0.16"
+          strokeWidth="1.2"
+        />
+        {/* Outer metallic antique gold rim */}
+        <rect
+          x="4.5"
+          y="4.5"
+          width="55"
+          height="55"
+          rx="15.5"
+          fill="none"
+          stroke={`url(#${gradId}-gold)`}
+          strokeWidth="1.2"
+        />
+      </svg>
+
+      <Icon
+        className={`relative z-10 ${iconDim}`}
+        style={{ color: iconColor }}
+        strokeWidth={1.9}
+      />
     </div>
   );
 };

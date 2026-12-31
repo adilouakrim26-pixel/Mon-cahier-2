@@ -61,8 +61,8 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
               Vos modules d’étude
             </h1>
             <p className="mt-2 max-w-xl text-sm sm:text-[15px] leading-relaxed text-[#E1EFE7]/90">
-              Sélectionnez un module pour parcourir ses polycops, résumés structurés et fiches
-              synchronisées hors ligne.
+              Sélectionnez un module pour parcourir ses polycops, PDF intégrés et résumés
+              synchronisés hors ligne.
             </p>
           </div>
 
@@ -106,7 +106,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
 
       {/* Clean Search Bar */}
       <div className="flex items-center justify-between gap-3">
-        <div className="relative flex-1 max-w-xl">
+        <div className="relative flex-1 max-w-md">
           <Search
             className="pointer-events-none absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2 text-[var(--subtle)]"
             aria-hidden="true"
@@ -115,7 +115,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Rechercher un module, code ou mot-clé…"
+            placeholder="Rechercher un module…"
             aria-label="Rechercher un module"
             className="min-h-[48px] w-full rounded-2xl border border-[var(--outline)] bg-[var(--surface)] pr-10 pl-11 text-sm text-[var(--ink)] placeholder:text-[var(--subtle)] outline-none transition focus:border-[var(--primary)] focus:ring-2 focus:ring-[var(--primary)]/15"
           />
@@ -136,7 +136,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
         </p>
       </div>
 
-      {/* Unified Refined Wide Cards — zero truncated titles */}
+      {/* Narrower Compact Module Cards (2-col balanced grid on PC/tablet, crisp width on mobile) */}
       {filteredModules.length === 0 ? (
         <div className="mc-card rounded-3xl p-10 text-center">
           <p className="font-display text-base font-semibold text-[var(--ink)]">
@@ -149,7 +149,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
           </p>
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="mx-auto grid max-w-[960px] grid-cols-1 gap-3.5 sm:grid-cols-2">
           {filteredModules.map((mod) => {
             const counts = lessonCounts.get(mod.id) || { total: 0, done: 0 };
             const pct = counts.total > 0 ? Math.round((counts.done / counts.total) * 100) : 0;
@@ -158,12 +158,12 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                 key={mod.id}
                 type="button"
                 onClick={() => onOpenModule(mod.id)}
-                className="mc-card mc-card-hover flex min-h-[86px] w-full items-center gap-4 rounded-[24px] p-4 sm:p-5 text-left"
+                className="mc-card mc-card-hover flex min-h-[84px] w-full items-center gap-3.5 rounded-[22px] p-4 text-left"
               >
                 <ModuleArtwork artworkKey={mod.artworkKey} code={mod.code} size="md" />
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-medium text-[var(--subtle)]">
-                    <span className="font-mono-num font-semibold text-[var(--primary)]">
+                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] font-medium text-[var(--subtle)]">
+                    <span className="font-mono-num font-bold text-[var(--primary)]">
                       {mod.code}
                     </span>
                     <span aria-hidden="true">·</span>
@@ -173,22 +173,15 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                     {counts.total > 0 && (
                       <>
                         <span aria-hidden="true">·</span>
-                        <span className="tabular-nums">
-                          {counts.done} lue{counts.done > 1 ? 's' : ''} ({pct}%)
-                        </span>
+                        <span className="tabular-nums font-semibold text-[var(--ink)]">{pct}%</span>
                       </>
                     )}
                   </div>
-                  <h2 className="mt-1 font-display text-base sm:text-[17px] font-bold leading-snug text-[var(--ink)]">
+                  <h2 className="mt-1 font-display text-[15px] font-bold leading-snug text-[var(--ink)]">
                     {mod.title}
                   </h2>
-                  {mod.subtitle && (
-                    <p className="mt-1 text-sm leading-relaxed text-[var(--muted)]">
-                      {mod.subtitle}
-                    </p>
-                  )}
                   {counts.total > 0 && (
-                    <div className="mt-3 h-1.5 w-full max-w-md overflow-hidden rounded-full bg-[var(--surface-variant)]">
+                    <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-variant)]">
                       <div
                         className="h-full rounded-full bg-[var(--primary)] transition-all duration-300"
                         style={{ width: `${pct}%` }}
@@ -197,7 +190,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                   )}
                 </div>
                 <ChevronRight
-                  className="h-5 w-5 shrink-0 text-[var(--subtle)]"
+                  className="h-4 w-4 shrink-0 text-[var(--subtle)]"
                   aria-hidden="true"
                 />
               </button>
