@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
   ArrowRight,
@@ -7,7 +8,9 @@ import {
   ClipboardCheck,
   FileText,
   Maximize2,
+  Printer,
   Search,
+  X,
 } from 'lucide-react';
 import type { CourseModule, Lesson } from '../types';
 import { lessonMatchesModule } from '../lib/firestoreData';
@@ -16,6 +19,7 @@ import { sanitizeExternalUrl } from '../lib/sanitize';
 import { useBackHandler } from '../hooks/useBackHandler';
 import { SafeMarkdown } from './SafeMarkdown';
 import { PdfReader } from './PdfReader';
+import { PolycopA4Builder } from './PolycopA4Builder';
 
 interface PolycopsViewProps {
   modules: CourseModule[];
@@ -25,6 +29,7 @@ interface PolycopsViewProps {
   isAdmin?: boolean;
   initialLessonId?: string | null;
   openReaderOnMount?: boolean;
+  directBuilderTrigger?: number;
   onConsumeInitialLesson?: () => void;
   onLessonOpen?: (lessonId: string) => void;
   onChangeModuleId: (moduleId: string) => void;
@@ -40,12 +45,18 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
   isAdmin = false,
   initialLessonId,
   openReaderOnMount = false,
+  directBuilderTrigger = 0,
   onConsumeInitialLesson,
   onLessonOpen,
   onChangeModuleId,
   onToggleComplete,
   onPracticeLesson,
 }) => {
+  const [polycopMode, setPolycopMode] = useState<'builder' | 'reader'>(
+    openReaderOnMount || initialLessonId || (selectedModuleId && selectedModuleId !== 'all')
+      ? 'reader'
+      : 'builder'
+  );
   const [search, setSearch] = useState('');
   const [activeLessonId, setActiveLessonId] = useState<string | null>(initialLessonId || null);
   const [mobileShowReader, setMobileShowReader] = useState(
@@ -65,6 +76,9 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
   useBackHandler(mobileShowReader && !focusFullscreen, 'lesson_reader', () => {
     setMobileShowReader(false);
   });
+  useBackHandler(focusFullscreen && readerTab === 'summary', 'summary_focus', () => {
+    setFocusFullscreen(false);
+  });
 
   // Lock background scroll on mobile when full-height lesson reader is open
   useEffect(() => {
@@ -81,11 +95,28 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
   // Sync direct jump-to-lesson request from ModulesView
   useEffect(() => {
     if (!initialLessonId) return;
+    setPolycopMode('reader');
     setActiveLessonId(initialLessonId);
     if (openReaderOnMount) setMobileShowReader(true);
     onLessonOpen?.(initialLessonId);
     onConsumeInitialLesson?.();
   }, [initialLessonId, openReaderOnMount, onConsumeInitialLesson, onLessonOpen]);
+
+  // Switch cleanly to Reader when coming from a specific module card in Cours
+  useEffect(() => {
+    if (selectedModuleId && selectedModuleId !== 'all') {
+      setPolycopMode('reader');
+    }
+  }, [selectedModuleId]);
+
+  // Switch back to Polycop A4 Builder whenever user taps Polycop tab directly
+  useEffect(() => {
+    if (directBuilderTrigger > 0) {
+      setPolycopMode('builder');
+      setMobileShowReader(false);
+      setFocusFullscreen(false);
+    }
+  }, [directBuilderTrigger]);
 
   const selectedModule = useMemo(
     () => modules.find((m) => m.id === selectedModuleId) || null,
@@ -223,49 +254,90 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
 
   return (
     <div className={mobileShowReader ? 'space-y-4' : 'space-y-4 mc-animate-in'}>
-      {/* Header & Module Filter */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="font-editorial text-[26px] font-bold tracking-tight text-[var(--ink)] sm:text-3xl">
-            Polycops & Résumés
-          </h1>
-          <p className="mt-0.5 text-sm text-[var(--muted)]">
-            Touchez un cours pour l’ouvrir en plein écran de lecture.
-          </p>
-        </div>
-
-        <div className="w-full sm:w-[290px]">
-          <label htmlFor="polycop-module-filter" className="sr-only">
-            Filtrer par module
-          </label>
-          <select
-            id="polycop-module-filter"
-            value={selectedModuleId || 'all'}
-            onChange={(e) => {
-              onChangeModuleId(e.target.value);
+      {/* Mode Switcher: Créer Polycop A4 (PDF) vs Lire un cours */}
+      {!mobileShowReader && (
+        <div className="inline-flex w-full rounded-2xl border border-[var(--outline)]/70 bg-[var(--surface)] p-1 shadow-xs sm:w-auto">
+          <button
+            type="button"
+            onClick={() => {
+              setPolycopMode('builder');
               setMobileShowReader(false);
             }}
-            className="min-h-[46px] w-full rounded-2xl border border-[var(--outline)] bg-[var(--surface)] px-4 text-sm font-medium text-[var(--ink)] outline-none transition focus:border-[var(--primary)]"
+            className={`inline-flex min-h-[42px] flex-1 items-center justify-center gap-2 rounded-xl px-4 text-xs font-bold transition sm:flex-initial ${
+              polycopMode === 'builder'
+                ? 'bg-[var(--primary)] text-[var(--on-primary)] shadow-xs'
+                : 'text-[var(--muted)] hover:text-[var(--ink)]'
+            }`}
           >
-            <option value="all">Tous les modules ({lessons.length})</option>
-            {modules.map((m) => {
-              const count = lessons.filter(
-                (l) => l.moduleId === m.id || lessonMatchesModule(l, m)
-              ).length;
-              return (
-                <option key={m.id} value={m.id}>
-                  {m.code} — {m.shortTitle || m.title} ({count})
-                </option>
-              );
-            })}
-          </select>
+            <Printer className="h-4 w-4 shrink-0" />
+            <span>Créer Polycop A4</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setPolycopMode('reader')}
+            className={`inline-flex min-h-[42px] flex-1 items-center justify-center gap-2 rounded-xl px-4 text-xs font-bold transition sm:flex-initial ${
+              polycopMode === 'reader'
+                ? 'bg-[var(--primary)] text-[var(--on-primary)] shadow-xs'
+                : 'text-[var(--muted)] hover:text-[var(--ink)]'
+            }`}
+          >
+            <FileText className="h-4 w-4 shrink-0" />
+            <span>Lire un cours ({lessons.length})</span>
+          </button>
         </div>
-      </div>
+      )}
 
-      {/* Split View on Desktop; Full-Viewport Immersive Reader on Mobile */}
-      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[320px_minmax(0,1fr)]">
-        {/* Left Framed Lesson Cards */}
-        <section className={`space-y-3 ${mobileShowReader ? 'hidden lg:block' : 'block'}`}>
+      {polycopMode === 'builder' ? (
+        <PolycopA4Builder
+          modules={modules}
+          lessons={lessons}
+          completedLessonIds={completedLessonIds}
+        />
+      ) : (
+        <>
+          {/* Header & Module Filter */}
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <h1 className="font-editorial text-[26px] font-bold tracking-tight text-[var(--ink)] sm:text-3xl">
+                Polycops & Résumés
+              </h1>
+              <p className="mt-0.5 text-sm text-[var(--muted)]">
+                Touchez un cours pour l’ouvrir en plein écran de lecture.
+              </p>
+            </div>
+
+            <div className="w-full sm:w-[290px]">
+              <label htmlFor="polycop-module-filter" className="sr-only">
+                Filtrer par module
+              </label>
+              <select
+                id="polycop-module-filter"
+                value={selectedModuleId || 'all'}
+                onChange={(e) => {
+                  onChangeModuleId(e.target.value);
+                  setMobileShowReader(false);
+                }}
+                className="min-h-[46px] w-full rounded-2xl border border-[var(--outline)] bg-[var(--surface)] px-4 text-sm font-medium text-[var(--ink)] outline-none transition focus:border-[var(--primary)]"
+              >
+                <option value="all">Tous les modules ({lessons.length})</option>
+                {modules.map((m) => {
+                  const count = lessons.filter(
+                    (l) => l.moduleId === m.id || lessonMatchesModule(l, m)
+                  ).length;
+                  return (
+                    <option key={m.id} value={m.id}>
+                      {m.code} — {m.shortTitle || m.title} ({count})
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+          </div>
+
+          {/* Split View on Desktop; Full-Viewport Immersive Reader on Mobile */}
+          <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[320px_minmax(0,1fr)]">
+            {/* Left Framed Lesson Cards */}
+            <section className={`space-y-3 ${mobileShowReader ? 'hidden lg:block' : 'block'}`}>
           <div className="relative">
             <Search
               className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[var(--subtle)]"
@@ -451,8 +523,8 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
                   <span>QCM</span>
                 </button>
 
-                {/* Focus Full-Screen Button */}
-                {readerTab === 'pdf' && hasPdfAvailable && (
+                {/* Single Focus Full-Screen Button */}
+                {(hasPdfAvailable || hasSummary) && (
                   <button
                     type="button"
                     onClick={() => setFocusFullscreen(true)}
@@ -538,15 +610,48 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
                     </div>
                   )
                 ) : hasSummary ? (
-                  <div
-                    className="flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6"
-                    style={{ WebkitOverflowScrolling: 'touch' }}
-                  >
-                    <div className="mx-auto max-w-[760px] space-y-6 pb-8">
-                      <SafeMarkdown text={activeLesson.summaryText} />
-                      {lessonEndFooter}
+                  <>
+                    <div
+                      className="flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6"
+                      style={{ WebkitOverflowScrolling: 'touch' }}
+                    >
+                      <div className="mx-auto max-w-[760px] space-y-6 pb-8">
+                        <SafeMarkdown text={activeLesson.summaryText} />
+                        {lessonEndFooter}
+                      </div>
                     </div>
-                  </div>
+                    {focusFullscreen &&
+                      typeof document !== 'undefined' &&
+                      createPortal(
+                        <div
+                          className="fixed inset-0 z-[120] flex h-dvh w-screen flex-col bg-[var(--bg)] text-[var(--ink)]"
+                          role="dialog"
+                          aria-modal="true"
+                          aria-label={`Mode Focus — ${activeLesson.title}`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setFocusFullscreen(false)}
+                            aria-label="Quitter le mode Focus"
+                            style={{ top: 'max(12px, env(safe-area-inset-top))' }}
+                            className="fixed right-3 z-30 inline-flex h-10 items-center gap-1.5 rounded-full border border-[var(--outline)]/60 bg-[var(--surface)]/92 px-3.5 text-xs font-bold text-[var(--ink)] shadow-xl backdrop-blur-md transition active:scale-95"
+                          >
+                            <X className="h-4 w-4" />
+                            <span>Quitter</span>
+                          </button>
+                          <div
+                            className="h-full w-full overflow-y-auto overscroll-contain px-4 pt-12 pb-10 sm:px-8"
+                            style={{ WebkitOverflowScrolling: 'touch' }}
+                          >
+                            <div className="mx-auto max-w-[760px] space-y-6">
+                              <SafeMarkdown text={activeLesson.summaryText} />
+                              {lessonEndFooter}
+                            </div>
+                          </div>
+                        </div>,
+                        document.body
+                      )}
+                  </>
                 ) : (
                   <div className="flex flex-1 flex-col items-center justify-center p-6 text-center">
                     <FileText className="h-9 w-9 text-[var(--outline)]" />
@@ -562,8 +667,10 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
               </div>
             </>
           )}
-        </section>
-      </div>
+            </section>
+          </div>
+        </>
+      )}
     </div>
   );
 };

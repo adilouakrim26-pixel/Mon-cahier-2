@@ -1,0 +1,640 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  BookOpen,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Download,
+  Eye,
+  FileText,
+  Minus,
+  Printer,
+  Share2,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import type { CourseModule, Lesson } from '../types';
+import { lessonMatchesModule } from '../lib/firestoreData';
+import {
+  buildPrintablePolycopPdf,
+  type PolycopBuildProgress,
+  type PolycopBuildResult,
+} from '../lib/polycopPdfBuilder';
+import { useBackHandler } from '../hooks/useBackHandler';
+import { PdfReader } from './PdfReader';
+
+interface PolycopA4BuilderProps {
+  modules: CourseModule[];
+  lessons: Lesson[];
+  completedLessonIds: Set<string>;
+}
+
+interface ModuleGroup {
+  module: CourseModule;
+  lessons: Lesson[];
+}
+
+export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
+  modules,
+  lessons,
+  completedLessonIds,
+}) => {
+  // Group all lessons under their modules in canonical module order
+  const moduleGroups: ModuleGroup[] = useMemo(() => {
+    const groups: ModuleGroup[] = [];
+    const assigned = new Set<string>();
+
+    for (const mod of modules) {
+      const modLessons = lessons.filter(
+        (l) => l.moduleId === mod.id || lessonMatchesModule(l, mod)
+      );
+      modLessons.forEach((l) => assigned.add(l.id));
+      groups.push({ module: mod, lessons: modLessons });
+    }
+
+    const unassigned = lessons.filter((l) => !assigned.has(l.id));
+    if (unassigned.length > 0) {
+      groups.push({
+        module: {
+          id: '__other__',
+          code: 'AUTRES',
+          title: 'Autres cours',
+          shortTitle: 'Autres cours',
+          subtitle: 'Cours hors module',
+          sortOrder: 999,
+          keywords: [],
+        },
+        lessons: unassigned,
+      });
+    }
+
+    return groups;
+  }, [modules, lessons]);
+
+  const [selectedLessonIds, setSelectedLessonIds] = useState<Set<string>>(new Set());
+  const [expandedModuleIds, setExpandedModuleIds] = useState<Set<string>>(new Set());
+  const [building, setBuilding] = useState(false);
+  const [progress, setProgress] = useState<PolycopBuildProgress | null>(null);
+  const [buildError, setBuildError] = useState<string | null>(null);
+  const [builtResult, setBuiltResult] = useState<PolycopBuildResult | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [printing, setPrinting] = useState(false);
+
+  useBackHandler(previewOpen, 'polycop_pdf_preview', () => {
+    setPreviewOpen(false);
+  });
+
+  // Clean up invalid IDs if lessons list reloads
+  useEffect(() => {
+    const valid = new Set(lessons.map((l) => l.id));
+    setSelectedLessonIds((prev) => {
+      let changed = false;
+      const next = new Set<string>();
+      for (const id of prev) {
+        if (valid.has(id)) next.add(id);
+        else changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [lessons]);
+
+  const toggleExpandModule = (moduleId: string) => {
+    setExpandedModuleIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(moduleId)) next.delete(moduleId);
+      else next.add(moduleId);
+      return next;
+    });
+  };
+
+  const toggleModuleAll = (group: ModuleGroup) => {
+    if (group.lessons.length === 0) return;
+    setSelectedLessonIds((prev) => {
+      const next = new Set(prev);
+      const allSelected = group.lessons.every((l) => next.has(l.id));
+      if (allSelected) {
+        group.lessons.forEach((l) => next.delete(l.id));
+      } else {
+        group.lessons.forEach((l) => next.add(l.id));
+      }
+      return next;
+    });
+  };
+
+  const toggleLesson = (lessonId: string) => {
+    setSelectedLessonIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(lessonId)) next.delete(lessonId);
+      else next.add(lessonId);
+      return next;
+    });
+  };
+
+  const handleSelectAll = () => {
+    setSelectedLessonIds(new Set(lessons.map((l) => l.id)));
+  };
+
+  const handleClearAll = () => {
+    setSelectedLessonIds(new Set());
+  };
+
+  const selectedLessonsList = useMemo(
+    () => lessons.filter((l) => selectedLessonIds.has(l.id)),
+    [lessons, selectedLessonIds]
+  );
+
+  const selectedModulesCount = useMemo(
+    () =>
+      moduleGroups.filter(
+        (g) => g.lessons.length > 0 && g.lessons.some((l) => selectedLessonIds.has(l.id))
+      ).length,
+    [moduleGroups, selectedLessonIds]
+  );
+
+  const handleGenerate = async () => {
+    if (selectedLessonsList.length === 0 || building) return;
+    setBuilding(true);
+    setBuildError(null);
+    setProgress({ stage: 'loading', done: 0, total: selectedLessonsList.length });
+    try {
+      const res = await buildPrintablePolycopPdf({
+        selectedLessons: selectedLessonsList,
+        modules,
+        onProgress: setProgress,
+      });
+      if (res.includedLessons === 0) {
+        setBuildError(
+          'Aucun des cours sélectionnés ne contient de PDF intégré ou de résumé imprimable (liens Drive externes exclus).'
+        );
+        setBuiltResult(null);
+      } else {
+        setBuiltResult(res);
+      }
+    } catch (err) {
+      setBuildError(
+        err instanceof Error ? err.message : 'Erreur lors de la génération du Polycop A4.'
+      );
+    } finally {
+      setBuilding(false);
+      setProgress(null);
+    }
+  };
+
+  const handleDownload = (res: PolycopBuildResult) => {
+    const url = URL.createObjectURL(res.blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = res.fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+  };
+
+  const handlePrint = (res: PolycopBuildResult) => {
+    if (printing) return;
+    setPrinting(true);
+    const url = URL.createObjectURL(res.blob);
+    const iframe = document.createElement('iframe');
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '1px';
+    iframe.style.height = '1px';
+    iframe.style.opacity = '0';
+    iframe.style.pointerEvents = 'none';
+    iframe.src = url;
+    document.body.appendChild(iframe);
+
+    const cleanup = () => {
+      setPrinting(false);
+      window.setTimeout(() => {
+        iframe.remove();
+        URL.revokeObjectURL(url);
+      }, 2000);
+    };
+
+    iframe.onload = () => {
+      try {
+        iframe.contentWindow?.focus();
+        iframe.contentWindow?.print();
+      } catch {
+        handleDownload(res);
+      } finally {
+        window.setTimeout(cleanup, 1200);
+      }
+    };
+
+    window.setTimeout(() => {
+      if (printing) setPrinting(false);
+    }, 5000);
+  };
+
+  const handleShare = async (res: PolycopBuildResult) => {
+    const file = new File([res.blob], res.fileName, { type: 'application/pdf' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({
+          title: 'Mon Cahier — Polycopié A4',
+          text: `Polycopié A4 (${res.totalPages} pages · ${res.includedLessons} cours)`,
+          files: [file],
+        });
+        return;
+      } catch {
+        // User cancelled or share unavailable; fallback to download
+      }
+    }
+    handleDownload(res);
+  };
+
+  const progressText = (() => {
+    if (!progress) return 'Générer Polycop A4 (PDF)';
+    if (progress.stage === 'loading') {
+      return `Assemblage ${progress.done}/${progress.total}${progress.currentTitle ? ` · ${progress.currentTitle}` : '…'}`;
+    }
+    if (progress.stage === 'toc') return 'Génération du sommaire (الفهرس)…';
+    if (progress.stage === 'cover') return 'Création de la couverture Mon Cahier…';
+    return 'Finalisation & numérotation A4…';
+  })();
+
+  return (
+    <div className="space-y-4">
+      {/* Header Banner */}
+      <section className="rounded-[26px] border border-[#C9A255]/35 bg-gradient-to-br from-[#052B21] via-[#094331] to-[#0D5B42] p-5 text-[#FFFEFA] shadow-md sm:p-6">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <p className="text-[11px] font-bold tracking-[0.14em] text-[#F2D79A] uppercase">
+              Édition imprimable A4
+            </p>
+            <h2 className="mt-1 font-editorial text-2xl font-bold tracking-tight sm:text-[28px]">
+              Créer un Polycopié A4 (PDF)
+            </h2>
+            <p className="mt-1.5 max-w-2xl text-xs leading-relaxed text-[#DFEFE6]/90 sm:text-sm">
+              Cochez un module entier ou ouvrez-le pour choisir vos cours. Le PDF inclut une
+              couverture Mon Cahier, un sommaire (<span dir="rtl">الفهرس</span>) et des pages
+              numérotées prêtes à imprimer.
+            </p>
+          </div>
+          <div className="hidden h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-[#F2D79A]/35 bg-white/10 sm:flex">
+            <BookOpen className="h-6 w-6 text-[#F2D79A]" />
+          </div>
+        </div>
+      </section>
+
+      {/* Main Selection Card */}
+      <section className="mc-card rounded-[26px] p-4 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--outline-soft)] pb-3.5">
+          <div>
+            <h3 className="font-display text-base font-bold text-[var(--ink)]">
+              Cours à inclure
+            </h3>
+            <p className="text-xs text-[var(--subtle)]">
+              Cochez à gauche pour tout le module, ou touchez la flèche pour choisir cours par cours.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-3 text-xs font-bold">
+            <button
+              type="button"
+              onClick={handleSelectAll}
+              disabled={lessons.length === 0}
+              className="text-[var(--primary)] hover:underline disabled:opacity-45"
+            >
+              Tout sélectionner
+            </button>
+            <span className="text-[var(--outline)]" aria-hidden="true">
+              ·
+            </span>
+            <button
+              type="button"
+              onClick={handleClearAll}
+              disabled={selectedLessonIds.size === 0}
+              className="text-[var(--muted)] hover:underline disabled:opacity-45"
+            >
+              Tout effacer
+            </button>
+          </div>
+        </div>
+
+        {/* Modules & Expandable Lessons Checklist */}
+        {moduleGroups.length === 0 ? (
+          <div className="py-10 text-center text-sm text-[var(--subtle)]">
+            Aucun module disponible pour le moment.
+          </div>
+        ) : (
+          <div className="mt-3.5 space-y-2.5">
+            {moduleGroups.map((group) => {
+              const totalInMod = group.lessons.length;
+              const selectedInMod = group.lessons.filter((l) => selectedLessonIds.has(l.id)).length;
+              const allChecked = totalInMod > 0 && selectedInMod === totalInMod;
+              const partialChecked = selectedInMod > 0 && selectedInMod < totalInMod;
+              const isExpanded = expandedModuleIds.has(group.module.id);
+
+              return (
+                <div
+                  key={group.module.id}
+                  className={`overflow-hidden rounded-2xl border transition-colors ${
+                    allChecked || partialChecked
+                      ? 'border-[var(--primary)]/50 bg-[var(--primary-soft)]/35'
+                      : 'border-[var(--outline-soft)] bg-[var(--surface)]'
+                  }`}
+                >
+                  {/* Module Row: Left Checkbox + Module Title + Right Chevron */}
+                  <div className="flex min-h-[56px] items-center gap-3 px-3.5 py-2.5">
+                    <button
+                      type="button"
+                      onClick={() => toggleModuleAll(group)}
+                      disabled={totalInMod === 0}
+                      aria-label={`Sélectionner tous les cours du module ${group.module.shortTitle || group.module.title}`}
+                      aria-pressed={allChecked}
+                      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border-2 transition active:scale-90 disabled:opacity-35 ${
+                        allChecked
+                          ? 'border-[var(--primary)] bg-[var(--primary)] text-[var(--on-primary)]'
+                          : partialChecked
+                          ? 'border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary)]'
+                          : 'border-[var(--outline)] bg-[var(--bg)] text-transparent hover:border-[var(--primary)]'
+                      }`}
+                    >
+                      {allChecked ? (
+                        <Check className="h-3.5 w-3.5 stroke-[3]" />
+                      ) : partialChecked ? (
+                        <Minus className="h-3.5 w-3.5 stroke-[3]" />
+                      ) : (
+                        <Check className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => toggleExpandModule(group.module.id)}
+                      className="flex min-w-0 flex-1 items-center justify-between gap-2 text-left"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-bold text-[var(--ink)]">
+                          {group.module.code ? `${group.module.code} — ` : ''}
+                          {group.module.shortTitle || group.module.title}
+                        </p>
+                        <p className="text-[11.5px] font-medium text-[var(--subtle)] tabular-nums">
+                          {selectedInMod > 0
+                            ? `${selectedInMod}/${totalInMod} cours sélectionné(s)`
+                            : `${totalInMod} cours disponible${totalInMod > 1 ? 's' : ''}`}
+                        </p>
+                      </div>
+
+                      <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--bg)]/80 text-[var(--primary)]">
+                        {isExpanded ? (
+                          <ChevronDown className="h-4.5 w-4.5" />
+                        ) : (
+                          <ChevronRight className="h-4.5 w-4.5" />
+                        )}
+                      </span>
+                    </button>
+                  </div>
+
+                  {/* Expanded Lessons Checklist */}
+                  {isExpanded && (
+                    <div className="border-t border-[var(--outline-soft)] bg-[var(--bg)]/55 px-3.5 py-2.5">
+                      {group.lessons.length === 0 ? (
+                        <p className="py-2 pl-9 text-xs text-[var(--subtle)]">
+                          Aucun cours publié dans ce module.
+                        </p>
+                      ) : (
+                        <div className="space-y-1.5">
+                          {group.lessons.map((lesson) => {
+                            const checked = selectedLessonIds.has(lesson.id);
+                            const isDone = completedLessonIds.has(lesson.id);
+                            const hasPdf = Boolean(
+                              (lesson.chunkCount && lesson.chunkCount > 0) ||
+                                lesson.contentType === 'pdf'
+                            );
+                            const isDriveOnly = Boolean(
+                              lesson.driveUrl && (!lesson.chunkCount || lesson.chunkCount === 0)
+                            );
+
+                            return (
+                              <button
+                                key={lesson.id}
+                                type="button"
+                                onClick={() => toggleLesson(lesson.id)}
+                                className={`flex min-h-[46px] w-full items-center gap-3 rounded-xl border px-3 py-2 text-left transition ${
+                                  checked
+                                    ? 'border-[var(--primary)]/45 bg-[var(--surface)] shadow-xs'
+                                    : 'border-transparent bg-[var(--surface)]/70 hover:border-[var(--outline)]'
+                                }`}
+                              >
+                                <span
+                                  className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border-2 transition ${
+                                    checked
+                                      ? 'border-[var(--primary)] bg-[var(--primary)] text-[var(--on-primary)]'
+                                      : 'border-[var(--outline)] bg-[var(--bg)] text-transparent'
+                                  }`}
+                                >
+                                  <Check className="h-3 w-3 stroke-[3]" />
+                                </span>
+
+                                <div className="min-w-0 flex-1">
+                                  <p className="truncate text-[13px] font-semibold text-[var(--ink)]">
+                                    {lesson.title}
+                                  </p>
+                                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--subtle)]">
+                                    <span className="font-bold text-[var(--gold-ink)] dark:text-[var(--gold)]">
+                                      {hasPdf ? 'PDF' : 'Résumé'}
+                                    </span>
+                                    {lesson.pageCount ? (
+                                      <span className="tabular-nums">· {lesson.pageCount} p.</span>
+                                    ) : null}
+                                    {isDone && (
+                                      <span className="font-semibold text-[var(--success)]">
+                                        · Lue
+                                      </span>
+                                    )}
+                                    {isDriveOnly && (
+                                      <span className="text-[var(--warning)]">
+                                        · Lien Drive (non fusionnable si sans résumé)
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Action Summary & Generate CTA */}
+        <div className="mt-4 flex flex-col gap-3 rounded-2xl border border-[var(--outline-soft)] bg-[var(--bg)]/70 p-3.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="text-xs font-semibold text-[var(--ink)] tabular-nums">
+            {selectedLessonsList.length > 0 ? (
+              <span>
+                <strong className="text-[var(--primary)]">{selectedModulesCount} module(s)</strong> ·{' '}
+                <strong className="text-[var(--primary)]">
+                  {selectedLessonsList.length} cours
+                </strong>{' '}
+                sélectionné(s)
+              </span>
+            ) : (
+              <span className="text-[var(--subtle)]">
+                Sélectionnez au moins un module ou un cours pour créer votre Polycopié A4.
+              </span>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void handleGenerate()}
+            disabled={selectedLessonsList.length === 0 || building}
+            className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-2 rounded-2xl bg-[var(--primary)] px-5 text-sm font-bold text-[var(--on-primary)] shadow-sm transition active:scale-[0.98] disabled:opacity-50"
+          >
+            {building ? (
+              <span className="mc-elastic-dots" aria-hidden="true">
+                <span />
+                <span />
+                <span />
+              </span>
+            ) : (
+              <Sparkles className="h-4 w-4 shrink-0 text-[#F2D79A]" />
+            )}
+            <span className="truncate max-w-[260px]">{progressText}</span>
+          </button>
+        </div>
+
+        {buildError && (
+          <div className="mt-3 rounded-2xl border border-[var(--danger)]/40 bg-[var(--danger-soft)] p-3.5 text-xs font-medium text-[var(--danger)]">
+            {buildError}
+          </div>
+        )}
+
+        {/* Built Result Card */}
+        {builtResult && (
+          <div className="mt-4 rounded-2xl border border-[var(--success)]/45 bg-[var(--success-soft)]/75 p-4 text-[var(--ink)]">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="flex items-start gap-2.5">
+                <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--primary)] text-[#F2D79A]">
+                  <FileText className="h-4.5 w-4.5" />
+                </div>
+                <div>
+                  <p className="text-sm font-bold text-[var(--ink)]">
+                    Polycopié A4 prêt ({builtResult.totalPages} pages)
+                  </p>
+                  <p className="text-xs text-[var(--muted)]">
+                    Couverture Mon Cahier + Sommaire (<span dir="rtl">الفهرس</span>) +{' '}
+                    {builtResult.includedLessons} cours numérotés
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {builtResult.skippedLessons.length > 0 && (
+              <p className="mt-2.5 rounded-xl bg-[var(--warning-soft)] px-3 py-2 text-[11.5px] font-medium text-[var(--warning)]">
+                Non inclus (liens Drive externes sans PDF stocké) :{' '}
+                {builtResult.skippedLessons.join(', ')}
+              </p>
+            )}
+
+            <div className="mt-3.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <button
+                type="button"
+                onClick={() => setPreviewOpen(true)}
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[var(--primary)] px-3 text-xs font-bold text-[var(--on-primary)] transition active:scale-95"
+              >
+                <Eye className="h-4 w-4 shrink-0" />
+                <span>Ouvrir</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleDownload(builtResult)}
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[var(--outline)] bg-[var(--surface)] px-3 text-xs font-bold text-[var(--ink)] transition hover:border-[var(--primary)]"
+              >
+                <Download className="h-4 w-4 shrink-0 text-[var(--primary)]" />
+                <span>Enregistrer PDF</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handlePrint(builtResult)}
+                disabled={printing}
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[var(--outline)] bg-[var(--surface)] px-3 text-xs font-bold text-[var(--ink)] transition hover:border-[var(--primary)] disabled:opacity-60"
+              >
+                <Printer className="h-4 w-4 shrink-0 text-[var(--primary)]" />
+                <span>{printing ? 'Ouverture…' : 'Imprimer'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleShare(builtResult)}
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[var(--outline)] bg-[var(--surface)] px-3 text-xs font-bold text-[var(--ink)] transition hover:border-[var(--primary)]"
+              >
+                <Share2 className="h-4 w-4 shrink-0 text-[var(--primary)]" />
+                <span>Partager</span>
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Fullscreen Interactive Preview of Generated A4 PDF */}
+      {previewOpen &&
+        builtResult &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[125] flex h-dvh w-screen flex-col bg-[var(--bg)]"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Aperçu du Polycopié A4"
+          >
+            <div
+              style={{ paddingTop: 'max(8px, env(safe-area-inset-top))' }}
+              className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--outline-soft)] bg-[var(--surface)] px-3.5 py-2.5"
+            >
+              <div className="min-w-0">
+                <p className="truncate text-sm font-bold text-[var(--ink)]">
+                  Aperçu Polycopié A4 ({builtResult.totalPages} pages)
+                </p>
+                <p className="truncate text-[11px] text-[var(--subtle)]">
+                  Couverture + الفهرس + {builtResult.includedLessons} cours
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handlePrint(builtResult)}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--outline)] bg-[var(--bg)] px-3 text-xs font-bold text-[var(--ink)]"
+                >
+                  <Printer className="h-4 w-4 text-[var(--primary)]" />
+                  <span className="hidden sm:inline">Imprimer</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewOpen(false)}
+                  aria-label="Fermer l’aperçu"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[var(--primary)] px-3 text-xs font-bold text-[var(--on-primary)]"
+                >
+                  <X className="h-4 w-4" />
+                  <span>Fermer</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="min-h-0 flex-1 overflow-hidden">
+              <PdfReader
+                data={builtResult.bytes}
+                title={builtResult.fileName}
+                fileName={builtResult.fileName}
+              />
+            </div>
+          </div>,
+          document.body
+        )}
+    </div>
+  );
+};

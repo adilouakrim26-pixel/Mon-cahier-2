@@ -3,6 +3,7 @@ import {
   AlertCircle,
   CheckCircle2,
   FileJson,
+  FileSearch,
   FileText,
   FolderPlus,
   Link2,
@@ -14,13 +15,14 @@ import type { CourseModule, Lesson, Question } from '../../types';
 import { importQuestionsBatch, type ValidatedQuestionInput } from '../../lib/firestoreData';
 import { seedDefaultModules, uploadCourseLesson } from '../../lib/adminOps';
 import { formatFriendlyFirestoreError } from '../../lib/firebase';
-import { validateAndDedupeQuestions } from '../../lib/questionQuality';
 import {
+  analyzeJsonQuestionBank,
   isValidGoogleDriveUrl,
   smartClassifyModule,
   unpackAndClassifyFiles,
   type ClassifiedCourseFile,
   type ClassifiedJsonFile,
+  type MatchSource,
 } from '../../lib/smartClassifier';
 import { ConfirmDialog } from '../ConfirmDialog';
 
@@ -38,7 +40,6 @@ interface ImportReport {
   savedQuestions: number;
   skippedDuplicates: number;
   rejectedInvalid: number;
-  unmappedHints: number;
   warnings: string[];
 }
 
@@ -53,6 +54,28 @@ const SAMPLE_JSON = `[
   }
 ]`;
 
+function MatchSourceBadge({ source }: { source: MatchSource }) {
+  if (source === 'contenu') {
+    return (
+      <span className="inline-flex items-center rounded-md bg-[var(--success-soft)] px-2 py-0.5 text-[10.5px] font-bold text-[var(--success)]">
+        Contenu lu ✓
+      </span>
+    );
+  }
+  if (source === 'nom') {
+    return (
+      <span className="inline-flex items-center rounded-md bg-[var(--gold-soft)] px-2 py-0.5 text-[10.5px] font-bold text-[var(--gold-ink)]">
+        D’après le nom
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center rounded-md bg-[var(--warning-soft)] px-2 py-0.5 text-[10.5px] font-bold text-[var(--warning)]">
+      À vérifier
+    </span>
+  );
+}
+
 export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
   adminUid,
   adminEmail,
@@ -65,9 +88,10 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
   const [defaultModuleId, setDefaultModuleId] = useState(modules[0]?.id || '');
   const [defaultLessonId, setDefaultLessonId] = useState('');
   const [jsonInput, setJsonInput] = useState('');
+  const [analyzing, setAnalyzing] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  // Staged unpacked files (courses + jsons)
+  // Staged unpacked files with deep pre-publish analysis
   const [stagedCourses, setStagedCourses] = useState<ClassifiedCourseFile[]>([]);
   const [stagedJsons, setStagedJsons] = useState<ClassifiedJsonFile[]>([]);
   const [unpackWarnings, setUnpackWarnings] = useState<string[]>([]);
@@ -80,12 +104,7 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
   // Validation & report state
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
   const [report, setReport] = useState<ImportReport | null>(null);
-  const [pendingBatch, setPendingBatch] = useState<ValidatedQuestionInput[] | null>(null);
-  const [pendingStats, setPendingStats] = useState<{
-    duplicates: number;
-    invalid: number;
-    matchedByHint: number;
-  } | null>(null);
+  const [confirmPublishStaged, setConfirmPublishStaged] = useState(false);
   const [confirmSeed, setConfirmSeed] = useState(false);
 
   const selectedModuleLessons = useMemo(
@@ -93,41 +112,126 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
     [lessons, defaultModuleId]
   );
 
+  const stagedSummary = useMemo(() => {
+    const coursesCount = stagedCourses.length;
+    const validQuestionsCount = stagedJsons.reduce((acc, j) => acc + j.validQuestions.length, 0);
+    const duplicateCount = stagedJsons.reduce((acc, j) => acc + j.duplicateCount, 0);
+    const invalidCount = stagedJsons.reduce((acc, j) => acc + j.invalidCount, 0);
+    const missingModuleCourses = stagedCourses.filter(
+      (c) => !c.matchedModule && !modules.find((m) => m.id === defaultModuleId) && modules.length === 0
+    ).length;
+
+    return {
+      coursesCount,
+      validQuestionsCount,
+      duplicateCount,
+      invalidCount,
+      missingModuleCourses,
+      hasAnything: coursesCount > 0 || stagedJsons.length > 0,
+    };
+  }, [stagedCourses, stagedJsons, modules, defaultModuleId]);
+
   const handleFilesSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
-    setBusy(true);
+    setAnalyzing(true);
     setValidationErrors([]);
     try {
-      const result = await unpackAndClassifyFiles(files, modules, lessons);
+      const result = await unpackAndClassifyFiles(files, modules, lessons, questions);
       setStagedCourses((prev) => [...prev, ...result.courses]);
       setStagedJsons((prev) => [...prev, ...result.jsons]);
       setUnpackWarnings(result.warnings);
-      // If a single JSON file was picked, populate textarea quickly for easy preview
-      if (result.jsons.length === 1 && !jsonInput.trim()) {
-        setJsonInput(result.jsons[0].rawText);
-      }
     } finally {
-      setBusy(false);
+      setAnalyzing(false);
       e.target.value = '';
     }
   };
 
-  const handlePublishStagedFiles = async () => {
+  const handleAnalyzePastedJson = () => {
+    setValidationErrors([]);
+    const trimmed = jsonInput.trim();
+    if (!trimmed) {
+      setValidationErrors(['Collez un tableau JSON de questions ou importez un fichier .json.']);
+      return;
+    }
+
+    const fallbackMod = modules.find((m) => m.id === defaultModuleId) ?? undefined;
+    const fallbackLes = lessons.find((l) => l.id === defaultLessonId) ?? undefined;
+
+    const analyzed = analyzeJsonQuestionBank({
+      id: `pasted_${Date.now()}`,
+      fileName: fallbackLes
+        ? `${fallbackLes.title}.json`
+        : fallbackMod
+        ? `${fallbackMod.shortTitle || fallbackMod.title}.json`
+        : 'Lot_JSON_colle.json',
+      sizeBytes: new TextEncoder().encode(trimmed).byteLength,
+      rawText: trimmed,
+      existingQuestions: questions,
+      modules,
+      lessons,
+      overrideModule: defaultModuleId ? fallbackMod || null : undefined,
+      overrideLesson: defaultLessonId ? fallbackLes || null : undefined,
+    });
+
+    if (analyzed.totalQuestions === 0 && analyzed.invalidCount > 0) {
+      setValidationErrors(analyzed.sampleErrors);
+      return;
+    }
+
+    setStagedJsons((prev) => [...prev, analyzed]);
+    setJsonInput('');
+  };
+
+  const updateJsonTarget = (
+    jsonId: string,
+    nextMod: CourseModule | null | undefined,
+    nextLes: Lesson | null | undefined
+  ) => {
+    setStagedJsons((prev) =>
+      prev.map((item) => {
+        if (item.id !== jsonId) return item;
+        const reAnalyzed = analyzeJsonQuestionBank({
+          id: item.id,
+          fileName: item.fileName,
+          sizeBytes: item.sizeBytes,
+          rawText: item.rawText,
+          existingQuestions: questions,
+          modules,
+          lessons,
+          overrideModule: nextMod,
+          overrideLesson: nextLes,
+        });
+        return {
+          ...reAnalyzed,
+          matchSource: 'nom',
+          matchReason: nextLes
+            ? `Affecté manuellement à « ${nextLes.title} »`
+            : nextMod
+            ? `Affecté manuellement au module « ${nextMod.shortTitle || nextMod.title} »`
+            : reAnalyzed.matchReason,
+        };
+      })
+    );
+  };
+
+  const executePublishStagedFiles = async () => {
+    setConfirmPublishStaged(false);
     if (stagedCourses.length === 0 && stagedJsons.length === 0) return;
     setBusy(true);
     setValidationErrors([]);
+
     let savedCourses = 0;
     let savedQuestions = 0;
     let skippedDuplicates = 0;
     let rejectedInvalid = 0;
-    let unmappedHints = 0;
     const warnings: string[] = [...unpackWarnings];
 
     try {
-      // 1) Save staged course documents (PDF / MD / TXT)
+      // 1) Publish staged courses
       for (const file of stagedCourses) {
-        const mod = file.matchedModule || modules.find((m) => m.id === defaultModuleId) || modules[0];
+        const mod =
+          file.matchedModule || modules.find((m) => m.id === defaultModuleId) || modules[0];
         if (!mod) {
           warnings.push(`Aucun module disponible pour « ${file.fileName} ».`);
           rejectedInvalid += 1;
@@ -136,7 +240,7 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
         await uploadCourseLesson({
           moduleId: mod.id,
           moduleTitle: mod.title,
-          title: file.title,
+          title: file.title.trim() || file.fileName,
           fileName: file.fileName,
           contentType: file.contentType,
           summaryText: file.summaryText,
@@ -146,50 +250,21 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
         savedCourses += 1;
       }
 
-      // 2) Validate & save staged JSON question banks
-      const runningExisting = [...questions];
+      // 2) Publish staged JSON exercises (deduped across files too!)
+      const seenFingerprints = new Set<string>();
       const allAccepted: ValidatedQuestionInput[] = [];
+
       for (const jf of stagedJsons) {
-        let parsed: unknown;
-        try {
-          parsed = JSON.parse(jf.rawText);
-        } catch {
-          warnings.push(`JSON invalide : « ${jf.fileName} ».`);
-          rejectedInvalid += 1;
-          continue;
-        }
-        const rawList = Array.isArray(parsed)
-          ? parsed
-          : parsed && typeof parsed === 'object' && Array.isArray((parsed as { questions?: unknown[] }).questions)
-          ? (parsed as { questions: unknown[] }).questions
-          : [];
-        const rawObjs = rawList.filter(
-          (item): item is Record<string, unknown> => Boolean(item && typeof item === 'object' && !Array.isArray(item))
-        );
-        const fallbackMod = jf.matchedModule || modules.find((m) => m.id === defaultModuleId);
-        const fallbackLes = jf.matchedLesson || lessons.find((l) => l.id === defaultLessonId);
-
-        const res = validateAndDedupeQuestions({
-          rawItems: rawObjs,
-          existingQuestions: runningExisting,
-          modules,
-          lessons,
-          fallbackModule: fallbackMod,
-          fallbackLesson: fallbackLes,
-          source: 'json',
-        });
-
-        skippedDuplicates += res.duplicateCount;
-        rejectedInvalid += res.invalidCount;
-        unmappedHints += Math.max(0, res.accepted.length - res.matchedByHintCount - (fallbackLes ? res.accepted.length : 0));
-
-        allAccepted.push(...res.accepted);
-        // Track inside current session to block cross-file duplicates
-        for (const a of res.accepted) {
-          runningExisting.push({
-            id: `tmp_${runningExisting.length}`,
-            ...a,
-          });
+        skippedDuplicates += jf.duplicateCount;
+        rejectedInvalid += jf.invalidCount;
+        for (const q of jf.validQuestions) {
+          const fp = q.prompt.toLowerCase().replace(/\s+/g, ' ').trim();
+          if (seenFingerprints.has(fp)) {
+            skippedDuplicates += 1;
+            continue;
+          }
+          seenFingerprints.add(fp);
+          allAccepted.push(q);
         }
       }
 
@@ -206,91 +281,8 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
         savedQuestions,
         skippedDuplicates,
         rejectedInvalid,
-        unmappedHints,
         warnings,
       });
-      await onRefreshData();
-    } catch (err) {
-      setValidationErrors([formatFriendlyFirestoreError(err)]);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleRequestJsonImport = () => {
-    setValidationErrors([]);
-    if (!jsonInput.trim()) {
-      setValidationErrors(['Collez un tableau JSON de questions ou importez un fichier .json.']);
-      return;
-    }
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(jsonInput);
-    } catch (e) {
-      setValidationErrors([`JSON invalide : ${e instanceof Error ? e.message : 'syntaxe incorrecte'}.`]);
-      return;
-    }
-    const rawList = Array.isArray(parsed)
-      ? parsed
-      : parsed && typeof parsed === 'object' && Array.isArray((parsed as { questions?: unknown[] }).questions)
-      ? (parsed as { questions: unknown[] }).questions
-      : null;
-
-    if (!rawList || rawList.length === 0) {
-      setValidationErrors(['Le JSON doit contenir un tableau non vide (ou { "questions": [...] }).']);
-      return;
-    }
-
-    const fallbackMod = modules.find((m) => m.id === defaultModuleId);
-    const fallbackLes = lessons.find((l) => l.id === defaultLessonId);
-    const rawObjects = rawList.filter(
-      (item): item is Record<string, unknown> => Boolean(item && typeof item === 'object' && !Array.isArray(item))
-    );
-
-    const result = validateAndDedupeQuestions({
-      rawItems: rawObjects,
-      existingQuestions: questions,
-      modules,
-      lessons,
-      fallbackModule: fallbackMod,
-      fallbackLesson: fallbackLes,
-      source: 'json',
-    });
-
-    if (result.accepted.length === 0) {
-      setValidationErrors(
-        result.errors.length > 0
-          ? result.errors.slice(0, 10)
-          : [`Aucune nouvelle question valide (${result.duplicateCount} doublon(s) ignoré(s)).`]
-      );
-      return;
-    }
-    if (result.errors.length > 0) setValidationErrors(result.errors.slice(0, 6));
-    setPendingStats({
-      duplicates: result.duplicateCount,
-      invalid: result.invalidCount,
-      matchedByHint: result.matchedByHintCount,
-    });
-    setPendingBatch(result.accepted);
-  };
-
-  const executeJsonImport = async () => {
-    if (!pendingBatch) return;
-    const batchToUpload = pendingBatch;
-    setPendingBatch(null);
-    setBusy(true);
-    try {
-      const res = await importQuestionsBatch(batchToUpload, adminUid || adminEmail);
-      setJsonInput('');
-      setReport({
-        savedCourses: 0,
-        savedQuestions: res.count,
-        skippedDuplicates: pendingStats?.duplicates || 0,
-        rejectedInvalid: pendingStats?.invalid || 0,
-        unmappedHints: Math.max(0, res.count - (pendingStats?.matchedByHint || 0)),
-        warnings: [],
-      });
-      setPendingStats(null);
       await onRefreshData();
     } catch (err) {
       setValidationErrors([formatFriendlyFirestoreError(err)]);
@@ -311,7 +303,10 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
       setDriveError('Lien Google Drive invalide (doit commencer par https://drive.google.com/...).');
       return;
     }
-    const mod = smartClassifyModule(cleanTitle, modules) || modules.find((m) => m.id === defaultModuleId) || modules[0];
+    const mod =
+      smartClassifyModule(cleanTitle, modules) ||
+      modules.find((m) => m.id === defaultModuleId) ||
+      modules[0];
     if (!mod) {
       setDriveError('Initialisez d’abord les modules par défaut.');
       return;
@@ -334,7 +329,6 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
         savedQuestions: 0,
         skippedDuplicates: 0,
         rejectedInvalid: 0,
-        unmappedHints: 0,
         warnings: [`Classé dans « ${mod.shortTitle || mod.title} ».`],
       });
       await onRefreshData();
@@ -355,7 +349,6 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
         savedQuestions: 0,
         skippedDuplicates: 0,
         rejectedInvalid: 0,
-        unmappedHints: 0,
         warnings: [`${count} modules IPS1 par défaut initialisés.`],
       });
       await onRefreshData();
@@ -368,13 +361,13 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Clearable Import Report */}
+      {/* Final Published Confirmation Report */}
       {report && (
         <div className="rounded-[22px] border border-[var(--success)]/40 bg-[var(--success-soft)] p-4 text-xs text-[var(--success)]">
           <div className="flex items-start justify-between gap-2">
-            <div className="flex items-center gap-2 font-bold text-sm">
+            <div className="flex items-center gap-2 text-sm font-bold">
               <CheckCircle2 className="h-4 w-4 shrink-0" />
-              <span>Rapport d’import</span>
+              <span>Publication terminée</span>
             </div>
             <button
               type="button"
@@ -385,11 +378,19 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
               <X className="h-4 w-4" />
             </button>
           </div>
-          <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4 font-mono-num tabular-nums">
-            <span>Cours ajoutés : <strong>{report.savedCourses}</strong></span>
-            <span>QCM publiés : <strong>{report.savedQuestions}</strong></span>
-            <span>Doublons ignorés : <strong>{report.skippedDuplicates}</strong></span>
-            <span>Rejetés : <strong>{report.rejectedInvalid}</strong></span>
+          <div className="mt-2 grid grid-cols-2 gap-2 font-mono-num tabular-nums sm:grid-cols-4">
+            <span>
+              Cours publiés : <strong>{report.savedCourses}</strong>
+            </span>
+            <span>
+              QCM publiés : <strong>{report.savedQuestions}</strong>
+            </span>
+            <span>
+              Doublons ignorés : <strong>{report.skippedDuplicates}</strong>
+            </span>
+            <span>
+              Invalides : <strong>{report.rejectedInvalid}</strong>
+            </span>
           </div>
           {report.warnings.length > 0 && (
             <ul className="mt-2 list-disc space-y-0.5 pl-4 opacity-90">
@@ -401,15 +402,16 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
         </div>
       )}
 
-      {/* Multi-file PDF / Markdown / TXT / JSON / ZIP Smart Importer */}
+      {/* Multi-file PDF / Markdown / TXT / JSON / ZIP Smart Importer + Pre-Publish Report */}
       <section className="mc-card rounded-[26px] p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="font-display text-lg font-bold text-[var(--ink)]">
-              Import intelligent (PDF, MD, JSON, ZIP)
+              Importer & vérifier avant publication
             </h2>
             <p className="mt-0.5 text-xs text-[var(--subtle)]">
-              Max 60 fichiers · 12 Mo/fichier · 35 Mo total. Classification automatique par module.
+              Analyse le contenu réel des PDF, résumés et QCM pour proposer le bon module avant de
+              publier.
             </p>
           </div>
           {modules.length === 0 && (
@@ -436,11 +438,23 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
-          disabled={busy}
-          className="mt-4 flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[var(--primary)]/45 bg-[var(--primary-soft)]/50 px-5 text-sm font-bold text-[var(--primary)] transition hover:bg-[var(--primary-soft)] disabled:opacity-60"
+          disabled={busy || analyzing}
+          className="mt-4 flex min-h-[56px] w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[var(--primary)]/45 bg-[var(--primary-soft)]/50 px-5 text-sm font-bold text-[var(--primary)] transition hover:bg-[var(--primary-soft)] disabled:opacity-60"
         >
-          <Upload className="h-4.5 w-4.5" />
-          <span>Sélectionner PDF, Markdown/TXT, JSON ou ZIP</span>
+          {analyzing ? (
+            <span className="mc-elastic-dots" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </span>
+          ) : (
+            <Upload className="h-4.5 w-4.5" />
+          )}
+          <span>
+            {analyzing
+              ? 'Lecture du contenu des fichiers en cours…'
+              : 'Sélectionner PDF, Markdown/TXT, JSON ou ZIP'}
+          </span>
         </button>
 
         {unpackWarnings.length > 0 && (
@@ -451,81 +465,298 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
           </div>
         )}
 
-        {/* Staging Preview */}
-        {(stagedCourses.length > 0 || stagedJsons.length > 0) && (
-          <div className="mt-4 space-y-2.5 rounded-2xl border border-[var(--outline-soft)] bg-[var(--bg)]/70 p-3.5">
-            <p className="text-xs font-bold text-[var(--ink)]">
-              Aperçu avant publication : {stagedCourses.length} cours · {stagedJsons.length} banque(s) JSON
-            </p>
-            <div className="max-h-60 space-y-2 overflow-y-auto pr-1">
-              {stagedCourses.map((c) => (
-                <div
-                  key={c.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--outline-soft)] bg-[var(--surface)] px-3 py-2 text-xs"
-                >
-                  <div className="flex min-w-0 items-center gap-2">
-                    <FileText className="h-4 w-4 shrink-0 text-[var(--primary)]" />
-                    <span className="truncate font-semibold text-[var(--ink)]">{c.title}</span>
-                    <span className="uppercase text-[10px] font-bold text-[var(--subtle)]">
-                      {c.contentType}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <select
-                      aria-label={`Module pour ${c.title}`}
-                      value={c.matchedModule?.id || ''}
-                      onChange={(e) => {
-                        const mod = modules.find((m) => m.id === e.target.value) || null;
-                        setStagedCourses((prev) =>
-                          prev.map((item) => (item.id === c.id ? { ...item, matchedModule: mod } : item))
-                        );
-                      }}
-                      className="rounded-lg border border-[var(--outline)] bg-[var(--bg)] px-2 py-1 text-[11px]"
-                    >
-                      <option value="">Module…</option>
-                      {modules.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.shortTitle || m.title}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      onClick={() => setStagedCourses((prev) => prev.filter((item) => item.id !== c.id))}
-                      aria-label="Retirer"
-                      className="p-1 text-[var(--danger)]"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
+        {/* RAPPORT AVANT PUBLICATION (Pre-Publish Staging Inspection Card) */}
+        {stagedSummary.hasAnything && (
+          <div className="mt-4 space-y-3 rounded-2xl border border-[var(--primary)]/35 bg-[var(--bg)]/80 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--outline-soft)] pb-3">
+              <div className="flex items-center gap-2">
+                <FileSearch className="h-4.5 w-4.5 text-[var(--primary)]" />
+                <div>
+                  <h3 className="text-sm font-bold text-[var(--ink)]">
+                    Rapport avant publication
+                  </h3>
+                  <p className="text-[11px] text-[var(--subtle)]">
+                    Vérifiez ou modifiez le module/cours cible avant de publier aux étudiants.
+                  </p>
                 </div>
-              ))}
-              {stagedJsons.map((j) => (
-                <div
-                  key={j.id}
-                  className="flex items-center justify-between gap-2 rounded-xl border border-[var(--outline-soft)] bg-[var(--surface)] px-3 py-2 text-xs"
-                >
-                  <div className="flex min-w-0 items-center gap-2">
-                    <FileJson className="h-4 w-4 shrink-0 text-[var(--gold-ink)] dark:text-[var(--gold)]" />
-                    <span className="truncate font-semibold text-[var(--ink)]">{j.fileName}</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setStagedJsons((prev) => prev.filter((item) => item.id !== j.id))}
-                    aria-label="Retirer"
-                    className="p-1 text-[var(--danger)]"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setStagedCourses([]);
+                  setStagedJsons([]);
+                  setUnpackWarnings([]);
+                }}
+                className="text-xs font-bold text-[var(--danger)] hover:underline"
+              >
+                Tout retirer
+              </button>
             </div>
+
+            {/* Summary KPI Strip */}
+            <div className="grid grid-cols-2 gap-2 text-xs font-mono-num tabular-nums sm:grid-cols-4">
+              <div className="rounded-xl border border-[var(--outline-soft)] bg-[var(--surface)] px-3 py-2">
+                <span className="block text-[10.5px] text-[var(--subtle)]">Cours prêts</span>
+                <strong className="text-sm font-bold text-[var(--primary)]">
+                  {stagedSummary.coursesCount}
+                </strong>
+              </div>
+              <div className="rounded-xl border border-[var(--outline-soft)] bg-[var(--surface)] px-3 py-2">
+                <span className="block text-[10.5px] text-[var(--subtle)]">QCM valides</span>
+                <strong className="text-sm font-bold text-[var(--success)]">
+                  {stagedSummary.validQuestionsCount}
+                </strong>
+              </div>
+              <div className="rounded-xl border border-[var(--outline-soft)] bg-[var(--surface)] px-3 py-2">
+                <span className="block text-[10.5px] text-[var(--subtle)]">Doublons ignorés</span>
+                <strong className="text-sm font-bold text-[var(--gold-ink)] dark:text-[var(--gold)]">
+                  {stagedSummary.duplicateCount}
+                </strong>
+              </div>
+              <div className="rounded-xl border border-[var(--outline-soft)] bg-[var(--surface)] px-3 py-2">
+                <span className="block text-[10.5px] text-[var(--subtle)]">Invalides</span>
+                <strong className="text-sm font-bold text-[var(--danger)]">
+                  {stagedSummary.invalidCount}
+                </strong>
+              </div>
+            </div>
+
+            {/* Staged Courses Cards */}
+            {stagedCourses.length > 0 && (
+              <div className="space-y-2.5">
+                <p className="text-[11px] font-bold tracking-wider text-[var(--subtle)] uppercase">
+                  Cours détectés ({stagedCourses.length})
+                </p>
+                <div className="max-h-80 space-y-2.5 overflow-y-auto pr-1">
+                  {stagedCourses.map((c) => (
+                    <div
+                      key={c.id}
+                      className="space-y-2 rounded-xl border border-[var(--outline-soft)] bg-[var(--surface)] p-3 text-xs"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex min-w-0 flex-1 items-center gap-2">
+                          <FileText className="h-4 w-4 shrink-0 text-[var(--primary)]" />
+                          <input
+                            type="text"
+                            aria-label={`Titre du cours ${c.fileName}`}
+                            value={c.title}
+                            onChange={(e) => {
+                              const nextTitle = e.target.value;
+                              setStagedCourses((prev) =>
+                                prev.map((item) =>
+                                  item.id === c.id ? { ...item, title: nextTitle } : item
+                                )
+                              );
+                            }}
+                            className="min-w-0 flex-1 rounded-lg border border-[var(--outline)]/70 bg-[var(--bg)] px-2.5 py-1.5 text-xs font-bold text-[var(--ink)] outline-none focus:border-[var(--primary)]"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setStagedCourses((prev) => prev.filter((item) => item.id !== c.id))
+                          }
+                          aria-label={`Retirer ${c.fileName}`}
+                          className="rounded-lg p-1.5 text-[var(--danger)] hover:bg-[var(--danger-soft)]"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <MatchSourceBadge source={c.matchSource} />
+                        <span className="font-semibold uppercase text-[var(--subtle)]">
+                          {c.contentType}
+                        </span>
+                        {c.pageCount ? (
+                          <span className="tabular-nums text-[var(--subtle)]">
+                            · {c.pageCount} p.
+                          </span>
+                        ) : null}
+                        <span className="tabular-nums text-[var(--subtle)]">
+                          · {(c.sizeBytes / 1024).toFixed(0)} Ko
+                        </span>
+                        <span className="text-[var(--muted)]">· {c.matchReason}</span>
+                      </div>
+
+                      {c.contentExcerpt && (
+                        <p className="line-clamp-2 rounded-lg bg-[var(--bg)]/70 px-2.5 py-1.5 text-[11px] italic text-[var(--muted)]">
+                          « {c.contentExcerpt} »
+                        </p>
+                      )}
+
+                      <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                        <span className="text-[11px] font-bold text-[var(--ink)]">
+                          Module cible :
+                        </span>
+                        <select
+                          aria-label={`Module cible pour ${c.title}`}
+                          value={c.matchedModule?.id || ''}
+                          onChange={(e) => {
+                            const mod = modules.find((m) => m.id === e.target.value) || null;
+                            setStagedCourses((prev) =>
+                              prev.map((item) =>
+                                item.id === c.id
+                                  ? {
+                                      ...item,
+                                      matchedModule: mod,
+                                      matchSource: mod ? 'nom' : 'aucun',
+                                      matchReason: mod
+                                        ? `Choisi manuellement : ${mod.shortTitle || mod.title}`
+                                        : 'Aucun module sélectionné',
+                                    }
+                                  : item
+                              )
+                            );
+                          }}
+                          className="min-h-[36px] flex-1 rounded-lg border border-[var(--outline)] bg-[var(--bg)] px-2.5 text-xs font-medium text-[var(--ink)]"
+                        >
+                          <option value="">— Choisir un module —</option>
+                          {modules.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.code} — {m.shortTitle || m.title}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Staged JSON Question Banks Cards */}
+            {stagedJsons.length > 0 && (
+              <div className="space-y-2.5">
+                <p className="text-[11px] font-bold tracking-wider text-[var(--subtle)] uppercase">
+                  Banques d’exercices JSON ({stagedJsons.length})
+                </p>
+                <div className="max-h-96 space-y-2.5 overflow-y-auto pr-1">
+                  {stagedJsons.map((j) => {
+                    const filteredModLessons = j.matchedModule
+                      ? lessons.filter((l) => l.moduleId === j.matchedModule?.id)
+                      : lessons;
+
+                    return (
+                      <div
+                        key={j.id}
+                        className="space-y-2 rounded-xl border border-[var(--outline-soft)] bg-[var(--surface)] p-3 text-xs"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <FileJson className="h-4 w-4 shrink-0 text-[var(--gold-ink)] dark:text-[var(--gold)]" />
+                            <div className="min-w-0">
+                              <p className="truncate font-bold text-[var(--ink)]">{j.fileName}</p>
+                              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                                <MatchSourceBadge source={j.matchSource} />
+                                <span className="font-bold text-[var(--success)] tabular-nums">
+                                  {j.validQuestions.length} valide(s)
+                                </span>
+                                {j.duplicateCount > 0 && (
+                                  <span className="font-semibold text-[var(--gold-ink)] tabular-nums">
+                                    · {j.duplicateCount} doublon(s)
+                                  </span>
+                                )}
+                                {j.invalidCount > 0 && (
+                                  <span className="font-semibold text-[var(--danger)] tabular-nums">
+                                    · {j.invalidCount} invalide(s)
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setStagedJsons((prev) => prev.filter((item) => item.id !== j.id))
+                            }
+                            aria-label={`Retirer ${j.fileName}`}
+                            className="rounded-lg p-1.5 text-[var(--danger)] hover:bg-[var(--danger-soft)]"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+
+                        <p className="text-[11px] text-[var(--muted)]">{j.matchReason}</p>
+
+                        {j.validQuestions.length > 0 && (
+                          <p className="line-clamp-2 rounded-lg bg-[var(--bg)]/70 px-2.5 py-1.5 text-[11px] italic text-[var(--muted)]">
+                            Aperçu : « {j.validQuestions[0].prompt} »
+                          </p>
+                        )}
+
+                        {j.sampleErrors.length > 0 && (
+                          <div className="rounded-lg bg-[var(--danger-soft)] px-2.5 py-1.5 text-[11px] text-[var(--danger)]">
+                            {j.sampleErrors.slice(0, 3).map((err, idx) => (
+                              <p key={idx}>• {err}</p>
+                            ))}
+                          </div>
+                        )}
+
+                        {/* Editable Module & Lesson Destination Overrides */}
+                        <div className="grid grid-cols-1 gap-2 pt-0.5 sm:grid-cols-2">
+                          <div>
+                            <label className="mb-1 block text-[10.5px] font-bold text-[var(--subtle)]">
+                              Module cible
+                            </label>
+                            <select
+                              aria-label={`Module cible pour ${j.fileName}`}
+                              value={j.matchedModule?.id || ''}
+                              onChange={(e) => {
+                                const mod = modules.find((m) => m.id === e.target.value) || null;
+                                updateJsonTarget(j.id, mod, null);
+                              }}
+                              className="min-h-[36px] w-full rounded-lg border border-[var(--outline)] bg-[var(--bg)] px-2 text-xs font-medium text-[var(--ink)]"
+                            >
+                              <option value="">— Auto / défaut —</option>
+                              {modules.map((m) => (
+                                <option key={m.id} value={m.id}>
+                                  {m.code} — {m.shortTitle || m.title}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="mb-1 block text-[10.5px] font-bold text-[var(--subtle)]">
+                              Cours cible
+                            </label>
+                            <select
+                              aria-label={`Cours cible pour ${j.fileName}`}
+                              value={j.matchedLesson?.id || ''}
+                              onChange={(e) => {
+                                const les = lessons.find((l) => l.id === e.target.value) || null;
+                                const mod = les
+                                  ? modules.find((m) => m.id === les.moduleId) || j.matchedModule
+                                  : j.matchedModule;
+                                updateJsonTarget(j.id, mod, les);
+                              }}
+                              className="min-h-[36px] w-full rounded-lg border border-[var(--outline)] bg-[var(--bg)] px-2 text-xs font-medium text-[var(--ink)]"
+                            >
+                              <option value="">— Selon le JSON —</option>
+                              {filteredModLessons.map((l) => (
+                                <option key={l.id} value={l.id}>
+                                  {l.title}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             <button
               type="button"
-              onClick={() => void handlePublishStagedFiles()}
-              disabled={busy}
-              className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-[var(--primary)] px-4 text-sm font-bold text-[var(--on-primary)] disabled:opacity-60"
+              onClick={() => setConfirmPublishStaged(true)}
+              disabled={
+                busy ||
+                (stagedSummary.coursesCount === 0 && stagedSummary.validQuestionsCount === 0)
+              }
+              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[var(--primary)] px-4 text-sm font-bold text-[var(--on-primary)] transition active:scale-[0.99] disabled:opacity-55"
             >
               {busy ? (
                 <span className="mc-elastic-dots" aria-hidden="true">
@@ -536,7 +767,11 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
               ) : (
                 <Upload className="h-4 w-4" />
               )}
-              <span>{busy ? 'Importation en cours…' : 'Publier les fichiers sélectionnés'}</span>
+              <span>
+                {busy
+                  ? 'Publication en cours…'
+                  : `Publier (${stagedSummary.coursesCount} cours · ${stagedSummary.validQuestionsCount} QCM)`}
+              </span>
             </button>
           </div>
         )}
@@ -580,19 +815,19 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
         </button>
       </section>
 
-      {/* JSON Question Bank Paste Importer */}
+      {/* JSON Question Bank Paste Importer (stages directly into Rapport avant publication!) */}
       <section className="mc-card rounded-[26px] p-5 sm:p-6">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <FileJson className="h-5 w-5 text-[var(--primary)]" />
             <h2 className="font-display text-base font-bold text-[var(--ink)]">
-              Importateur JSON QCU/QCM
+              Coller un lot JSON QCU/QCM
             </h2>
           </div>
           <button
             type="button"
             onClick={() => setJsonInput(SAMPLE_JSON)}
-            className="text-xs font-semibold text-[var(--primary)] hover:underline whitespace-nowrap"
+            className="whitespace-nowrap text-xs font-semibold text-[var(--primary)] hover:underline"
           >
             Insérer exemple
           </button>
@@ -608,7 +843,7 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
             }}
             className="min-h-[46px] rounded-2xl border border-[var(--outline)] bg-[var(--bg)]/60 px-3.5 text-sm text-[var(--ink)] outline-none focus:border-[var(--primary)]"
           >
-            <option value="">— Module par défaut —</option>
+            <option value="">— Détection automatique —</option>
             {modules.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.code} — {m.shortTitle || m.title}
@@ -622,7 +857,7 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
             onChange={(e) => setDefaultLessonId(e.target.value)}
             className="min-h-[46px] rounded-2xl border border-[var(--outline)] bg-[var(--bg)]/60 px-3.5 text-sm text-[var(--ink)] outline-none focus:border-[var(--primary)]"
           >
-            <option value="">— Leçon selon JSON —</option>
+            <option value="">— Leçon selon le JSON —</option>
             {selectedModuleLessons.map((l) => (
               <option key={l.id} value={l.id}>
                 {l.title}
@@ -632,7 +867,7 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
         </div>
 
         <textarea
-          rows={8}
+          rows={7}
           value={jsonInput}
           onChange={(e) => setJsonInput(e.target.value)}
           placeholder='[{"questionType":"QCU","difficulty":"Moyen","prompt":"...","options":["..."],"correctIndices":[0],"explanation":"..."}]'
@@ -656,12 +891,12 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
         <div className="mt-4 flex flex-col gap-2.5 sm:flex-row">
           <button
             type="button"
-            onClick={handleRequestJsonImport}
+            onClick={handleAnalyzePastedJson}
             disabled={busy}
             className="flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-2xl bg-[var(--primary)] px-5 text-sm font-bold text-[var(--on-primary)] transition hover:opacity-92 disabled:opacity-60"
           >
-            <Upload className="h-4 w-4" />
-            <span>Valider et publier le JSON</span>
+            <FileSearch className="h-4 w-4" />
+            <span>Analyser & préparer le rapport</span>
           </button>
 
           {modules.length > 0 && (
@@ -679,25 +914,23 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
       </section>
 
       <ConfirmDialog
-        open={Boolean(pendingBatch)}
-        title="Publier les questions ?"
+        open={confirmPublishStaged}
+        title="Publier les contenus préparés ?"
         description={
-          pendingBatch ? (
-            <p>
-              {pendingBatch.length} nouvelle{pendingBatch.length > 1 ? 's' : ''} question
-              {pendingBatch.length > 1 ? 's' : ''} seront ajoutées à{' '}
-              <strong className="font-semibold text-[#1E2623] dark:text-[#F0F7F3]">
-                « {pendingBatch[0]?.lessonTitle || pendingBatch[0]?.moduleTitle || 'Banque QCM'} »
-              </strong>{' '}
-              et visibles par tous les étudiants.
-            </p>
-          ) : undefined
+          <p>
+            Vous allez publier{' '}
+            <strong className="font-semibold text-[#1E2623] dark:text-[#F0F7F3]">
+              {stagedSummary.coursesCount} cours et {stagedSummary.validQuestionsCount} QCM/QCU
+            </strong>{' '}
+            ({stagedSummary.duplicateCount} doublon(s) seront automatiquement ignorés). Tous les
+            étudiants y auront accès immédiatement.
+          </p>
         }
-        safeLabel="Annuler"
-        confirmLabel="Publier les questions"
+        safeLabel="Vérifier encore"
+        confirmLabel="Publier maintenant"
         intent="primary"
-        onCancel={() => setPendingBatch(null)}
-        onConfirm={() => void executeJsonImport()}
+        onCancel={() => setConfirmPublishStaged(false)}
+        onConfirm={() => void executePublishStagedFiles()}
       />
 
       <ConfirmDialog

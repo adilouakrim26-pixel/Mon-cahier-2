@@ -1,5 +1,7 @@
 import JSZip from 'jszip';
-import type { ContentType, CourseModule, Lesson } from '../types';
+import * as pdfjsLib from 'pdfjs-dist';
+import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import type { ContentType, CourseModule, Lesson, Question } from '../types';
 import { loadLessonPdfFromChunks } from './pdfChunks';
 import {
   computeTokenSimilarity,
@@ -7,8 +9,14 @@ import {
   matchLessonHint,
   matchModuleHint,
   normalizeText,
+  validateAndDedupeQuestions,
   ZIP_LIMITS,
+  type ValidatedImportQuestion,
 } from './questionQuality';
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = workerSrc;
+
+export type MatchSource = 'contenu' | 'nom' | 'aucun';
 
 export interface ClassifiedCourseFile {
   id: string;
@@ -16,10 +24,14 @@ export interface ClassifiedCourseFile {
   title: string;
   contentType: ContentType;
   sizeBytes: number;
+  pageCount?: number;
   pdfBytes?: Uint8Array;
   summaryText?: string;
+  contentExcerpt: string;
   matchedModule: CourseModule | null;
   matchedLesson: Lesson | null;
+  matchSource: MatchSource;
+  matchReason: string;
 }
 
 export interface ClassifiedJsonFile {
@@ -29,6 +41,13 @@ export interface ClassifiedJsonFile {
   rawText: string;
   matchedModule: CourseModule | null;
   matchedLesson: Lesson | null;
+  matchSource: MatchSource;
+  matchReason: string;
+  totalQuestions: number;
+  validQuestions: ValidatedImportQuestion[];
+  duplicateCount: number;
+  invalidCount: number;
+  sampleErrors: string[];
 }
 
 export interface UnpackResult {
@@ -44,6 +63,114 @@ function titleFromFileName(fileName: string): string {
 
 function sanitizeZipFileName(name: string): string {
   return name.replace(/[<>:"/\\|?*\u0000-\u001F]/g, '_').replace(/\s+/g, ' ').trim().slice(0, 110);
+}
+
+/**
+ * Extracts text from the first 2 pages of a PDF inside the browser so classification reads
+ * the actual lesson CONTENT rather than trusting only the filename!
+ */
+async function extractPdfTextSample(pdfBytes: Uint8Array): Promise<{
+  text: string;
+  pageCount: number;
+  inferredHeading?: string;
+}> {
+  try {
+    const task = pdfjsLib.getDocument({ data: pdfBytes.slice(0) });
+    const doc = await task.promise;
+    const maxPages = Math.min(2, doc.numPages);
+    const parts: string[] = [];
+    for (let p = 1; p <= maxPages; p++) {
+      const page = await doc.getPage(p);
+      const tc = await page.getTextContent();
+      const pageText = tc.items
+        .map((item) => ('str' in item ? item.str : ''))
+        .join(' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (pageText) parts.push(pageText);
+    }
+    const full = parts.join(' ').slice(0, 5000);
+    const inferredHeading = full
+      .split(/[.!?]|\s{3,}/)[0]
+      ?.trim()
+      .slice(0, 90);
+    const pageCount = doc.numPages;
+    void doc.cleanup();
+    return { text: full, pageCount, inferredHeading };
+  } catch {
+    return { text: '', pageCount: 0 };
+  }
+}
+
+/**
+ * Scores a module against BOTH filename and inside content text, returning the matched
+ * module AND explaining clearly WHY it was matched ("contenu" vs "nom").
+ */
+export function smartClassifyWithReason(
+  fileNameOrTitle: string,
+  contentText: string,
+  modules: CourseModule[]
+): { module: CourseModule | null; source: MatchSource; reason: string } {
+  const cleanContent = contentText.trim();
+  const contentTokens = extractMeaningfulTokens(cleanContent.slice(0, 4500), 3);
+  const nameTokens = extractMeaningfulTokens(fileNameOrTitle, 2);
+
+  // 1) Score inside content first when content is substantial ("قراية الداخل")
+  if (contentTokens.size >= 3) {
+    let bestMod: CourseModule | null = null;
+    let bestHits = 0;
+    let matchedWords: string[] = [];
+    const normContent = normalizeText(cleanContent.slice(0, 4500));
+
+    for (const mod of modules) {
+      const modTerms = extractMeaningfulTokens(
+        `${mod.title} ${mod.shortTitle || ''} ${mod.subtitle || ''} ${mod.keywords.join(' ')}`,
+        3
+      );
+      let hits = 0;
+      const hitList: string[] = [];
+      for (const term of modTerms) {
+        if (contentTokens.has(term) || normContent.includes(term)) {
+          hits += 1;
+          if (hitList.length < 3) hitList.push(term);
+        }
+      }
+      // Bonus if module shortTitle/title phrase appears inside the document
+      const normTitle = normalizeText(mod.shortTitle || mod.title);
+      if (normTitle.length >= 4 && normContent.includes(normTitle)) {
+        hits += 3;
+      }
+      if (hits > bestHits) {
+        bestHits = hits;
+        bestMod = mod;
+        matchedWords = hitList;
+      }
+    }
+
+    if (bestMod && bestHits >= 2) {
+      return {
+        module: bestMod,
+        source: 'contenu',
+        reason: `Contenu du fichier (${matchedWords.join(', ') || bestMod.shortTitle || bestMod.title})`,
+      };
+    }
+  }
+
+  // 2) Fallback to filename / title classification
+  const byName = smartClassifyModule(fileNameOrTitle, modules);
+  if (byName) {
+    return {
+      module: byName,
+      source: 'nom',
+      reason: `Nom du fichier (${Array.from(nameTokens).slice(0, 2).join(', ') || byName.shortTitle || byName.title})`,
+    };
+  }
+
+  return {
+    module: null,
+    source: 'aucun',
+    reason: 'Aucun module détecté automatiquement — choisissez manuellement.',
+  };
 }
 
 /**
@@ -86,6 +213,122 @@ export function smartClassifyModule(
   return best;
 }
 
+/**
+ * Inspects a JSON question bank BEFORE publishing, resolving its target module/lesson
+ * from BOTH hints and question prompt contents, and computing exact valid/duplicate/invalid counts.
+ */
+export function analyzeJsonQuestionBank(params: {
+  id: string;
+  fileName: string;
+  sizeBytes: number;
+  rawText: string;
+  existingQuestions: Question[];
+  modules: CourseModule[];
+  lessons: Lesson[];
+  overrideModule?: CourseModule | null;
+  overrideLesson?: Lesson | null;
+}): ClassifiedJsonFile {
+  const {
+    id,
+    fileName,
+    sizeBytes,
+    rawText,
+    existingQuestions,
+    modules,
+    lessons,
+    overrideModule,
+    overrideLesson,
+  } = params;
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch (err) {
+    return {
+      id,
+      fileName,
+      sizeBytes,
+      rawText,
+      matchedModule: overrideModule || null,
+      matchedLesson: overrideLesson || null,
+      matchSource: 'aucun',
+      matchReason: `JSON invalide : ${err instanceof Error ? err.message : 'syntaxe incorrecte'}`,
+      totalQuestions: 0,
+      validQuestions: [],
+      duplicateCount: 0,
+      invalidCount: 1,
+      sampleErrors: [`${fileName} : syntaxe JSON invalide.`],
+    };
+  }
+
+  const rawList = Array.isArray(parsed)
+    ? parsed
+    : parsed && typeof parsed === 'object' && Array.isArray((parsed as { questions?: unknown[] }).questions)
+    ? (parsed as { questions: unknown[] }).questions
+    : [];
+
+  const rawObjs = rawList.filter(
+    (item): item is Record<string, unknown> =>
+      Boolean(item && typeof item === 'object' && !Array.isArray(item))
+  );
+
+  // Build combined sample text from question prompts, hints & file name for content-based matching
+  const contentSample = rawObjs
+    .slice(0, 12)
+    .map((q) => `${String(q.moduleHint || '')} ${String(q.lessonHint || '')} ${String(q.prompt || q.question || '')}`)
+    .join(' ');
+
+  const detectedLesson =
+    overrideLesson !== undefined
+      ? overrideLesson
+      : matchLessonHint(fileName, lessons) || matchLessonHint(contentSample, lessons);
+
+  const detectedFromContent = smartClassifyWithReason(fileName, contentSample, modules);
+  const detectedModule =
+    overrideModule !== undefined
+      ? overrideModule
+      : (detectedLesson ? modules.find((m) => m.id === detectedLesson.moduleId) || null : null) ||
+        detectedFromContent.module;
+
+  const res = validateAndDedupeQuestions({
+    rawItems: rawObjs,
+    existingQuestions,
+    modules,
+    lessons,
+    fallbackModule: detectedModule || modules[0],
+    fallbackLesson: detectedLesson || undefined,
+    source: 'json',
+  });
+
+  // If items matched specific lessons/modules directly inside JSON, reflect the most frequent target
+  let finalModule = detectedModule;
+  let finalLesson = detectedLesson;
+  if (!finalLesson && res.accepted.length > 0 && res.accepted[0].lessonId) {
+    finalLesson = lessons.find((l) => l.id === res.accepted[0].lessonId) || null;
+  }
+  if (!finalModule && res.accepted.length > 0 && res.accepted[0].moduleId) {
+    finalModule = modules.find((m) => m.id === res.accepted[0].moduleId) || null;
+  }
+
+  return {
+    id,
+    fileName,
+    sizeBytes,
+    rawText,
+    matchedModule: finalModule,
+    matchedLesson: finalLesson,
+    matchSource: detectedLesson || detectedFromContent.module ? detectedFromContent.source : 'aucun',
+    matchReason: detectedLesson
+      ? `Lié à la leçon « ${detectedLesson.title} »`
+      : detectedFromContent.reason,
+    totalQuestions: rawObjs.length,
+    validQuestions: res.accepted,
+    duplicateCount: res.duplicateCount,
+    invalidCount: res.invalidCount,
+    sampleErrors: res.errors.slice(0, 6),
+  };
+}
+
 export function isValidGoogleDriveUrl(raw: string): boolean {
   try {
     const u = new URL(raw.trim());
@@ -101,13 +344,15 @@ export function isValidGoogleDriveUrl(raw: string): boolean {
 }
 
 /**
- * Safely unpacks selected PDF, Markdown/TXT, JSON, and ZIP files enforcing safety caps:
- * max 60 entries, 12 MB/entry, 35 MB total.
+ * Safely unpacks selected PDF, Markdown/TXT, JSON, and ZIP files enforcing safety caps
+ * (max 60 entries, 12 MB/entry, 35 MB total) AND reads inside every file (including PDFs!)
+ * so the Admin gets a complete pre-publish report before publishing.
  */
 export async function unpackAndClassifyFiles(
   fileList: FileList | File[],
   modules: CourseModule[],
-  lessons: Lesson[]
+  lessons: Lesson[],
+  existingQuestions: Question[] = []
 ): Promise<UnpackResult> {
   const files = Array.from(fileList);
   const courses: ClassifiedCourseFile[] = [];
@@ -116,6 +361,7 @@ export async function unpackAndClassifyFiles(
 
   let entryCount = 0;
   let totalBytes = 0;
+  const runningQuestions = [...existingQuestions];
 
   const processSingle = async (
     fullName: string,
@@ -154,31 +400,62 @@ export async function unpackAndClassifyFiles(
 
     entryCount += 1;
     totalBytes += bytes.byteLength;
-
-    const matchedLesson = matchLessonHint(fullName, lessons) || matchLessonHint(baseName, lessons);
-    const matchedModule =
-      (matchedLesson ? modules.find((m) => m.id === matchedLesson.moduleId) || null : null) ||
-      smartClassifyModule(fullName, modules) ||
-      smartClassifyModule(baseName, modules);
-
     const id = `${Date.now()}_${entryCount}_${Math.random().toString(36).slice(2, 6)}`;
 
     if (isJson) {
       const rawText = new TextDecoder('utf-8').decode(bytes);
-      jsons.push({ id, fileName: baseName, sizeBytes: bytes.byteLength, rawText, matchedModule, matchedLesson });
+      const analyzed = analyzeJsonQuestionBank({
+        id,
+        fileName: baseName,
+        sizeBytes: bytes.byteLength,
+        rawText,
+        existingQuestions: runningQuestions,
+        modules,
+        lessons,
+      });
+      for (const q of analyzed.validQuestions) {
+        runningQuestions.push({ id: `tmp_${runningQuestions.length}`, ...q });
+      }
+      jsons.push(analyzed);
     } else if (isPdf) {
+      const pdfInfo = await extractPdfTextSample(bytes);
+      const contentMatch = smartClassifyWithReason(fullName, pdfInfo.text, modules);
+      const matchedLesson =
+        matchLessonHint(fullName, lessons) ||
+        matchLessonHint(pdfInfo.inferredHeading, lessons);
+      const resolvedModule =
+        contentMatch.module ||
+        (matchedLesson ? modules.find((m) => m.id === matchedLesson.moduleId) || null : null);
+
+      const rawNameTitle = titleFromFileName(baseName);
+      const genericName = /^(cours|doc|document|scan|pdf|file|img|telechargement)[_\-\s0-9]*$/i.test(rawNameTitle);
+      const suggestedTitle =
+        genericName && pdfInfo.inferredHeading && pdfInfo.inferredHeading.length >= 6
+          ? pdfInfo.inferredHeading
+          : rawNameTitle;
+
       courses.push({
         id,
         fileName: baseName,
-        title: titleFromFileName(baseName),
+        title: suggestedTitle,
         contentType: 'pdf',
         sizeBytes: bytes.byteLength,
+        pageCount: pdfInfo.pageCount || undefined,
         pdfBytes: bytes,
-        matchedModule,
+        contentExcerpt: pdfInfo.text.slice(0, 180),
+        matchedModule: resolvedModule,
         matchedLesson,
+        matchSource: contentMatch.source,
+        matchReason: contentMatch.reason,
       });
     } else {
       const summaryText = new TextDecoder('utf-8').decode(bytes);
+      const contentMatch = smartClassifyWithReason(fullName, summaryText, modules);
+      const matchedLesson = matchLessonHint(fullName, lessons);
+      const resolvedModule =
+        contentMatch.module ||
+        (matchedLesson ? modules.find((m) => m.id === matchedLesson.moduleId) || null : null);
+
       courses.push({
         id,
         fileName: baseName,
@@ -186,8 +463,11 @@ export async function unpackAndClassifyFiles(
         contentType: isMd ? 'markdown' : 'summary',
         sizeBytes: bytes.byteLength,
         summaryText,
-        matchedModule,
+        contentExcerpt: summaryText.replace(/\s+/g, ' ').trim().slice(0, 180),
+        matchedModule: resolvedModule,
         matchedLesson,
+        matchSource: contentMatch.source,
+        matchReason: contentMatch.reason,
       });
     }
   };

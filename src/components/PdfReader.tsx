@@ -2,12 +2,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom';
 import {
   AlertCircle,
-  ArrowLeft,
   Download,
   ExternalLink,
-  Maximize2,
-  Minimize2,
   RotateCcw,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -294,8 +292,8 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
   const [loading, setLoading] = useState(true);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [internalFullscreen, setInternalFullscreen] = useState(false);
-  const [barsVisible, setBarsVisible] = useState(true);
   const [containerWidth, setContainerWidth] = useState(360);
+  const [livePinchScale, setLivePinchScale] = useState(1);
 
   const fullscreen =
     controlledFullscreen !== undefined ? controlledFullscreen : internalFullscreen;
@@ -304,8 +302,6 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
     (next: boolean) => {
       if (controlledFullscreen === undefined) setInternalFullscreen(next);
       onFullscreenChange?.(next);
-      if (next) setBarsVisible(true);
-      // Optional native fullscreen API (fails silently inside iframes/WebAPK; CSS fixed inset-0 guarantees Focus Mode)
       try {
         if (next && document.documentElement.requestFullscreen) {
           void document.documentElement.requestFullscreen().catch(() => {});
@@ -324,6 +320,114 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const visibilityMapRef = useRef<Map<number, number>>(new Map());
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+
+  const pinchRef = useRef<{
+    active: boolean;
+    startDist: number;
+    currentScale: number;
+  }>({ active: false, startDist: 0, currentScale: 1 });
+  const lastTapRef = useRef<{ time: number; x: number; y: number }>({ time: 0, x: 0, y: 0 });
+
+  // Smoothly update zoom while preserving viewport scroll ratio (no jump, no clipping)
+  const applyZoom = useCallback((nextZoomOrUpdater: number | ((prev: number) => number)) => {
+    const el = scrollContainerRef.current;
+    const prevZoom = zoomRef.current;
+    const rawNext =
+      typeof nextZoomOrUpdater === 'function'
+        ? nextZoomOrUpdater(prevZoom)
+        : nextZoomOrUpdater;
+    const clamped = Math.max(0.75, Math.min(2.8, Number(rawNext.toFixed(2))));
+    if (clamped === prevZoom) return;
+
+    if (el && el.scrollWidth > 0 && el.scrollHeight > 0) {
+      const centerRatioX = (el.scrollLeft + el.clientWidth / 2) / Math.max(1, el.scrollWidth);
+      const centerRatioY = (el.scrollTop + el.clientHeight / 2) / Math.max(1, el.scrollHeight);
+      setZoom(clamped);
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+          const targetEl = scrollContainerRef.current;
+          if (!targetEl) return;
+          targetEl.scrollLeft = Math.max(0, centerRatioX * targetEl.scrollWidth - targetEl.clientWidth / 2);
+          targetEl.scrollTop = Math.max(0, centerRatioY * targetEl.scrollHeight - targetEl.clientHeight / 2);
+        });
+      });
+    } else {
+      setZoom(clamped);
+    }
+  }, []);
+
+  // Native 2-finger pinch-to-zoom & double-tap zoom inside PDF scroll surface
+  useEffect(() => {
+    const el = scrollContainerRef.current;
+    if (!el || mode !== 'canvas') return;
+
+    const getTouchDistance = (t1: Touch, t2: Touch) =>
+      Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        const dist = getTouchDistance(e.touches[0], e.touches[1]);
+        if (dist > 10) {
+          pinchRef.current = { active: true, startDist: dist, currentScale: 1 };
+        }
+      } else if (e.touches.length === 1) {
+        pinchRef.current.active = false;
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length === 2 && pinchRef.current.active) {
+        e.preventDefault();
+        const dist = getTouchDistance(e.touches[0], e.touches[1]);
+        const ratio = dist / Math.max(1, pinchRef.current.startDist);
+        const minScale = 0.75 / zoomRef.current;
+        const maxScale = 2.8 / zoomRef.current;
+        const clampedRatio = Math.max(minScale, Math.min(maxScale, ratio));
+        pinchRef.current.currentScale = clampedRatio;
+        setLivePinchScale(clampedRatio);
+      }
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      if (pinchRef.current.active && e.touches.length < 2) {
+        const finalScale = pinchRef.current.currentScale;
+        pinchRef.current = { active: false, startDist: 0, currentScale: 1 };
+        setLivePinchScale(1);
+        if (Math.abs(finalScale - 1) > 0.04) {
+          applyZoom((z) => z * finalScale);
+        }
+        return;
+      }
+
+      // Double-tap zoom (100% <-> 175%)
+      if (e.touches.length === 0 && e.changedTouches.length === 1) {
+        const t = e.changedTouches[0];
+        const now = Date.now();
+        const dt = now - lastTapRef.current.time;
+        const moveDist = Math.hypot(t.clientX - lastTapRef.current.x, t.clientY - lastTapRef.current.y);
+        if (dt > 40 && dt < 280 && moveDist < 28) {
+          lastTapRef.current = { time: 0, x: 0, y: 0 };
+          applyZoom((z) => (z > 1.2 ? 1 : 1.75));
+        } else {
+          lastTapRef.current = { time: now, x: t.clientX, y: t.clientY };
+        }
+      }
+    };
+
+    el.addEventListener('touchstart', onTouchStart, { passive: true });
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    el.addEventListener('touchend', onTouchEnd, { passive: true });
+    el.addEventListener('touchcancel', onTouchEnd, { passive: true });
+
+    return () => {
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+      el.removeEventListener('touchend', onTouchEnd);
+      el.removeEventListener('touchcancel', onTouchEnd);
+    };
+  }, [mode, fullscreen, loading, applyZoom]);
 
   // Escape exits fullscreen focus mode
   useEffect(() => {
@@ -349,6 +453,7 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
   useEffect(() => {
     setCurrentPage(1);
     setZoom(1);
+    setLivePinchScale(1);
     setErrorText(null);
     setLoading(true);
     setPdfDoc(null);
@@ -362,15 +467,21 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
     const el = scrollContainerRef.current;
     if (!el) return;
     const measure = () => {
-      const pad = fullscreen ? 12 : 8;
-      const w = Math.max(240, Math.min(el.clientWidth - pad, fullscreen ? 1100 : 920));
+      const pad = fullscreen ? 8 : 8;
+      const w = Math.max(240, Math.min(el.clientWidth - pad, fullscreen ? 1120 : 920));
       setContainerWidth(w);
     };
     measure();
-    if (typeof ResizeObserver === 'undefined') return;
+    const raf = window.requestAnimationFrame(measure);
+    if (typeof ResizeObserver === 'undefined') {
+      return () => window.cancelAnimationFrame(raf);
+    }
     const ro = new ResizeObserver(measure);
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => {
+      window.cancelAnimationFrame(raf);
+      ro.disconnect();
+    };
   }, [fullscreen, mode, loading]);
 
   // Load PDF document via PDF.js
@@ -469,83 +580,40 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
 
   const iframeSrc = drivePreviewUrl || safeUrl || '';
 
-  // Focus Mode: pure full-screen distraction-free reading surface portaled to document.body
+  // Focus Mode: LITERALLY ONLY the lesson pages + end-of-lesson exercises prompt + ONE exit button!
   if (fullscreen && typeof document !== 'undefined') {
     return createPortal(
       <div
-        className="fixed inset-0 z-[120] flex h-dvh w-screen flex-col bg-[#0D1311] text-[#FFFEFA]"
+        className="fixed inset-0 z-[120] flex h-dvh w-screen flex-col bg-[#0E1311] text-[#FFFEFA]"
         role="dialog"
         aria-modal="true"
-        aria-label={`Mode lecture plein écran — ${title}`}
+        aria-label={`Mode Focus — ${title}`}
       >
-        {/* Minimal Floating Top Bar (tap document to show/hide) */}
-        <div
-          style={{ paddingTop: 'max(8px, env(safe-area-inset-top))' }}
-          className={`absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-2 bg-[#06271E]/95 px-3 pb-2.5 shadow-lg backdrop-blur-md transition-transform duration-200 ${
-            barsVisible ? 'translate-y-0' : '-translate-y-full pointer-events-none'
-          }`}
+        {/* Single Floating Exit Focus Button ONLY */}
+        <button
+          type="button"
+          onClick={() => setFullscreen(false)}
+          aria-label="Quitter le mode Focus"
+          style={{ top: 'max(12px, env(safe-area-inset-top))' }}
+          className="fixed right-3 z-30 inline-flex h-10 items-center gap-1.5 rounded-full border border-white/20 bg-[#06271E]/85 px-3.5 text-xs font-bold text-white shadow-xl backdrop-blur-md transition active:scale-95"
         >
-          <button
-            type="button"
-            onClick={() => setFullscreen(false)}
-            aria-label="Retour au cours"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/10 text-white active:scale-95"
-          >
-            <ArrowLeft className="h-5 w-5" />
-          </button>
+          <X className="h-4 w-4" />
+          <span>Quitter</span>
+        </button>
 
-          <div className="min-w-0 flex-1 px-1">
-            <p className="truncate text-sm font-bold leading-tight text-white">{title}</p>
-            {mode === 'canvas' && numPages > 0 && (
-              <p className="font-mono-num text-[11px] text-[#E1EFE7]/75 tabular-nums">
-                Page {currentPage} / {numPages}
-              </p>
-            )}
-          </div>
-
-          {hasBinaryData ? (
-            <button
-              type="button"
-              onClick={handleDownloadBinary}
-              aria-label="Télécharger le PDF"
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#D4AF6A]/20 text-[#F2D79A] active:scale-95"
-            >
-              <Download className="h-4.5 w-4.5" />
-            </button>
-          ) : safeUrl ? (
-            <a
-              href={safeUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Ouvrir le PDF externe"
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#D4AF6A]/20 text-[#F2D79A]"
-            >
-              <ExternalLink className="h-4.5 w-4.5" />
-            </a>
-          ) : null}
-
-          <button
-            type="button"
-            onClick={() => setFullscreen(false)}
-            aria-label="Quitter le plein écran"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/12 text-white active:scale-95"
-          >
-            <Minimize2 className="h-4.5 w-4.5" />
-          </button>
-        </div>
-
-        {/* Continuous Vertical Scroll Canvas inside Focus Mode */}
         {mode === 'canvas' ? (
           <div
             ref={scrollContainerRef}
-            onClick={() => setBarsVisible((v) => !v)}
-            className="h-full w-full overflow-auto overscroll-contain pt-16 pb-20"
-            style={{ WebkitOverflowScrolling: 'touch' }}
+            className="h-full w-full overflow-auto overscroll-contain py-3"
+            style={{
+              WebkitOverflowScrolling: 'touch',
+              touchAction: 'pan-x pan-y',
+            }}
           >
             {loading ? (
               <div className="flex h-full min-h-[300px] flex-col items-center justify-center gap-3">
                 <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#D4AF6A] border-t-transparent" />
-                <p className="text-xs font-medium text-white/75">Ouverture plein écran…</p>
+                <p className="text-xs font-medium text-white/75">Ouverture du cours…</p>
               </div>
             ) : errorText ? (
               <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-sm text-[#FF9B9B]">
@@ -553,7 +621,13 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
                 <p>{errorText}</p>
               </div>
             ) : (
-              <div className="flex flex-col items-center gap-3 px-1.5 pb-6">
+              <div
+                style={{
+                  transform: livePinchScale !== 1 ? `scale(${livePinchScale})` : undefined,
+                  transformOrigin: 'top center',
+                }}
+                className="mx-auto min-w-full w-max space-y-2.5 px-1 pb-8"
+              >
                 {pdfDoc &&
                   pagesArray.map((p) => (
                     <PdfPageCanvas
@@ -568,6 +642,13 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
                       focusMode
                     />
                   ))}
+
+                {/* Suggestion at the very end of the lesson to jump straight into QCM exercises */}
+                {footerSlot && (
+                  <div className="mx-auto mt-4 w-full max-w-[760px] px-3 pb-8">
+                    {footerSlot}
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -575,62 +656,27 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
           <iframe
             src={iframeSrc}
             title={`Lecteur PDF — ${title}`}
-            className="h-full w-full border-0 bg-white pt-14"
+            className="h-full w-full border-0 bg-white"
             allow="autoplay; fullscreen"
             referrerPolicy="no-referrer"
           />
-        )}
-
-        {/* Slim Floating Focus Zoom Pill (bottom center, single line) */}
-        {mode === 'canvas' && numPages > 0 && (
-          <div
-            style={{ bottom: 'max(14px, env(safe-area-inset-bottom))' }}
-            className={`absolute left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-full border border-white/15 bg-[#06271E]/92 px-2 py-1.5 shadow-2xl backdrop-blur-md transition-transform duration-200 ${
-              barsVisible ? 'translate-y-0' : 'translate-y-24 pointer-events-none'
-            }`}
-          >
-            <button
-              type="button"
-              onClick={() => setZoom((z) => Math.max(0.7, Number((z - 0.25).toFixed(2))))}
-              aria-label="Dézoomer"
-              className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-white active:scale-95"
-            >
-              <ZoomOut className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setZoom(1)}
-              className="min-w-[48px] px-1 font-mono-num text-xs font-bold text-[#F2D79A] tabular-nums"
-            >
-              {Math.round(zoom * 100)}%
-            </button>
-            <button
-              type="button"
-              onClick={() => setZoom((z) => Math.min(2.5, Number((z + 0.25).toFixed(2))))}
-              aria-label="Zoomer"
-              className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-white active:scale-95"
-            >
-              <ZoomIn className="h-4 w-4" />
-            </button>
-            <div className="mx-1 h-4 w-px bg-white/20" />
-            <span className="px-1.5 font-mono-num text-xs font-semibold text-white/85 tabular-nums whitespace-nowrap">
-              {currentPage}/{numPages}
-            </span>
-          </div>
         )}
       </div>,
       document.body
     );
   }
 
-  // Standard Embedded Full-Height Reader (internal continuous scroll + slim 1-line bar)
+  // Standard Embedded Full-Height Reader (continuous vertical scroll + zoom/page capsule, NO duplicate Focus button!)
   return (
     <div className="relative flex h-full min-h-0 flex-1 flex-col bg-[#E9E4D8] dark:bg-[#0B1410]">
       {mode === 'canvas' ? (
         <div
           ref={scrollContainerRef}
           className="min-h-0 flex-1 overflow-auto overscroll-contain pt-2 pb-20"
-          style={{ WebkitOverflowScrolling: 'touch' }}
+          style={{
+            WebkitOverflowScrolling: 'touch',
+            touchAction: 'pan-x pan-y',
+          }}
         >
           {loading ? (
             <div className="flex h-full min-h-[300px] flex-col items-center justify-center gap-3 p-6">
@@ -645,7 +691,13 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
               <p>{errorText}</p>
             </div>
           ) : (
-            <div className="flex flex-col items-center gap-2.5 px-1">
+            <div
+              style={{
+                transform: livePinchScale !== 1 ? `scale(${livePinchScale})` : undefined,
+                transformOrigin: 'top center',
+              }}
+              className="mx-auto min-w-full w-max space-y-2.5 px-1"
+            >
               {pdfDoc &&
                 pagesArray.map((p) => (
                   <PdfPageCanvas
@@ -662,7 +714,7 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
                 ))}
 
               {footerSlot && (
-                <div className="mt-3 w-full max-w-[780px] px-3 pb-4">{footerSlot}</div>
+                <div className="mx-auto mt-3 w-full max-w-[780px] px-3 pb-4">{footerSlot}</div>
               )}
             </div>
           )}
@@ -679,34 +731,37 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
         </div>
       )}
 
-      {/* Sleek Single-Line Floating Control Capsule (NEVER wraps onto 2+ lines!) */}
+      {/* Sleek Single-Line Floating Zoom & Page Capsule (NO duplicate Focus button) */}
       <div
         style={{ bottom: 'max(10px, env(safe-area-inset-bottom))' }}
         className="pointer-events-none absolute inset-x-0 z-10 flex justify-center px-3"
       >
-        <div className="pointer-events-auto flex items-center gap-1 rounded-full border border-[var(--outline)]/80 bg-[var(--surface)]/95 px-2 py-1.5 shadow-[0_8px_28px_rgba(6,50,38,0.18)] backdrop-blur-md">
+        <div className="pointer-events-auto flex items-center gap-1 rounded-full border border-[var(--outline)]/80 bg-[var(--surface)]/95 px-2.5 py-1.5 shadow-[0_8px_28px_rgba(6,50,38,0.18)] backdrop-blur-md">
           {mode === 'canvas' && numPages > 0 && (
             <>
               <button
                 type="button"
-                onClick={() => setZoom((z) => Math.max(0.75, Number((z - 0.25).toFixed(2))))}
+                onClick={() => applyZoom((z) => z - 0.25)}
+                disabled={zoom <= 0.75}
                 aria-label="Dézoomer"
-                className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--ink)] hover:bg-[var(--ink)]/8 active:scale-95"
+                className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--ink)] hover:bg-[var(--ink)]/8 active:scale-95 disabled:opacity-35"
               >
                 <ZoomOut className="h-4 w-4" />
               </button>
               <button
                 type="button"
-                onClick={() => setZoom(1)}
-                className="min-w-[44px] font-mono-num text-[11px] font-bold text-[var(--ink)] tabular-nums"
+                onClick={() => applyZoom(1)}
+                title="Réinitialiser le zoom (100%)"
+                className="min-w-[46px] font-mono-num text-[11px] font-bold text-[var(--ink)] tabular-nums"
               >
                 {Math.round(zoom * 100)}%
               </button>
               <button
                 type="button"
-                onClick={() => setZoom((z) => Math.min(2.4, Number((z + 0.25).toFixed(2))))}
+                onClick={() => applyZoom((z) => z + 0.25)}
+                disabled={zoom >= 2.8}
                 aria-label="Zoomer"
-                className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--ink)] hover:bg-[var(--ink)]/8 active:scale-95"
+                className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--ink)] hover:bg-[var(--ink)]/8 active:scale-95 disabled:opacity-35"
               >
                 <ZoomIn className="h-4 w-4" />
               </button>
@@ -716,41 +771,35 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
               <span className="px-1.5 font-mono-num text-[11px] font-bold text-[var(--primary)] tabular-nums whitespace-nowrap">
                 {currentPage} / {numPages}
               </span>
-
-              <div className="mx-1 h-4 w-px bg-[var(--outline)]/70" />
             </>
           )}
 
           {hasBinaryData ? (
-            <button
-              type="button"
-              onClick={handleDownloadBinary}
-              aria-label="Télécharger le PDF"
-              className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--gold-soft)] text-[var(--gold-ink)] active:scale-95"
-            >
-              <Download className="h-3.5 w-3.5" />
-            </button>
+            <>
+              <div className="mx-1 h-4 w-px bg-[var(--outline)]/70" />
+              <button
+                type="button"
+                onClick={handleDownloadBinary}
+                aria-label="Télécharger le PDF"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--gold-soft)] text-[var(--gold-ink)] active:scale-95"
+              >
+                <Download className="h-3.5 w-3.5" />
+              </button>
+            </>
           ) : safeUrl ? (
-            <a
-              href={safeUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Ouvrir le PDF externe"
-              className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--gold-soft)] text-[var(--gold-ink)]"
-            >
-              <ExternalLink className="h-3.5 w-3.5" />
-            </a>
+            <>
+              <div className="mx-1 h-4 w-px bg-[var(--outline)]/70" />
+              <a
+                href={safeUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Ouvrir le PDF externe"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--gold-soft)] text-[var(--gold-ink)]"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+            </>
           ) : null}
-
-          <button
-            type="button"
-            onClick={() => setFullscreen(true)}
-            aria-label="Mode plein écran Focus"
-            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[var(--primary)] px-3 text-[11px] font-bold text-[var(--on-primary)] active:scale-95 whitespace-nowrap"
-          >
-            <Maximize2 className="h-3.5 w-3.5" />
-            <span>Focus</span>
-          </button>
         </div>
       </div>
     </div>

@@ -154,6 +154,7 @@ function MonCahierApp() {
   const [polycopModuleId, setPolycopModuleId] = useState<string>('all');
   const [pendingLessonId, setPendingLessonId] = useState<string | null>(null);
   const [openReaderOnJump, setOpenReaderOnJump] = useState(false);
+  const [polycopDirectTick, setPolycopDirectTick] = useState(0);
   const [lastLessonId, setLastLessonId] = useState<string | null>(() => readLastLessonId());
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [builderOpen, setBuilderOpen] = useState(false);
@@ -785,6 +786,12 @@ function MonCahierApp() {
         activeTab={activeTab}
         onSelectTab={(tab) => {
           if (tab === 'admin' && !adminAccess) return;
+          if (tab === 'polycops') {
+            setPolycopModuleId('all');
+            setPendingLessonId(null);
+            setOpenReaderOnJump(false);
+            setPolycopDirectTick((prev) => prev + 1);
+          }
           setActiveTab(tab);
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
@@ -857,6 +864,7 @@ function MonCahierApp() {
             isAdmin={adminAccess}
             initialLessonId={pendingLessonId}
             openReaderOnMount={openReaderOnJump}
+            directBuilderTrigger={polycopDirectTick}
             onConsumeInitialLesson={() => {
               setPendingLessonId(null);
               setOpenReaderOnJump(false);
