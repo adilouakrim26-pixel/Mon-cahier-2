@@ -186,7 +186,7 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
           <button
             type="button"
             onClick={() => onSelectTab('modules')}
-            className="font-display text-lg font-bold tracking-tight text-[var(--ink)] whitespace-nowrap shrink-0"
+            className="font-editorial text-lg font-bold tracking-tight text-[var(--ink)] whitespace-nowrap shrink-0"
           >
             Mon Cahier
           </button>

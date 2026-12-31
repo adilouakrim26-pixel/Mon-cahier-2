@@ -1,14 +1,39 @@
 import React, { useMemo, useState } from 'react';
-import { AlertCircle, CheckCircle2, FileJson, ShieldCheck, Upload } from 'lucide-react';
-import type { CourseModule, Difficulty, Lesson, Question, QuestionType } from '../types';
+import {
+  AlertCircle,
+  BarChart3,
+  BookText,
+  CheckCircle2,
+  Cloud,
+  FileJson,
+  FileText,
+  GraduationCap,
+  ShieldCheck,
+  Sparkles,
+  Upload,
+  Users,
+} from 'lucide-react';
+import type {
+  CourseModule,
+  Difficulty,
+  ExamDef,
+  Lesson,
+  Question,
+  QuestionType,
+  QuizDef,
+} from '../types';
 import { importQuestionsBatch, type ValidatedQuestionInput } from '../lib/firestoreData';
 import { formatFriendlyFirestoreError } from '../lib/firebase';
+import { sanitizeExternalUrl } from '../lib/sanitize';
 
 interface AdminViewProps {
   adminEmail: string;
   modules: CourseModule[];
   lessons: Lesson[];
   questions: Question[];
+  quizzes: QuizDef[];
+  exams: ExamDef[];
+  studentCount: number | null;
   questionsVersion?: number;
   onImportSuccess: () => Promise<void>;
 }
@@ -34,15 +59,46 @@ export const AdminView: React.FC<AdminViewProps> = ({
   modules,
   lessons,
   questions,
+  quizzes,
+  exams,
+  studentCount,
   questionsVersion,
   onImportSuccess,
 }) => {
+  const [adminTab, setAdminTab] = useState<'overview' | 'import' | 'coverage'>('overview');
   const [defaultModuleId, setDefaultModuleId] = useState(modules[0]?.id || '');
   const [defaultLessonId, setDefaultLessonId] = useState('');
   const [jsonInput, setJsonInput] = useState('');
   const [importing, setImporting] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
+
+  const pdfCount = useMemo(
+    () => lessons.filter((l) => Boolean(sanitizeExternalUrl(l.driveUrl))).length,
+    [lessons]
+  );
+
+  const moduleBreakdown = useMemo(() => {
+    const qCounts = new Map<string, number>();
+    const lCounts = new Map<string, number>();
+    for (const q of questions) {
+      if (q.moduleId) qCounts.set(q.moduleId, (qCounts.get(q.moduleId) || 0) + 1);
+    }
+    for (const l of lessons) {
+      if (l.moduleId) lCounts.set(l.moduleId, (lCounts.get(l.moduleId) || 0) + 1);
+    }
+    const maxQ = Math.max(1, ...Array.from(qCounts.values()));
+    return modules.map((mod) => {
+      const qCount = qCounts.get(mod.id) || 0;
+      const lCount = lCounts.get(mod.id) || 0;
+      return {
+        mod,
+        qCount,
+        lCount,
+        barPct: qCount > 0 ? Math.max(5, Math.round((qCount / maxQ) * 100)) : 2,
+      };
+    });
+  }, [modules, lessons, questions]);
 
   const lessonCoverage = useMemo(() => {
     const counts = new Map<string, number>();
@@ -228,50 +284,170 @@ export const AdminView: React.FC<AdminViewProps> = ({
     }
   };
 
-  return (
-    <div className="space-y-6 mc-animate-in">
-      {/* Stats Hero */}
-      <section className="hero-emerald rounded-[28px] p-6 sm:p-8 shadow-md">
-        <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#D4AF6A]">
-              <ShieldCheck className="h-4 w-4" />
-              <span>Administration · {adminEmail}</span>
-            </div>
-            <h1 className="mt-1.5 font-display text-3xl font-bold tracking-tight text-[#FFFEFA]">
-              Couverture & Import JSON
-            </h1>
-            <p className="mt-2 text-sm text-[#E1EFE7]/90">
-              Identifiez les leçons sans questions et importez des lots QCU/QCM validés avec mise à
-              jour automatique de <code className="font-mono-num">app_config/sync</code>.
-            </p>
-          </div>
+  const kpis = [
+    {
+      label: 'Cours',
+      value: lessons.length,
+      icon: FileText,
+      bg: 'bg-[var(--info-soft)] text-[var(--info)]',
+    },
+    {
+      label: 'QCM',
+      value: questions.length,
+      icon: Sparkles,
+      bg: 'bg-[var(--primary-soft)] text-[var(--primary)]',
+    },
+    {
+      label: 'PDF',
+      value: pdfCount,
+      icon: BookText,
+      bg: 'bg-[var(--danger-soft)] text-[var(--danger)]',
+    },
+    {
+      label: 'Examens',
+      value: exams.length,
+      icon: GraduationCap,
+      bg: 'bg-[var(--violet-soft)] text-[var(--violet)]',
+    },
+    {
+      label: 'Quiz IA',
+      value: quizzes.length,
+      icon: Cloud,
+      bg: 'bg-[var(--success-soft)] text-[var(--success)]',
+    },
+    {
+      label: 'Étudiants',
+      value: studentCount !== null ? studentCount : '—',
+      icon: Users,
+      bg: 'bg-[var(--gold-soft)] text-[var(--gold-ink)] dark:text-[var(--gold)]',
+    },
+  ];
 
-          <div className="flex items-center gap-7 border-t border-white/15 pt-4 sm:border-t-0 sm:pt-0 shrink-0">
-            <div>
-              <p className="font-mono-num text-3xl font-bold text-[#F2D79A] tabular-nums">
-                {questions.length}
-              </p>
-              <p className="text-xs text-[#E1EFE7]/80">Questions totales</p>
-            </div>
-            <div>
-              <p className="font-mono-num text-3xl font-bold text-[#FCA5A5] tabular-nums">
-                {emptyLessonsCount}
-              </p>
-              <p className="text-xs text-[#E1EFE7]/80">Leçons à 0 QCM</p>
-            </div>
-          </div>
+  return (
+    <div className="space-y-5 mc-animate-in">
+      {/* Emerald Admin Hero */}
+      <section className="hero-emerald rounded-[28px] p-6 sm:p-7 shadow-md">
+        <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#F2D79A]">
+          <ShieldCheck className="h-4 w-4" />
+          <span>{adminEmail}</span>
         </div>
+        <h1 className="mt-1.5 font-editorial text-3xl sm:text-[34px] font-bold tracking-tight text-[#FFFEFA]">
+          Administration
+        </h1>
+        <p className="mt-1.5 max-w-xl text-sm text-[#E1EFE7]/90">
+          Importez vos lots QCM JSON et suivez la couverture de chaque module en un coup d’œil.
+        </p>
         {questionsVersion && (
-          <p className="mt-4 font-mono-num text-xs text-[#E1EFE7]/75">
-            questionsVersion actuelle : {questionsVersion}
+          <p className="mt-3 font-mono-num text-xs text-[#E1EFE7]/75 tabular-nums">
+            questionsVersion : {questionsVersion} · {emptyLessonsCount} leçon
+            {emptyLessonsCount > 1 ? 's' : ''} à 0 QCM
           </p>
         )}
       </section>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.05fr_0.95fr] items-start">
-        {/* Strict JSON Batch Importer */}
-        <section className="mc-card rounded-[28px] p-5 sm:p-7">
+      {/* Clean Admin Sub-Navigation */}
+      <div className="grid grid-cols-3 gap-1.5 rounded-[22px] border border-[var(--outline-soft)] bg-[var(--surface-variant)]/75 p-1.5">
+        {[
+          { id: 'overview', label: 'Aperçu', icon: BarChart3 },
+          { id: 'import', label: 'Importer', icon: Upload },
+          { id: 'coverage', label: 'Couverture', icon: FileJson },
+        ].map((tab) => {
+          const Icon = tab.icon;
+          const active = adminTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setAdminTab(tab.id as 'overview' | 'import' | 'coverage')}
+              className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-[16px] px-2 text-xs sm:text-sm font-semibold transition whitespace-nowrap ${
+                active
+                  ? 'bg-[var(--surface)] text-[var(--primary)] shadow-sm'
+                  : 'text-[var(--subtle)] hover:text-[var(--ink)]'
+              }`}
+            >
+              <Icon className="h-4 w-4 shrink-0" />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {adminTab === 'overview' && (
+        <div className="space-y-5">
+          {/* 6 KPI Stat Tiles (2 cols on mobile, 3 on desktop — mirroring Android app) */}
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            {kpis.map((kpi) => {
+              const Icon = kpi.icon;
+              return (
+                <div
+                  key={kpi.label}
+                  className="mc-card flex items-center gap-3.5 rounded-[22px] p-4"
+                >
+                  <div
+                    className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${kpi.bg}`}
+                  >
+                    <Icon className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-editorial text-2xl font-bold leading-none text-[var(--ink)] tabular-nums">
+                      {kpi.value}
+                    </p>
+                    <p className="mt-1 text-xs font-medium text-[var(--subtle)]">{kpi.label}</p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* "Contenu par module" visual bar breakdown */}
+          <section className="mc-card rounded-[26px] p-5 sm:p-6">
+            <h2 className="font-display text-lg font-bold text-[var(--ink)]">
+              Contenu par module
+            </h2>
+            <p className="mt-0.5 text-xs text-[var(--subtle)]">
+              Touchez un module pour ouvrir directement l’import JSON sur ce module.
+            </p>
+
+            <div className="mt-5 space-y-4">
+              {moduleBreakdown.map(({ mod, lCount, qCount, barPct }) => (
+                <button
+                  key={mod.id}
+                  type="button"
+                  onClick={() => {
+                    setDefaultModuleId(mod.id);
+                    setDefaultLessonId('');
+                    setAdminTab('import');
+                  }}
+                  className="block w-full text-left transition hover:opacity-85"
+                >
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="text-sm font-semibold text-[var(--ink)]">
+                      {mod.shortTitle || mod.title}
+                    </span>
+                    <span className="shrink-0 font-mono-num text-xs text-[var(--subtle)] tabular-nums">
+                      {lCount} cours ·{' '}
+                      <span className={qCount === 0 ? 'font-bold text-[var(--danger)]' : ''}>
+                        {qCount} QCM
+                      </span>
+                    </span>
+                  </div>
+                  <div className="mt-2 flex h-2 w-full items-center overflow-hidden rounded-full bg-[var(--surface-variant)]">
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${
+                        qCount === 0 ? 'bg-[var(--danger)]/70' : 'bg-[var(--primary)]'
+                      }`}
+                      style={{ width: `${barPct}%` }}
+                    />
+                  </div>
+                </button>
+              ))}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {adminTab === 'import' && (
+        <section className="mc-card rounded-[26px] p-5 sm:p-7">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <FileJson className="h-5 w-5 text-[var(--primary)]" />
@@ -290,7 +466,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
           <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label htmlFor="adm-mod" className="mb-1.5 block text-xs font-semibold text-[var(--muted)]">
+              <label
+                htmlFor="adm-mod"
+                className="mb-1.5 block text-xs font-semibold text-[var(--muted)]"
+              >
                 Module par défaut
               </label>
               <select
@@ -311,7 +490,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
               </select>
             </div>
             <div>
-              <label htmlFor="adm-les" className="mb-1.5 block text-xs font-semibold text-[var(--muted)]">
+              <label
+                htmlFor="adm-les"
+                className="mb-1.5 block text-xs font-semibold text-[var(--muted)]"
+              >
                 Leçon par défaut
               </label>
               <select
@@ -331,7 +513,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
           </div>
 
           <div className="mt-4">
-            <label htmlFor="adm-json" className="mb-1.5 block text-xs font-semibold text-[var(--muted)]">
+            <label
+              htmlFor="adm-json"
+              className="mb-1.5 block text-xs font-semibold text-[var(--muted)]"
+            >
               Charge JSON (tableau de questions)
             </label>
             <textarea
@@ -345,12 +530,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
           </div>
 
           {validationErrors.length > 0 && (
-            <div className="mt-4 rounded-2xl border border-[var(--danger)]/40 bg-[var(--danger-soft)] p-4 text-xs text-[var(--danger)] space-y-1">
+            <div className="mt-4 space-y-1 rounded-2xl border border-[var(--danger)]/40 bg-[var(--danger-soft)] p-4 text-xs text-[var(--danger)]">
               <div className="flex items-center gap-1.5 font-bold">
                 <AlertCircle className="h-4 w-4 shrink-0" />
                 <span>Validation échouée</span>
               </div>
-              <ul className="list-disc pl-5 space-y-0.5">
+              <ul className="list-disc space-y-0.5 pl-5">
                 {validationErrors.map((err, i) => (
                   <li key={i}>{err}</li>
                 ))}
@@ -379,27 +564,30 @@ export const AdminView: React.FC<AdminViewProps> = ({
             type="button"
             onClick={() => void handleImport()}
             disabled={importing}
-            className="mt-5 flex min-h-[50px] w-full items-center justify-center gap-2 rounded-2xl bg-[var(--primary)] px-6 text-sm font-semibold text-[var(--on-primary)] transition hover:opacity-92 disabled:opacity-60"
+            className="mt-5 flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[var(--primary)] px-6 text-sm font-bold text-[var(--on-primary)] transition hover:opacity-92 disabled:opacity-60"
           >
             <Upload className="h-4 w-4" />
             <span>{importing ? 'Import en cours…' : 'Valider et importer vers Firestore'}</span>
           </button>
         </section>
+      )}
 
-        {/* Lesson Coverage List (sorted lowest -> highest) */}
-        <section className="mc-card overflow-hidden rounded-[28px]">
-          <div className="border-b border-[var(--outline-soft)] px-5 py-4">
-            <h2 className="font-display text-lg font-bold text-[var(--ink)]">
-              Couverture par leçon
+      {adminTab === 'coverage' && (
+        <section className="space-y-2.5">
+          <div className="px-1">
+            <h2 className="font-display text-base font-bold text-[var(--ink)]">
+              Couverture par leçon ({emptyLessonsCount} sans QCM)
             </h2>
-            <p className="mt-0.5 text-xs text-[var(--subtle)]">
-              Triée de la moins couverte à la plus couverte. Cliquez pour cibler l’import.
+            <p className="text-xs text-[var(--subtle)]">
+              Triée de la moins couverte à la plus couverte. Touchez une leçon pour importer.
             </p>
           </div>
 
-          <div className="max-h-[520px] overflow-y-auto divide-y divide-[var(--outline-soft)]">
+          <div className="space-y-2">
             {lessonCoverage.length === 0 ? (
-              <p className="p-8 text-center text-sm text-[var(--subtle)]">Aucune leçon chargée.</p>
+              <div className="mc-card rounded-2xl p-8 text-center text-sm text-[var(--subtle)]">
+                Aucune leçon chargée.
+              </div>
             ) : (
               lessonCoverage.map(({ lesson, count }) => (
                 <button
@@ -409,19 +597,20 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     setDefaultModuleId(lesson.moduleId);
                     setDefaultLessonId(lesson.id);
                     setFeedback(null);
+                    setAdminTab('import');
                   }}
-                  className="flex min-h-[58px] w-full items-center justify-between gap-3 px-5 py-3 text-left transition hover:bg-[var(--surface-variant)]/55"
+                  className="mc-card mc-card-hover flex min-h-[60px] w-full items-center justify-between gap-3 rounded-2xl px-4 py-3 text-left"
                 >
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-[var(--ink)]">
+                    <p className="text-sm font-semibold leading-snug text-[var(--ink)]">
                       {lesson.title}
                     </p>
-                    <p className="truncate text-xs text-[var(--subtle)]">
+                    <p className="mt-0.5 text-xs text-[var(--subtle)]">
                       {lesson.moduleTitle || lesson.moduleId}
                     </p>
                   </div>
                   <span
-                    className={`shrink-0 rounded-lg px-2.5 py-1 font-mono-num text-xs font-bold tabular-nums ${
+                    className={`shrink-0 rounded-xl px-2.5 py-1 font-mono-num text-xs font-bold tabular-nums ${
                       count === 0
                         ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
                         : count < 10
@@ -436,7 +625,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
             )}
           </div>
         </section>
-      </div>
+      )}
     </div>
   );
 };

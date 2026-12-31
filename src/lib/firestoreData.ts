@@ -4,6 +4,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  getCountFromServer,
   limit,
   query,
   serverTimestamp,
@@ -14,6 +15,8 @@ import {
   where,
   writeBatch,
   orderBy,
+  type QuerySnapshot,
+  type DocumentData,
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
 import { db, handleFirestoreError, OperationType } from './firebase';
@@ -43,11 +46,11 @@ import type {
 function mapModule(id: string, data: Record<string, unknown>): CourseModule {
   return {
     id,
-    code: safeText(data.code, id.toUpperCase().slice(0, 6)),
-    title: safeText(data.title, 'Module sans titre'),
-    shortTitle: safeText(data.shortTitle) || undefined,
-    subtitle: safeText(data.subtitle) || undefined,
-    artworkKey: safeText(data.artworkKey) || undefined,
+    code: safeText(data.code || data.shortCode, id.toUpperCase().slice(0, 6)),
+    title: safeText(data.title || data.name, 'Module sans titre'),
+    shortTitle: safeText(data.shortTitle || data.shortName) || undefined,
+    subtitle: safeText(data.subtitle || data.description) || undefined,
+    artworkKey: safeText(data.artworkKey || data.iconKey) || undefined,
     keywords: safeStringArray(data.keywords),
     sortOrder: typeof data.sortOrder === 'number' ? data.sortOrder : Number(data.sortOrder) || 999,
     visibility: safeText(data.visibility, 'public'),
@@ -55,18 +58,27 @@ function mapModule(id: string, data: Record<string, unknown>): CourseModule {
 }
 
 function mapLesson(id: string, data: Record<string, unknown>): Lesson {
-  const rawType = safeText(data.contentType, 'summary').toLowerCase();
+  const rawType = safeText(data.contentType || data.type, 'summary').toLowerCase();
   const contentType: ContentType =
     rawType === 'pdf' || rawType === 'markdown' ? rawType : 'summary';
+
+  const rawSummary = safeText(
+    data.summaryText || data.summary || data.markdown || data.content || data.body
+  );
+  const rawUrl = safeText(
+    data.driveUrl || data.pdfUrl || data.fileUrl || data.url
+  );
+  const safeUrl = sanitizeExternalUrl(rawUrl) || undefined;
+
   return {
     id,
-    moduleId: safeText(data.moduleId),
-    moduleTitle: safeText(data.moduleTitle) || undefined,
-    title: safeText(data.title, 'Leçon sans titre'),
+    moduleId: safeText(data.moduleId || data.moduleCode),
+    moduleTitle: safeText(data.moduleTitle || data.moduleName) || undefined,
+    title: safeText(data.title || data.name, 'Leçon sans titre'),
     fileName: safeText(data.fileName) || undefined,
-    contentType,
-    summaryText: safeText(data.summaryText) || undefined,
-    driveUrl: sanitizeExternalUrl(safeText(data.driveUrl)) || undefined,
+    contentType: safeUrl && !rawSummary ? 'pdf' : contentType,
+    summaryText: rawSummary || undefined,
+    driveUrl: safeUrl,
     pageCount: typeof data.pageCount === 'number' ? data.pageCount : undefined,
     keywords: safeStringArray(data.keywords),
     visibility: safeText(data.visibility, 'public'),
@@ -74,7 +86,7 @@ function mapLesson(id: string, data: Record<string, unknown>): Lesson {
 }
 
 function mapQuestion(id: string, data: Record<string, unknown>): Question {
-  const rawQType = safeText(data.questionType, 'QCU').toUpperCase();
+  const rawQType = safeText(data.questionType || data.type, 'QCU').toUpperCase();
   const questionType: QuestionType = rawQType === 'QCM' ? 'QCM' : 'QCU';
 
   const rawDiff = safeText(data.difficulty, 'Moyen');
@@ -149,6 +161,63 @@ function mapExam(id: string, data: Record<string, unknown>): ExamDef {
   };
 }
 
+/**
+ * Matches a lesson to a module resiliently across id, code, title, and shortTitle.
+ */
+export function lessonMatchesModule(lesson: Lesson, mod: CourseModule): boolean {
+  if (!lesson.moduleId && !lesson.moduleTitle) return false;
+  if (lesson.moduleId === mod.id) return true;
+  const lmId = lesson.moduleId.trim().toLowerCase();
+  const lmTitle = (lesson.moduleTitle || '').trim().toLowerCase();
+  const mId = mod.id.trim().toLowerCase();
+  const mCode = mod.code.trim().toLowerCase();
+  const mTitle = mod.title.trim().toLowerCase();
+  const mShort = (mod.shortTitle || '').trim().toLowerCase();
+
+  if (lmId && (lmId === mId || lmId === mCode || lmId === mTitle || (mShort && lmId === mShort))) {
+    return true;
+  }
+  if (lmTitle && (lmTitle === mTitle || lmTitle === mCode || (mShort && lmTitle === mShort))) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Resiliently fetches a public collection:
+ * 1) Tries `where('visibility', '==', 'public')` first (strict rule compliance).
+ * 2) If that returns 0 docs or fails, safely attempts a bounded unfiltered read
+ *    in case existing Android documents omit `visibility: "public"`.
+ */
+async function fetchPublicCollection(
+  name: string,
+  maxDocs: number
+): Promise<{ snap: QuerySnapshot<DocumentData> | null; error: string | null }> {
+  let primaryErr: unknown = null;
+  try {
+    const publicSnap = await getDocs(
+      query(collection(db, name), where('visibility', '==', 'public'), limit(maxDocs))
+    );
+    if (!publicSnap.empty) {
+      return { snap: publicSnap, error: null };
+    }
+  } catch (err) {
+    primaryErr = err;
+    console.warn(`Public query on '${name}' failed:`, err);
+  }
+
+  // Fallback attempt for docs that may not carry visibility field
+  try {
+    const fallbackSnap = await getDocs(query(collection(db, name), limit(maxDocs)));
+    return { snap: fallbackSnap, error: null };
+  } catch (fallbackErr) {
+    const finalErr = primaryErr || fallbackErr;
+    const msg = finalErr instanceof Error ? finalErr.message : String(finalErr);
+    console.error(`Collection '${name}' could not be loaded:`, msg);
+    return { snap: null, error: `${name}: ${msg}` };
+  }
+}
+
 export interface CoreStudyData {
   modules: CourseModule[];
   lessons: Lesson[];
@@ -156,52 +225,70 @@ export interface CoreStudyData {
   exams: ExamDef[];
   questions: Question[];
   syncConfig: AppConfigSync | null;
+  errors: string[];
 }
 
 export async function fetchAllPublicData(): Promise<CoreStudyData> {
-  const [modulesSnap, lessonsSnap, quizzesSnap, examsSnap, questionsSnap, syncSnap] =
+  const [modulesRes, lessonsRes, quizzesRes, examsRes, questionsRes, syncSnap] =
     await Promise.all([
-      getDocs(query(collection(db, 'modules'), where('visibility', '==', 'public'), limit(200))).catch(
-        (err) => handleFirestoreError(err, OperationType.LIST, 'modules')
-      ),
-      getDocs(query(collection(db, 'lessons'), where('visibility', '==', 'public'), limit(500))).catch(
-        (err) => handleFirestoreError(err, OperationType.LIST, 'lessons')
-      ),
-      getDocs(query(collection(db, 'quizzes'), where('visibility', '==', 'public'), limit(300))).catch(
-        (err) => handleFirestoreError(err, OperationType.LIST, 'quizzes')
-      ),
-      getDocs(query(collection(db, 'exams'), where('visibility', '==', 'public'), limit(100))).catch(
-        (err) => handleFirestoreError(err, OperationType.LIST, 'exams')
-      ),
-      getDocs(query(collection(db, 'questions'), where('visibility', '==', 'public'), limit(3000))).catch(
-        (err) => handleFirestoreError(err, OperationType.LIST, 'questions')
-      ),
+      fetchPublicCollection('modules', 200),
+      fetchPublicCollection('lessons', 500),
+      fetchPublicCollection('quizzes', 300),
+      fetchPublicCollection('exams', 100),
+      fetchPublicCollection('questions', 3000),
       getDoc(doc(db, 'app_config', 'sync')).catch(() => null),
     ]);
 
-  const modules = modulesSnap.docs
+  const errors = [
+    modulesRes.error,
+    lessonsRes.error,
+    quizzesRes.error,
+    examsRes.error,
+    questionsRes.error,
+  ].filter((e): e is string => Boolean(e));
+
+  const modules = (modulesRes.snap?.docs || [])
     .map((d) => mapModule(d.id, d.data() as Record<string, unknown>))
     .sort((a, b) => a.sortOrder - b.sortOrder || a.title.localeCompare(b.title, 'fr'));
 
-  const lessons = lessonsSnap.docs
+  // Normalize lesson.moduleId to match module.id when possible
+  const lessons = (lessonsRes.snap?.docs || [])
     .map((d) => mapLesson(d.id, d.data() as Record<string, unknown>))
+    .map((lesson) => {
+      const matched = modules.find((m) => lessonMatchesModule(lesson, m));
+      if (!matched) return lesson;
+      return {
+        ...lesson,
+        moduleId: matched.id,
+        moduleTitle: lesson.moduleTitle || matched.shortTitle || matched.title,
+      };
+    })
     .sort((a, b) => a.title.localeCompare(b.title, 'fr'));
 
-  const quizzes = quizzesSnap.docs
+  const quizzes = (quizzesRes.snap?.docs || [])
     .map((d) => mapQuiz(d.id, d.data() as Record<string, unknown>))
     .sort((a, b) => a.title.localeCompare(b.title, 'fr'));
 
-  const exams = examsSnap.docs
+  const exams = (examsRes.snap?.docs || [])
     .map((d) => mapExam(d.id, d.data() as Record<string, unknown>))
     .sort((a, b) => (b.scheduledAtMs || 0) - (a.scheduledAtMs || 0) || a.title.localeCompare(b.title, 'fr'));
 
-  const questions = questionsSnap.docs.map((d) =>
+  const questions = (questionsRes.snap?.docs || []).map((d) =>
     mapQuestion(d.id, d.data() as Record<string, unknown>)
   );
 
   const syncData = syncSnap && syncSnap.exists() ? (syncSnap.data() as AppConfigSync) : null;
 
-  return { modules, lessons, quizzes, exams, questions, syncConfig: syncData };
+  return { modules, lessons, quizzes, exams, questions, syncConfig: syncData, errors };
+}
+
+export async function fetchStudentCount(): Promise<number | null> {
+  try {
+    const snap = await getCountFromServer(collection(db, 'users'));
+    return snap.data().count;
+  } catch {
+    return null;
+  }
 }
 
 export async function ensureUserProfile(user: User): Promise<UserProfile> {
@@ -262,7 +349,6 @@ export async function toggleLessonCompletion(
 }
 
 export async function fetchUserAttempts(uid: string): Promise<AttemptRecord[]> {
-  const path = `users/${uid}/attempts`;
   try {
     const snap = await getDocs(
       query(collection(db, 'users', uid, 'attempts'), orderBy('createdAt', 'desc'), limit(40))
@@ -337,7 +423,6 @@ export async function saveAttemptAndProgress(params: {
     };
     const docRef = await addDoc(collection(db, 'users', params.uid, 'attempts'), attemptPayload);
 
-    // Best-effort sync to quiz_progress (mirrors Android schema)
     try {
       const progressId = `${params.uid}_${params.quizId}`.slice(0, 120);
       await setDoc(

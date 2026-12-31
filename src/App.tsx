@@ -24,6 +24,7 @@ import {
 import {
   ensureUserProfile,
   fetchAllPublicData,
+  fetchStudentCount,
   fetchUserAttempts,
   saveAttemptAndProgress,
   toggleLessonCompletion,
@@ -106,6 +107,7 @@ function MonCahierApp() {
   const [exams, setExams] = useState<ExamDef[]>([]);
   const [syncConfig, setSyncConfig] = useState<AppConfigSync | null>(null);
   const [attempts, setAttempts] = useState<AttemptRecord[]>([]);
+  const [studentCount, setStudentCount] = useState<number | null>(null);
   const [dataLoading, setDataLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -239,29 +241,44 @@ function MonCahierApp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const [loadErrors, setLoadErrors] = useState<string[]>([]);
+
   const loadStudyData = useCallback(
     async (currentUser: User, isManualSync = false) => {
       if (isManualSync) setSyncing(true);
       else setDataLoading(true);
+      setLoadErrors([]);
 
       try {
-        const [publicData, userProfile, userAttempts] = await Promise.all([
-          fetchAllPublicData(),
-          ensureUserProfile(currentUser),
-          fetchUserAttempts(currentUser.uid),
-        ]);
-
+        const publicData = await fetchAllPublicData();
         setModules(publicData.modules);
         setLessons(publicData.lessons);
         setQuizzes(publicData.quizzes);
         setExams(publicData.exams);
         setQuestions(publicData.questions);
         setSyncConfig(publicData.syncConfig);
-        setProfile(userProfile);
-        setAttempts(userAttempts);
+
+        if (publicData.errors.length > 0) {
+          setLoadErrors(publicData.errors);
+        }
+
+        // Load profile, attempts & admin student count independently so failures never block lessons
+        const [profileRes, attemptsRes, countRes] = await Promise.allSettled([
+          ensureUserProfile(currentUser),
+          fetchUserAttempts(currentUser.uid),
+          isAdminUser(currentUser) ? fetchStudentCount() : Promise.resolve(null),
+        ]);
+
+        if (profileRes.status === 'fulfilled') setProfile(profileRes.value);
+        if (attemptsRes.status === 'fulfilled') setAttempts(attemptsRes.value);
+        if (countRes.status === 'fulfilled') setStudentCount(countRes.value);
 
         if (isManualSync) {
-          showToast('Données synchronisées avec succès.');
+          showToast(
+            publicData.errors.length > 0
+              ? 'Synchronisation partielle — certaines collections ont échoué.'
+              : 'Données synchronisées avec succès.'
+          );
         }
       } catch (err) {
         showToast(formatFriendlyFirestoreError(err));
@@ -430,6 +447,25 @@ function MonCahierApp() {
         photoURL={user.photoURL}
         pwa={pwa}
       >
+        {loadErrors.length > 0 && (
+          <div
+            role="alert"
+            className="mb-4 flex flex-col gap-2 rounded-2xl border border-[var(--danger)]/40 bg-[var(--danger-soft)] px-4 py-3 text-xs text-[var(--danger)] sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div className="min-w-0">
+              <p className="font-bold">Erreur de lecture Firestore</p>
+              <p className="mt-0.5 break-words opacity-90">{loadErrors.join(' · ')}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadStudyData(user, true)}
+              className="min-h-[38px] shrink-0 rounded-xl bg-[var(--danger)] px-3.5 text-xs font-semibold text-white transition hover:opacity-90"
+            >
+              Réessayer
+            </button>
+          </div>
+        )}
+
         {dataLoading && modules.length === 0 ? (
           <div className="space-y-4">
             <div className="h-44 animate-pulse rounded-[28px] bg-[var(--surface-variant)]" />
@@ -456,6 +492,7 @@ function MonCahierApp() {
           />
         ) : activeTab === 'qcm' ? (
           <QcmHubView
+            modules={modules}
             questions={questions}
             quizzes={quizzes}
             exams={exams}
@@ -473,6 +510,9 @@ function MonCahierApp() {
             modules={modules}
             lessons={lessons}
             questions={questions}
+            quizzes={quizzes}
+            exams={exams}
+            studentCount={studentCount}
             questionsVersion={syncConfig?.questionsVersion}
             onImportSuccess={() => loadStudyData(user, false)}
           />

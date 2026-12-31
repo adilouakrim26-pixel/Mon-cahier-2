@@ -160,8 +160,24 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
 
           <div className="max-h-[68dvh] space-y-2.5 overflow-y-auto pr-0.5 lg:max-h-[calc(100dvh-235px)]">
             {filteredLessons.length === 0 ? (
-              <div className="mc-card rounded-2xl p-8 text-center text-sm text-[var(--subtle)]">
-                Aucune leçon ne correspond à ce filtre.
+              <div className="mc-card rounded-2xl p-6 text-center text-sm text-[var(--subtle)]">
+                <p>
+                  {lessons.length === 0
+                    ? 'Aucune leçon chargée depuis Firestore.'
+                    : 'Aucune leçon ne correspond à ce filtre.'}
+                </p>
+                {lessons.length > 0 && selectedModuleId !== 'all' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onChangeModuleId('all');
+                      setSearch('');
+                    }}
+                    className="mt-3 inline-flex min-h-[42px] items-center justify-center rounded-xl bg-[var(--primary)] px-4 text-xs font-semibold text-[var(--on-primary)]"
+                  >
+                    Afficher toutes les leçons ({lessons.length})
+                  </button>
+                )}
               </div>
             ) : (
               filteredLessons.map((lesson, idx) => {

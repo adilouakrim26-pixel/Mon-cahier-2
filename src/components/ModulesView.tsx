@@ -57,7 +57,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
             <p className="text-xs font-semibold tracking-wide text-[#D4AF6A]">
               Programme IPS1 · UM6SS
             </p>
-            <h1 className="mt-1.5 font-display text-3xl sm:text-[34px] font-bold tracking-tight text-[#FFFEFA] text-balance">
+            <h1 className="mt-1.5 font-editorial text-3xl sm:text-[34px] font-bold tracking-tight text-[#FFFEFA] text-balance">
               Vos modules d’étude
             </h1>
             <p className="mt-2 max-w-xl text-sm sm:text-[15px] leading-relaxed text-[#E1EFE7]/90">
