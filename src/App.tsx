@@ -30,15 +30,19 @@ import {
   fetchSyncConfig,
   fetchUserAttempts,
   saveAttemptAndProgress,
+  saveDraftQuizProgress,
   toggleLessonCompletion,
 } from './lib/firestoreData';
 import {
+  clearQuotaBackoff,
   clearUserCache,
+  isQuotaBackoffActive,
   readCachedAttempts,
   readCachedProfile,
   readCachedStudyBundle,
   readLastLessonId,
   saveLastLessonId,
+  setQuotaBackoff,
   writeCachedAttempts,
   writeCachedProfile,
   writeCachedStudyBundle,
@@ -314,8 +318,8 @@ function MonCahierApp() {
           if (cachedProf) setProfile(cachedProf);
           if (cachedAtts.length > 0) setAttempts(cachedAtts);
 
-          // Offline? We're already hydrated and ready!
-          if (!navigator.onLine) {
+          // Offline OR Firestore quota backoff active? Serve smoothly from device cache!
+          if (!navigator.onLine || (cachedBundle && cachedBundle.modules.length > 0 && isQuotaBackoffActive())) {
             setDataLoading(false);
             return;
           }
@@ -436,7 +440,11 @@ function MonCahierApp() {
 
         if (publicData.errors.length > 0) {
           setLoadErrors(publicData.errors);
+          if (publicData.errors.some((e) => /quota|resource-exhausted/i.test(e))) {
+            setQuotaBackoff(15);
+          }
         } else {
+          clearQuotaBackoff();
           await writeCachedStudyBundle({
             modules: publicData.modules,
             lessons: publicData.lessons,
@@ -663,6 +671,16 @@ function MonCahierApp() {
         session={activeSession}
         showArabicTips={showArabicTips}
         onExit={() => setActiveSession(null)}
+        onFlushDraft={(draft) => {
+          void saveDraftQuizProgress({
+            uid: user.uid,
+            displayName: profile?.displayName || user.displayName || 'Étudiant',
+            quizId: activeSession.id,
+            answeredCount: draft.answeredCount,
+            total: draft.total,
+            answersMap: draft.answersMap,
+          });
+        }}
         onSaveAttempt={handleSaveQuizAttempt}
       />
     );
@@ -758,6 +776,7 @@ function MonCahierApp() {
         ) : activeTab === 'admin' && adminAccess ? (
           <AdminView
             adminEmail={user.email || ''}
+            adminUid={user.uid}
             modules={modules}
             lessons={lessons}
             questions={questions}

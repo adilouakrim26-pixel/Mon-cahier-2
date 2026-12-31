@@ -1,0 +1,37 @@
+name: Nightly QCU Generator (Optional)
+
+on:
+  schedule:
+    # Runs every 30 minutes overnight (22:00 - 06:00 Africa/Casablanca / UTC+1)
+    - cron: '*/30 21-23,0-5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  generate-qcu:
+    runs-on: ubuntu-latest
+    if: ${{ secrets.GEMINI_API_KEY != '' && secrets.FIREBASE_SERVICE_ACCOUNT_JSON != '' }}
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+      FIREBASE_PROJECT_ID: gen-lang-client-0908229091
+      FIRESTORE_DATABASE_ID: ai-studio-android-conceptv-47902a8a-f5f1-4661-a132-f61b07b673d8
+      ADMIN_EMAIL: siiirawdiii@gmail.com
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Run optional nightly generator script
+        run: |
+          if [ -f "scripts/nightly-generate.mjs" ]; then
+            node scripts/nightly-generate.mjs
+          else
+            echo "Add scripts/nightly-generate.mjs to activate unattended nightly QCU batches."
+          fi

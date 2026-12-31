@@ -20,6 +20,8 @@ import {
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
 import { db, handleFirestoreError, OperationType } from './firebase';
+import { clearQuotaBackoff, setQuotaBackoff } from './localCache';
+import { formatCleanExplanation } from './questionQuality';
 import {
   computeInitials,
   safeNumberArray,
@@ -551,9 +553,43 @@ export interface ValidatedQuestionInput {
   source: QuestionSource;
 }
 
+export async function saveDraftQuizProgress(params: {
+  uid: string;
+  displayName: string;
+  quizId: string;
+  answeredCount: number;
+  total: number;
+  answersMap: Record<string, number[]>;
+}): Promise<void> {
+  if (params.answeredCount <= 0) return;
+  try {
+    const progressId = `${params.uid}_${params.quizId}`.slice(0, 120);
+    await setDoc(
+      doc(db, 'quiz_progress', progressId),
+      {
+        quizId: params.quizId,
+        userId: params.uid,
+        displayName: params.displayName,
+        status: 'in_progress',
+        answeredCount: params.answeredCount,
+        total: params.total,
+        answersJson: JSON.stringify(params.answersMap),
+        visibility: 'public',
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+    clearQuotaBackoff();
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/quota|resource-exhausted/i.test(msg)) setQuotaBackoff(15);
+    console.warn('Draft quiz_progress write skipped:', msg);
+  }
+}
+
 export async function importQuestionsBatch(
   items: ValidatedQuestionInput[],
-  adminEmail: string
+  createdByUid: string
 ): Promise<{ count: number; version: number }> {
   const path = 'questions';
   try {
@@ -563,6 +599,7 @@ export async function importQuestionsBatch(
       const batch = writeBatch(db);
       for (const item of slice) {
         const ref = doc(collection(db, 'questions'));
+        const cleanExp = formatCleanExplanation(item.explanation);
         batch.set(ref, {
           moduleId: item.moduleId,
           moduleTitle: item.moduleTitle,
@@ -570,12 +607,12 @@ export async function importQuestionsBatch(
           lessonTitle: item.lessonTitle,
           questionType: item.questionType,
           difficulty: item.difficulty,
-          prompt: item.prompt,
-          options: item.options,
-          correctIndices: item.correctIndices,
-          explanation: item.explanation,
+          prompt: item.prompt.trim().slice(0, 1500),
+          options: item.options.slice(0, 8),
+          correctIndices: item.correctIndices.slice(0, 8),
+          explanation: cleanExp,
           source: item.source,
-          createdBy: adminEmail,
+          createdBy: createdByUid,
           visibility: 'public',
           createdAt: serverTimestamp(),
         });
@@ -594,8 +631,15 @@ export async function importQuestionsBatch(
       { merge: true }
     );
 
+    // Automatically clear any previous quota-stopped flag on success
+    clearQuotaBackoff();
+
     return { count: items.length, version };
   } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/quota|resource-exhausted/i.test(msg)) {
+      setQuotaBackoff(60);
+    }
     handleFirestoreError(err, OperationType.WRITE, path);
   }
 }

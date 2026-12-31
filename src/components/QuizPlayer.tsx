@@ -14,6 +14,11 @@ import type { ActiveQuizSession, Question } from '../types';
 import { parseExplanation } from '../lib/explanations';
 import { formatCountdown, formatMoroccanGrade, indexToLetter } from '../lib/sanitize';
 import { ConfirmDialog } from './ConfirmDialog';
+import {
+  clearQuizDraftAnswers,
+  readQuizDraftAnswers,
+  writeQuizDraftAnswers,
+} from '../lib/localCache';
 
 type QuestionOutcome = 'exact' | 'wrong' | 'skipped';
 
@@ -21,6 +26,11 @@ interface QuizPlayerProps {
   session: ActiveQuizSession;
   showArabicTips?: boolean;
   onExit: () => void;
+  onFlushDraft?: (draft: {
+    answeredCount: number;
+    total: number;
+    answersMap: Record<string, number[]>;
+  }) => void;
   onSaveAttempt: (result: {
     score: number;
     total: number;
@@ -41,9 +51,19 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
   session,
   showArabicTips = true,
   onExit,
+  onFlushDraft,
   onSaveAttempt,
 }) => {
-  const [answers, setAnswers] = useState<Record<string, number[]>>({});
+  const [answers, setAnswers] = useState<Record<string, number[]>>(() => {
+    const draft = readQuizDraftAnswers(session.id);
+    if (!draft) return {};
+    const validIds = new Set(session.questions.map((q) => q.id));
+    const filtered: Record<string, number[]> = {};
+    for (const [k, v] of Object.entries(draft)) {
+      if (validIds.has(k) && Array.isArray(v)) filtered[k] = v;
+    }
+    return filtered;
+  });
   const [submitted, setSubmitted] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
@@ -52,6 +72,17 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
   const [secondsLeft, setSecondsLeft] = useState<number>(() =>
     session.isMockExam && session.durationMinutes ? session.durationMinutes * 60 : 0
   );
+
+  // Debounce answer progress locally ONLY (0 Firestore writes mid-quiz!)
+  useEffect(() => {
+    if (submitted) return;
+    const t = window.setTimeout(() => {
+      if (Object.keys(answers).length > 0) {
+        writeQuizDraftAnswers(session.id, answers);
+      }
+    }, 300);
+    return () => window.clearTimeout(t);
+  }, [answers, session.id, submitted]);
 
   const cardRefs = useRef<(HTMLElement | null)[]>([]);
   const summaryRef = useRef<HTMLElement | null>(null);
@@ -272,6 +303,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
 
   const handleRestart = () => {
     submittedRef.current = false;
+    clearQuizDraftAnswers(session.id);
     setAnswers({});
     setSubmitted(false);
     setSaveNotice(null);
@@ -862,6 +894,11 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
         onCancel={() => setConfirmKind(null)}
         onConfirm={() => {
           setConfirmKind(null);
+          onFlushDraft?.({
+            answeredCount,
+            total,
+            answersMap: answers,
+          });
           onExit();
         }}
       />
@@ -885,6 +922,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
         onCancel={() => setConfirmKind(null)}
         onConfirm={() => {
           setConfirmKind(null);
+          clearQuizDraftAnswers(session.id);
           void handleSubmit();
         }}
       />

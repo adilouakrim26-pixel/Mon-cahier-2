@@ -186,3 +186,57 @@ export async function writeCachedPdfBytes(lessonId: string, bytes: Uint8Array): 
   copy.set(bytes);
   await idbSet(`pdf_bytes_${lessonId}`, copy.buffer);
 }
+
+const QUOTA_BACKOFF_KEY = 'mc_quota_backoff_until';
+
+export function isQuotaBackoffActive(): boolean {
+  try {
+    const until = Number(localStorage.getItem(QUOTA_BACKOFF_KEY) || '0');
+    return until > Date.now();
+  } catch {
+    return false;
+  }
+}
+
+export function setQuotaBackoff(minutes = 15): void {
+  try {
+    localStorage.setItem(QUOTA_BACKOFF_KEY, String(Date.now() + minutes * 60 * 1000));
+  } catch {
+    // ignore
+  }
+}
+
+export function clearQuotaBackoff(): void {
+  try {
+    localStorage.removeItem(QUOTA_BACKOFF_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export function readQuizDraftAnswers(quizId: string): Record<string, number[]> | null {
+  try {
+    const raw = localStorage.getItem(`mc_quiz_draft_${quizId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, number[]>) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeQuizDraftAnswers(quizId: string, answers: Record<string, number[]>): void {
+  try {
+    localStorage.setItem(`mc_quiz_draft_${quizId}`, JSON.stringify(answers));
+  } catch {
+    // ignore quota
+  }
+}
+
+export function clearQuizDraftAnswers(quizId: string): void {
+  try {
+    localStorage.removeItem(`mc_quiz_draft_${quizId}`);
+  } catch {
+    // ignore
+  }
+}

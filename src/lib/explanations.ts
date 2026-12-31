@@ -49,33 +49,49 @@ export function parseExplanation(raw?: string | null): ParsedExplanation {
       const parsed = JSON.parse(text);
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
         const items: ParsedExplanationItem[] = [];
-        const rawOptions = Array.isArray(parsed.options)
-          ? parsed.options
-          : Array.isArray(parsed.items)
-          ? parsed.items
-          : [];
-        for (const opt of rawOptions) {
-          if (opt && typeof opt === 'object') {
-            const label = String(opt.letter || opt.label || '').toUpperCase() || undefined;
-            const status = typeof opt.status === 'string' ? opt.status : undefined;
-            const isTrue =
-              typeof opt.isTrue === 'boolean'
-                ? opt.isTrue
-                : typeof opt.correct === 'boolean'
-                ? opt.correct
-                : status
-                ? /vrai|correct|true/i.test(status)
-                : undefined;
-            const fr = String(opt.fr || opt.french || opt.text || opt.explanation || '').trim();
-            const ar = String(opt.ar || opt.arabic || opt.darija || '').trim();
-            if (fr || ar) {
-              items.push({
-                letter: label,
-                isTrue,
-                statusLabel: isTrue === true ? 'Vrai' : isTrue === false ? 'Faux' : status,
-                french: fr,
-                arabic: ar || undefined,
-              });
+        const rawOptions = parsed.options ?? parsed.items;
+        if (Array.isArray(rawOptions)) {
+          for (const opt of rawOptions) {
+            if (opt && typeof opt === 'object') {
+              const label = String(opt.letter || opt.label || '').toUpperCase() || undefined;
+              const status = typeof opt.status === 'string' ? opt.status : typeof opt.verdict === 'string' ? opt.verdict : undefined;
+              const isTrue =
+                typeof opt.isTrue === 'boolean'
+                  ? opt.isTrue
+                  : typeof opt.correct === 'boolean'
+                  ? opt.correct
+                  : status
+                  ? /vrai|correct|true/i.test(status)
+                  : undefined;
+              const fr = String(opt.fr || opt.french || opt.text || opt.explanation || '').trim();
+              const ar = String(opt.ar || opt.arabic || opt.darija || '').trim();
+              if (fr || ar) {
+                items.push({
+                  letter: label,
+                  isTrue,
+                  statusLabel: isTrue === true ? 'Vrai' : isTrue === false ? 'Faux' : status,
+                  french: fr,
+                  arabic: ar || undefined,
+                });
+              }
+            }
+          }
+        } else if (rawOptions && typeof rawOptions === 'object') {
+          for (const [key, opt] of Object.entries(rawOptions as Record<string, Record<string, unknown>>)) {
+            if (opt && typeof opt === 'object') {
+              const status = typeof opt.verdict === 'string' ? opt.verdict : typeof opt.status === 'string' ? opt.status : undefined;
+              const isTrue = status ? /vrai|correct|true/i.test(status) : undefined;
+              const fr = String(opt.fr || opt.french || opt.text || '').trim();
+              const ar = String(opt.ar || opt.arabic || opt.darija || '').trim();
+              if (fr || ar) {
+                items.push({
+                  letter: key.toUpperCase(),
+                  isTrue,
+                  statusLabel: isTrue === true ? 'Vrai' : isTrue === false ? 'Faux' : status,
+                  french: fr,
+                  arabic: ar || undefined,
+                });
+              }
             }
           }
         }

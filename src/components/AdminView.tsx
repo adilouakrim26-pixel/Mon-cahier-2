@@ -15,20 +15,20 @@ import {
 } from 'lucide-react';
 import type {
   CourseModule,
-  Difficulty,
   ExamDef,
   Lesson,
   Question,
-  QuestionType,
   QuizDef,
 } from '../types';
 import { importQuestionsBatch, type ValidatedQuestionInput } from '../lib/firestoreData';
 import { formatFriendlyFirestoreError } from '../lib/firebase';
 import { sanitizeExternalUrl } from '../lib/sanitize';
+import { buildDeterministicSeries, validateAndDedupeQuestions } from '../lib/questionQuality';
 import { ConfirmDialog } from './ConfirmDialog';
 
 interface AdminViewProps {
   adminEmail: string;
+  adminUid: string;
   modules: CourseModule[];
   lessons: Lesson[];
   questions: Question[];
@@ -57,6 +57,7 @@ const SAMPLE_JSON = `[
 
 export const AdminView: React.FC<AdminViewProps> = ({
   adminEmail,
+  adminUid,
   modules,
   lessons,
   questions,
@@ -74,6 +75,13 @@ export const AdminView: React.FC<AdminViewProps> = ({
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
   const [pendingBatch, setPendingBatch] = useState<ValidatedQuestionInput[] | null>(null);
+  const [pendingStats, setPendingStats] = useState<{
+    duplicates: number;
+    invalid: number;
+    matchedByHint: number;
+  } | null>(null);
+
+  const seriesCount = useMemo(() => buildDeterministicSeries(questions, 20).length, [questions]);
 
   const pdfCount = useMemo(
     () =>
@@ -164,106 +172,38 @@ export const AdminView: React.FC<AdminViewProps> = ({
     const fallbackMod = modules.find((m) => m.id === defaultModuleId);
     const fallbackLes = lessons.find((l) => l.id === defaultLessonId);
 
-    const errors: string[] = [];
-    const validated: ValidatedQuestionInput[] = [];
+    const rawObjects = rawList.filter(
+      (item): item is Record<string, unknown> => Boolean(item && typeof item === 'object' && !Array.isArray(item))
+    );
 
-    rawList.forEach((rawItem, idx) => {
-      const label = `Item #${idx + 1}`;
-      if (!rawItem || typeof rawItem !== 'object') {
-        errors.push(`${label} : objet invalide.`);
-        return;
-      }
-      const item = rawItem as Record<string, unknown>;
-
-      const prompt = typeof item.prompt === 'string' ? item.prompt.trim() : '';
-      if (!prompt) {
-        errors.push(`${label} : "prompt" manquant ou vide.`);
-        return;
-      }
-
-      if (!Array.isArray(item.options) || item.options.length < 2 || item.options.length > 8) {
-        errors.push(`${label} : "options" doit contenir entre 2 et 8 choix.`);
-        return;
-      }
-      const options = item.options.map((o) => String(o ?? '').trim());
-      if (options.some((o) => !o)) {
-        errors.push(`${label} : une option est vide.`);
-        return;
-      }
-
-      const rawType = String(item.questionType || 'QCU').toUpperCase();
-      if (rawType !== 'QCU' && rawType !== 'QCM') {
-        errors.push(`${label} : "questionType" doit être "QCU" ou "QCM".`);
-        return;
-      }
-      const questionType: QuestionType = rawType;
-
-      if (!Array.isArray(item.correctIndices) || item.correctIndices.length === 0) {
-        errors.push(`${label} : "correctIndices" doit être un tableau d’indices non vide.`);
-        return;
-      }
-      const correctIndices = [...new Set(item.correctIndices.map((v) => Number(v)))];
-      const invalidIdx = correctIndices.some(
-        (ci) => !Number.isInteger(ci) || ci < 0 || ci >= options.length
-      );
-      if (invalidIdx) {
-        errors.push(`${label} : un indice de "correctIndices" est hors bornes (0–${options.length - 1}).`);
-        return;
-      }
-      if (questionType === 'QCU' && correctIndices.length !== 1) {
-        errors.push(`${label} : un QCU doit avoir exactement 1 réponse correcte.`);
-        return;
-      }
-
-      const rawDiff = String(item.difficulty || 'Moyen');
-      const difficulty: Difficulty =
-        rawDiff === 'Facile' || rawDiff === 'Difficile' ? rawDiff : 'Moyen';
-
-      const targetModId =
-        (typeof item.moduleId === 'string' && item.moduleId.trim()) || fallbackMod?.id || '';
-      const targetMod = modules.find((m) => m.id === targetModId);
-      const targetLesId =
-        (typeof item.lessonId === 'string' && item.lessonId.trim()) || fallbackLes?.id || '';
-      const targetLes = lessons.find((l) => l.id === targetLesId);
-
-      if (!targetModId) {
-        errors.push(`${label} : sélectionnez un module cible (ou ajoutez "moduleId").`);
-        return;
-      }
-
-      const explanation =
-        typeof item.explanation === 'string'
-          ? item.explanation.trim()
-          : item.explanation && typeof item.explanation === 'object'
-          ? JSON.stringify(item.explanation)
-          : '';
-
-      validated.push({
-        moduleId: targetModId,
-        moduleTitle:
-          (typeof item.moduleTitle === 'string' && item.moduleTitle.trim()) ||
-          targetMod?.title ||
-          targetModId,
-        lessonId: targetLesId,
-        lessonTitle:
-          (typeof item.lessonTitle === 'string' && item.lessonTitle.trim()) ||
-          targetLes?.title ||
-          '',
-        questionType,
-        difficulty,
-        prompt,
-        options,
-        correctIndices: correctIndices.sort((a, b) => a - b),
-        explanation,
-        source: 'json',
-      });
+    const result = validateAndDedupeQuestions({
+      rawItems: rawObjects,
+      existingQuestions: questions,
+      modules,
+      lessons,
+      fallbackModule: fallbackMod,
+      fallbackLesson: fallbackLes,
     });
 
-    if (errors.length > 0) {
-      setValidationErrors(errors.slice(0, 12));
+    if (result.accepted.length === 0) {
+      setValidationErrors(
+        result.errors.length > 0
+          ? result.errors.slice(0, 12)
+          : [`Aucune nouvelle question valide (${result.duplicateCount} doublon(s) détecté(s)).`]
+      );
       return null;
     }
-    return validated;
+
+    if (result.errors.length > 0) {
+      setValidationErrors(result.errors.slice(0, 8));
+    }
+
+    setPendingStats({
+      duplicates: result.duplicateCount,
+      invalid: result.invalidCount,
+      matchedByHint: result.matchedByHintCount,
+    });
+    return result.accepted;
   };
 
   const handleRequestImport = () => {
@@ -280,14 +220,16 @@ export const AdminView: React.FC<AdminViewProps> = ({
     setImporting(true);
     setFeedback(null);
     try {
-      const res = await importQuestionsBatch(batchToUpload, adminEmail);
+      const res = await importQuestionsBatch(batchToUpload, adminUid || adminEmail);
+      const dupNote = pendingStats && pendingStats.duplicates > 0 ? ` · ${pendingStats.duplicates} doublon(s) ignoré(s)` : '';
       setFeedback({
         type: 'ok',
-        text: `${res.count} question${res.count > 1 ? 's' : ''} importée${
+        text: `${res.count} question${res.count > 1 ? 's' : ''} publiée${
           res.count > 1 ? 's' : ''
-        } · questionsVersion = ${res.version}`,
+        }${dupNote} · v${res.version} (${seriesCount} séries actives)`,
       });
       setJsonInput('');
+      setPendingStats(null);
       await onImportSuccess();
     } catch (err) {
       setFeedback({
@@ -591,8 +533,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
             description={
               pendingBatch ? (
                 <p>
-                  {pendingBatch.length} question{pendingBatch.length > 1 ? 's' : ''} seront
-                  ajoutées à{' '}
+                  {pendingBatch.length} nouvelle{pendingBatch.length > 1 ? 's' : ''} question
+                  {pendingBatch.length > 1 ? 's' : ''} seront ajoutées à{' '}
                   <strong className="font-semibold text-[#1E2623] dark:text-[#F0F7F3]">
                     «{' '}
                     {pendingBatch[0]?.lessonTitle ||
@@ -601,6 +543,13 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     »
                   </strong>{' '}
                   et deviendront visibles par tous les étudiants.
+                  {pendingStats && (pendingStats.duplicates > 0 || pendingStats.invalid > 0) && (
+                    <>
+                      {' '}
+                      ({pendingStats.duplicates} doublon{pendingStats.duplicates > 1 ? 's' : ''} et{' '}
+                      {pendingStats.invalid} invalide{pendingStats.invalid > 1 ? 's' : ''} ignorés.)
+                    </>
+                  )}
                 </p>
               ) : undefined
             }
