@@ -24,11 +24,25 @@ import {
 import {
   ensureUserProfile,
   fetchAllPublicData,
+  fetchMetadataOnly,
+  fetchQuestionsBank,
   fetchStudentCount,
+  fetchSyncConfig,
   fetchUserAttempts,
   saveAttemptAndProgress,
   toggleLessonCompletion,
 } from './lib/firestoreData';
+import {
+  clearUserCache,
+  readCachedAttempts,
+  readCachedProfile,
+  readCachedStudyBundle,
+  readLastLessonId,
+  saveLastLessonId,
+  writeCachedAttempts,
+  writeCachedProfile,
+  writeCachedStudyBundle,
+} from './lib/localCache';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import type {
@@ -53,6 +67,9 @@ import { PolycopsView } from './components/PolycopsView';
 import { QcmHubView } from './components/QcmHubView';
 import { QuizPlayer } from './components/QuizPlayer';
 import { AdminView } from './components/AdminView';
+
+const METADATA_TTL_MS = 6 * 60 * 60 * 1000; // 6h silent refresh when version unchanged
+const FALLBACK_FULL_TTL_MS = 24 * 60 * 60 * 1000; // 24h fallback if app_config/sync absent
 
 function MonCahierApp() {
   const pwa = usePWAInstall();
@@ -99,7 +116,7 @@ function MonCahierApp() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
 
-  // Study data
+  // Study data (hydrated instantly from IndexedDB device cache)
   const [modules, setModules] = useState<CourseModule[]>([]);
   const [lessons, setLessons] = useState<Lesson[]>([]);
   const [questions, setQuestions] = useState<Question[]>([]);
@@ -110,11 +127,15 @@ function MonCahierApp() {
   const [studentCount, setStudentCount] = useState<number | null>(null);
   const [dataLoading, setDataLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [loadErrors, setLoadErrors] = useState<string[]>([]);
   const [toast, setToast] = useState<string | null>(null);
 
   // Navigation & overlays
   const [activeTab, setActiveTab] = useState<NavTab>('modules');
   const [polycopModuleId, setPolycopModuleId] = useState<string>('all');
+  const [pendingLessonId, setPendingLessonId] = useState<string | null>(null);
+  const [openReaderOnJump, setOpenReaderOnJump] = useState(false);
+  const [lastLessonId, setLastLessonId] = useState<string | null>(() => readLastLessonId());
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [builderOpen, setBuilderOpen] = useState(false);
   const [builderLessonId, setBuilderLessonId] = useState<string | undefined>(undefined);
@@ -128,11 +149,16 @@ function MonCahierApp() {
     [profile?.completedLessonIds]
   );
 
+  const lastLesson = useMemo(
+    () => (lastLessonId ? lessons.find((l) => l.id === lastLessonId) || null : null),
+    [lessons, lastLessonId]
+  );
+
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     window.setTimeout(() => {
       setToast((prev) => (prev === msg ? null : prev));
-    }, 3200);
+    }, 3000);
   }, []);
 
   // Sync dark mode class, theme-color, and iOS status bar style cleanly
@@ -160,7 +186,7 @@ function MonCahierApp() {
     setDarkMode((prev) => !prev);
     themeTimerRef.current = window.setTimeout(() => {
       root.classList.remove('theme-transitioning');
-    }, 380);
+    }, 360);
   }, []);
 
   useEffect(() => {
@@ -220,11 +246,6 @@ function MonCahierApp() {
           setAuthReady(true);
           if (!auth.currentUser) {
             setProfile(null);
-            setModules([]);
-            setLessons([]);
-            setQuestions([]);
-            setQuizzes([]);
-            setExams([]);
             setAttempts([]);
             setActiveSession(null);
             setBuilderOpen(false);
@@ -241,15 +262,158 @@ function MonCahierApp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const [loadErrors, setLoadErrors] = useState<string[]>([]);
-
+  /**
+   * Offline-First + Version-Gated Incremental Sync:
+   * 1. Hydrates instantly from IndexedDB device cache (~15ms, zero spinner).
+   * 2. If offline: stops cleanly — app is 100% usable offline!
+   * 3. If online (auto boot): checks ONLY `app_config/sync` (1 tiny read!).
+   *    - Skips downloading 1636+ questions when cached version matches!
+   *    - Downloads only new/updated data when version changed or metadata expired.
+   * 4. On manual sync (refresh button): force-downloads fresh data & updates device cache.
+   */
   const loadStudyData = useCallback(
     async (currentUser: User, isManualSync = false) => {
       if (isManualSync) setSyncing(true);
-      else setDataLoading(true);
       setLoadErrors([]);
 
       try {
+        // Step 1: Instant hydration from IndexedDB on initial boot
+        let cached = null;
+        if (!isManualSync) {
+          const [cachedBundle, cachedProf, cachedAtts] = await Promise.all([
+            readCachedStudyBundle(),
+            readCachedProfile(currentUser.uid),
+            readCachedAttempts(currentUser.uid),
+          ]);
+          cached = cachedBundle;
+
+          if (cachedBundle && cachedBundle.modules.length > 0) {
+            setModules(cachedBundle.modules);
+            setLessons(cachedBundle.lessons);
+            setQuizzes(cachedBundle.quizzes);
+            setExams(cachedBundle.exams);
+            setQuestions(cachedBundle.questions);
+            setSyncConfig(cachedBundle.syncConfig);
+            setDataLoading(false);
+          } else {
+            setDataLoading(true);
+          }
+
+          if (cachedProf) setProfile(cachedProf);
+          if (cachedAtts.length > 0) setAttempts(cachedAtts);
+
+          // Offline? We're already hydrated and ready!
+          if (!navigator.onLine) {
+            setDataLoading(false);
+            return;
+          }
+        }
+
+        // Step 2: Smart version-gated sync (avoid re-downloading 1636+ questions every open)
+        const now = Date.now();
+        if (!isManualSync && cached && cached.modules.length > 0 && cached.lessons.length > 0) {
+          const remoteSync = await fetchSyncConfig();
+          const remoteVersion =
+            typeof remoteSync?.questionsVersion === 'number' ? remoteSync.questionsVersion : null;
+          const cachedVersion = cached.questionsVersion;
+
+          const versionChanged =
+            remoteVersion !== null && (cachedVersion === null || remoteVersion > cachedVersion);
+          const questionsEmpty = cached.questions.length === 0;
+          const metadataStale = now - cached.metadataSavedAt > METADATA_TTL_MS;
+          const fallbackStale =
+            remoteVersion === null && now - cached.savedAt > FALLBACK_FULL_TTL_MS;
+
+          if (!versionChanged && !questionsEmpty && !metadataStale && !fallbackStale) {
+            // Device cache is completely fresh — refresh only user profile/attempts silently
+            const [profileRes, attemptsRes, countRes] = await Promise.allSettled([
+              ensureUserProfile(currentUser),
+              fetchUserAttempts(currentUser.uid),
+              isAdminUser(currentUser) ? fetchStudentCount() : Promise.resolve(null),
+            ]);
+            if (profileRes.status === 'fulfilled') {
+              setProfile(profileRes.value);
+              void writeCachedProfile(profileRes.value);
+            }
+            if (attemptsRes.status === 'fulfilled') {
+              setAttempts(attemptsRes.value);
+              void writeCachedAttempts(currentUser.uid, attemptsRes.value);
+            }
+            if (countRes.status === 'fulfilled') setStudentCount(countRes.value);
+            return;
+          }
+
+          // Only metadata expired (questions still up to date) -> fast small download!
+          if (!versionChanged && !questionsEmpty && (metadataStale || fallbackStale)) {
+            const meta = await fetchMetadataOnly();
+            if (meta.errors.length === 0 && meta.modules.length > 0) {
+              setModules(meta.modules);
+              setLessons(meta.lessons);
+              setQuizzes(meta.quizzes);
+              setExams(meta.exams);
+              await writeCachedStudyBundle({
+                ...cached,
+                modules: meta.modules,
+                lessons: meta.lessons,
+                quizzes: meta.quizzes,
+                exams: meta.exams,
+                syncConfig: remoteSync || cached.syncConfig,
+                metadataSavedAt: now,
+              });
+            }
+            const [profileRes, attemptsRes, countRes] = await Promise.allSettled([
+              ensureUserProfile(currentUser),
+              fetchUserAttempts(currentUser.uid),
+              isAdminUser(currentUser) ? fetchStudentCount() : Promise.resolve(null),
+            ]);
+            if (profileRes.status === 'fulfilled') {
+              setProfile(profileRes.value);
+              void writeCachedProfile(profileRes.value);
+            }
+            if (attemptsRes.status === 'fulfilled') {
+              setAttempts(attemptsRes.value);
+              void writeCachedAttempts(currentUser.uid, attemptsRes.value);
+            }
+            if (countRes.status === 'fulfilled') setStudentCount(countRes.value);
+            return;
+          }
+
+          // Version changed -> download ONLY fresh questions + metadata quietly!
+          if (versionChanged && !questionsEmpty) {
+            const [meta, qRes] = await Promise.all([fetchMetadataOnly(), fetchQuestionsBank()]);
+            const errs = [...meta.errors, qRes.error].filter((e): e is string => Boolean(e));
+            if (errs.length > 0) setLoadErrors(errs);
+
+            const nextModules = meta.modules.length > 0 ? meta.modules : cached.modules;
+            const nextLessons = meta.lessons.length > 0 ? meta.lessons : cached.lessons;
+            const nextQuizzes = meta.quizzes.length > 0 || !meta.errors.includes('quizzes') ? meta.quizzes : cached.quizzes;
+            const nextExams = meta.exams.length > 0 || !meta.errors.includes('exams') ? meta.exams : cached.exams;
+            const nextQuestions = qRes.error ? cached.questions : qRes.questions;
+
+            setModules(nextModules);
+            setLessons(nextLessons);
+            setQuizzes(nextQuizzes);
+            setExams(nextExams);
+            setQuestions(nextQuestions);
+            setSyncConfig(remoteSync);
+
+            await writeCachedStudyBundle({
+              modules: nextModules,
+              lessons: nextLessons,
+              quizzes: nextQuizzes,
+              exams: nextExams,
+              questions: nextQuestions,
+              syncConfig: remoteSync,
+              questionsVersion: remoteVersion,
+              metadataSavedAt: now,
+              savedAt: now,
+            });
+            showToast('Nouveautés téléchargées et enregistrées hors ligne.');
+            return;
+          }
+        }
+
+        // Step 3: Full fetch (first launch with empty cache OR manual sync button)
         const publicData = await fetchAllPublicData();
         setModules(publicData.modules);
         setLessons(publicData.lessons);
@@ -260,28 +424,51 @@ function MonCahierApp() {
 
         if (publicData.errors.length > 0) {
           setLoadErrors(publicData.errors);
+        } else {
+          await writeCachedStudyBundle({
+            modules: publicData.modules,
+            lessons: publicData.lessons,
+            quizzes: publicData.quizzes,
+            exams: publicData.exams,
+            questions: publicData.questions,
+            syncConfig: publicData.syncConfig,
+            questionsVersion:
+              typeof publicData.syncConfig?.questionsVersion === 'number'
+                ? publicData.syncConfig.questionsVersion
+                : null,
+            metadataSavedAt: now,
+            savedAt: now,
+          });
         }
 
-        // Load profile, attempts & admin student count independently so failures never block lessons
+        // Load profile, attempts & admin student count independently
         const [profileRes, attemptsRes, countRes] = await Promise.allSettled([
           ensureUserProfile(currentUser),
           fetchUserAttempts(currentUser.uid),
           isAdminUser(currentUser) ? fetchStudentCount() : Promise.resolve(null),
         ]);
 
-        if (profileRes.status === 'fulfilled') setProfile(profileRes.value);
-        if (attemptsRes.status === 'fulfilled') setAttempts(attemptsRes.value);
+        if (profileRes.status === 'fulfilled') {
+          setProfile(profileRes.value);
+          void writeCachedProfile(profileRes.value);
+        }
+        if (attemptsRes.status === 'fulfilled') {
+          setAttempts(attemptsRes.value);
+          void writeCachedAttempts(currentUser.uid, attemptsRes.value);
+        }
         if (countRes.status === 'fulfilled') setStudentCount(countRes.value);
 
         if (isManualSync) {
           showToast(
             publicData.errors.length > 0
               ? 'Synchronisation partielle — certaines collections ont échoué.'
-              : 'Données synchronisées avec succès.'
+              : 'Données synchronisées et enregistrées hors ligne.'
           );
         }
       } catch (err) {
-        showToast(formatFriendlyFirestoreError(err));
+        if (isManualSync) {
+          showToast(formatFriendlyFirestoreError(err));
+        }
       } finally {
         setDataLoading(false);
         setSyncing(false);
@@ -325,6 +512,9 @@ function MonCahierApp() {
   };
 
   const handleSignOut = async () => {
+    if (user) {
+      void clearUserCache(user.uid);
+    }
     await signOut(auth);
     setActiveTab('modules');
     setActiveSession(null);
@@ -333,32 +523,48 @@ function MonCahierApp() {
 
   const handleOpenModule = (moduleId: string) => {
     setPolycopModuleId(moduleId);
+    setPendingLessonId(null);
+    setOpenReaderOnJump(false);
     setActiveTab('polycops');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleOpenLessonDirect = (lesson: Lesson) => {
+    setPolycopModuleId(lesson.moduleId || 'all');
+    setPendingLessonId(lesson.id);
+    setOpenReaderOnJump(true);
+    setLastLessonId(lesson.id);
+    saveLastLessonId(lesson.id);
+    setActiveTab('polycops');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleLessonOpened = useCallback((lessonId: string) => {
+    setLastLessonId(lessonId);
+    saveLastLessonId(lessonId);
+  }, []);
+
   const handleToggleLessonComplete = async (lessonId: string, markDone: boolean) => {
     if (!user || !profile) return;
-    setProfile((prev) => {
-      if (!prev) return prev;
-      const set = new Set(prev.completedLessonIds);
-      if (markDone) set.add(lessonId);
-      else set.delete(lessonId);
-      return { ...prev, completedLessonIds: Array.from(set) };
-    });
+    const optimistic: UserProfile = {
+      ...profile,
+      completedLessonIds: (() => {
+        const set = new Set(profile.completedLessonIds);
+        if (markDone) set.add(lessonId);
+        else set.delete(lessonId);
+        return Array.from(set);
+      })(),
+    };
+    setProfile(optimistic);
+    void writeCachedProfile(optimistic);
 
     try {
       await toggleLessonCompletion(user.uid, lessonId, markDone);
       showToast(markDone ? 'Leçon marquée comme lue.' : 'Leçon retirée des terminées.');
     } catch (err) {
       showToast(formatFriendlyFirestoreError(err));
-      setProfile((prev) => {
-        if (!prev) return prev;
-        const set = new Set(prev.completedLessonIds);
-        if (markDone) set.delete(lessonId);
-        else set.add(lessonId);
-        return { ...prev, completedLessonIds: Array.from(set) };
-      });
+      setProfile(profile);
+      void writeCachedProfile(profile);
     }
   };
 
@@ -392,7 +598,11 @@ function MonCahierApp() {
       source: activeSession.source,
       answersMap: result.answersMap,
     });
-    setAttempts((prev) => [saved, ...prev]);
+    setAttempts((prev) => {
+      const next = [saved, ...prev];
+      void writeCachedAttempts(user.uid, next);
+      return next;
+    });
   };
 
   if (!authReady) {
@@ -468,26 +678,20 @@ function MonCahierApp() {
 
         {dataLoading && modules.length === 0 ? (
           <div className="space-y-4">
-            <div className="h-44 animate-pulse rounded-[28px] bg-[var(--surface-variant)]" />
-            <div className="h-24 animate-pulse rounded-[24px] bg-[var(--surface)]" />
-            <div className="h-24 animate-pulse rounded-[24px] bg-[var(--surface)]" />
-            <div className="h-24 animate-pulse rounded-[24px] bg-[var(--surface)]" />
+            <div className="h-40 animate-pulse rounded-[26px] bg-[var(--surface-variant)]" />
+            <div className="h-22 animate-pulse rounded-[22px] bg-[var(--surface)]" />
+            <div className="h-22 animate-pulse rounded-[22px] bg-[var(--surface)]" />
+            <div className="h-22 animate-pulse rounded-[22px] bg-[var(--surface)]" />
           </div>
         ) : activeTab === 'modules' ? (
           <ModulesView
             modules={modules}
             lessons={lessons}
             completedLessonIds={completedLessonIds}
+            lastLesson={lastLesson}
             onOpenModule={handleOpenModule}
-          />
-        ) : activeTab === 'polycops' ? (
-          <PolycopsView
-            modules={modules}
-            lessons={lessons}
-            completedLessonIds={completedLessonIds}
-            selectedModuleId={polycopModuleId}
-            onChangeModuleId={setPolycopModuleId}
-            onToggleComplete={handleToggleLessonComplete}
+            onOpenLesson={handleOpenLessonDirect}
+            onPracticeModule={(moduleId) => openQuizBuilder({ moduleId })}
             onPracticeLesson={handlePracticeLesson}
           />
         ) : activeTab === 'qcm' ? (
@@ -504,6 +708,24 @@ function MonCahierApp() {
               window.scrollTo({ top: 0, behavior: 'auto' });
             }}
           />
+        ) : activeTab === 'polycops' ? (
+          <PolycopsView
+            modules={modules}
+            lessons={lessons}
+            completedLessonIds={completedLessonIds}
+            selectedModuleId={polycopModuleId}
+            isAdmin={adminAccess}
+            initialLessonId={pendingLessonId}
+            openReaderOnMount={openReaderOnJump}
+            onConsumeInitialLesson={() => {
+              setPendingLessonId(null);
+              setOpenReaderOnJump(false);
+            }}
+            onLessonOpen={handleLessonOpened}
+            onChangeModuleId={setPolycopModuleId}
+            onToggleComplete={handleToggleLessonComplete}
+            onPracticeLesson={handlePracticeLesson}
+          />
         ) : activeTab === 'admin' && adminAccess ? (
           <AdminView
             adminEmail={user.email || ''}
@@ -514,7 +736,7 @@ function MonCahierApp() {
             exams={exams}
             studentCount={studentCount}
             questionsVersion={syncConfig?.questionsVersion}
-            onImportSuccess={() => loadStudyData(user, false)}
+            onImportSuccess={() => loadStudyData(user, true)}
           />
         ) : null}
       </NavigationShell>

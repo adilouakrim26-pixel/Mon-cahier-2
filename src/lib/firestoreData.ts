@@ -63,11 +63,45 @@ function mapLesson(id: string, data: Record<string, unknown>): Lesson {
     rawType === 'pdf' || rawType === 'markdown' ? rawType : 'summary';
 
   const rawSummary = safeText(
-    data.summaryText || data.summary || data.markdown || data.content || data.body
+    data.summaryText ||
+      data.summary ||
+      data.resumeText ||
+      data.resume ||
+      data.extractedText ||
+      data.markdown ||
+      data.markdownText ||
+      data.content ||
+      data.contentText ||
+      data.lessonText ||
+      data.fullText ||
+      data.body ||
+      data.bodyText ||
+      data.text ||
+      data.notes
   );
-  const rawUrl = safeText(
-    data.driveUrl || data.pdfUrl || data.fileUrl || data.url
+
+  let rawUrl = safeText(
+    data.driveUrl ||
+      data.driveLink ||
+      data.pdfUrl ||
+      data.pdfLink ||
+      data.fileUrl ||
+      data.fileLink ||
+      data.downloadUrl ||
+      data.storageUrl ||
+      data.documentUrl ||
+      data.sourceUrl ||
+      data.externalUrl ||
+      data.url ||
+      data.link
   );
+
+  // If Android stores only a Google Drive file ID instead of a full URL
+  const driveFileId = safeText(data.driveFileId || data.gdriveId || data.fileId).trim();
+  if (!rawUrl && driveFileId && /^[a-zA-Z0-9_-]{12,}$/.test(driveFileId)) {
+    rawUrl = `https://drive.google.com/file/d/${encodeURIComponent(driveFileId)}/preview`;
+  }
+
   const safeUrl = sanitizeExternalUrl(rawUrl) || undefined;
 
   return {
@@ -82,6 +116,7 @@ function mapLesson(id: string, data: Record<string, unknown>): Lesson {
     pageCount: typeof data.pageCount === 'number' ? data.pageCount : undefined,
     keywords: safeStringArray(data.keywords),
     visibility: safeText(data.visibility, 'public'),
+    debugFieldKeys: Object.keys(data).sort(),
   };
 }
 
@@ -198,15 +233,15 @@ async function fetchPublicCollection(
     const publicSnap = await getDocs(
       query(collection(db, name), where('visibility', '==', 'public'), limit(maxDocs))
     );
-    if (!publicSnap.empty) {
-      return { snap: publicSnap, error: null };
-    }
+    // Query succeeded — even if empty (e.g. 0 exams), DO NOT run an unfiltered read
+    // because Firestore security rules enforce visibility == 'public'.
+    return { snap: publicSnap, error: null };
   } catch (err) {
     primaryErr = err;
     console.warn(`Public query on '${name}' failed:`, err);
   }
 
-  // Fallback attempt for docs that may not carry visibility field
+  // Fallback ONLY if the filtered query itself failed (e.g. missing field/index)
   try {
     const fallbackSnap = await getDocs(query(collection(db, name), limit(maxDocs)));
     return { snap: fallbackSnap, error: null };
@@ -228,23 +263,36 @@ export interface CoreStudyData {
   errors: string[];
 }
 
-export async function fetchAllPublicData(): Promise<CoreStudyData> {
-  const [modulesRes, lessonsRes, quizzesRes, examsRes, questionsRes, syncSnap] =
-    await Promise.all([
-      fetchPublicCollection('modules', 200),
-      fetchPublicCollection('lessons', 500),
-      fetchPublicCollection('quizzes', 300),
-      fetchPublicCollection('exams', 100),
-      fetchPublicCollection('questions', 3000),
-      getDoc(doc(db, 'app_config', 'sync')).catch(() => null),
-    ]);
+export interface MetadataStudyData {
+  modules: CourseModule[];
+  lessons: Lesson[];
+  quizzes: QuizDef[];
+  exams: ExamDef[];
+  errors: string[];
+}
+
+export async function fetchSyncConfig(): Promise<AppConfigSync | null> {
+  try {
+    const syncSnap = await getDoc(doc(db, 'app_config', 'sync'));
+    return syncSnap.exists() ? (syncSnap.data() as AppConfigSync) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchMetadataOnly(): Promise<MetadataStudyData> {
+  const [modulesRes, lessonsRes, quizzesRes, examsRes] = await Promise.all([
+    fetchPublicCollection('modules', 200),
+    fetchPublicCollection('lessons', 500),
+    fetchPublicCollection('quizzes', 300),
+    fetchPublicCollection('exams', 100),
+  ]);
 
   const errors = [
     modulesRes.error,
     lessonsRes.error,
     quizzesRes.error,
     examsRes.error,
-    questionsRes.error,
   ].filter((e): e is string => Boolean(e));
 
   const modules = (modulesRes.snap?.docs || [])
@@ -273,13 +321,38 @@ export async function fetchAllPublicData(): Promise<CoreStudyData> {
     .map((d) => mapExam(d.id, d.data() as Record<string, unknown>))
     .sort((a, b) => (b.scheduledAtMs || 0) - (a.scheduledAtMs || 0) || a.title.localeCompare(b.title, 'fr'));
 
-  const questions = (questionsRes.snap?.docs || []).map((d) =>
+  return { modules, lessons, quizzes, exams, errors };
+}
+
+export async function fetchQuestionsBank(): Promise<{
+  questions: Question[];
+  error: string | null;
+}> {
+  const res = await fetchPublicCollection('questions', 3000);
+  const questions = (res.snap?.docs || []).map((d) =>
     mapQuestion(d.id, d.data() as Record<string, unknown>)
   );
+  return { questions, error: res.error };
+}
 
-  const syncData = syncSnap && syncSnap.exists() ? (syncSnap.data() as AppConfigSync) : null;
+export async function fetchAllPublicData(): Promise<CoreStudyData> {
+  const [meta, questionsRes, syncData] = await Promise.all([
+    fetchMetadataOnly(),
+    fetchQuestionsBank(),
+    fetchSyncConfig(),
+  ]);
 
-  return { modules, lessons, quizzes, exams, questions, syncConfig: syncData, errors };
+  const errors = [...meta.errors, questionsRes.error].filter((e): e is string => Boolean(e));
+
+  return {
+    modules: meta.modules,
+    lessons: meta.lessons,
+    quizzes: meta.quizzes,
+    exams: meta.exams,
+    questions: questionsRes.questions,
+    syncConfig: syncData,
+    errors,
+  };
 }
 
 export async function fetchStudentCount(): Promise<number | null> {

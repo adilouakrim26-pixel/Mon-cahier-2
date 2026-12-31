@@ -48,15 +48,16 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
   const [showIOS, setShowIOS] = useState(false);
   const headerHidden = useScrollDirection(64);
 
+  // Exact requested order: Cours -> Exercices -> Polycop -> (Admin)
   const navItems: {
     id: NavTab;
     label: string;
     shortLabel: string;
     icon: React.ComponentType<{ className?: string }>;
   }[] = [
-    { id: 'modules', label: 'Modules', shortLabel: 'Modules', icon: BookOpen },
-    { id: 'polycops', label: 'Polycops', shortLabel: 'Polycops', icon: FileText },
-    { id: 'qcm', label: 'QCM & Examens', shortLabel: 'QCM', icon: ClipboardCheck },
+    { id: 'modules', label: 'Cours', shortLabel: 'Cours', icon: BookOpen },
+    { id: 'qcm', label: 'Exercices', shortLabel: 'Exercices', icon: ClipboardCheck },
+    { id: 'polycops', label: 'Polycop', shortLabel: 'Polycop', icon: FileText },
     ...(isAdmin
       ? [{ id: 'admin' as NavTab, label: 'Admin', shortLabel: 'Admin', icon: ShieldCheck }]
       : []),
@@ -77,8 +78,8 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
 
   return (
     <div className="min-h-dvh bg-[var(--bg)] text-[var(--ink)]">
-      {/* Desktop Fixed Left Liquid Glass Sidebar (>= 1024px) */}
-      <aside className="liquid-glass fixed inset-y-0 left-0 z-40 hidden w-[264px] flex-col border-y-0 border-l-0 lg:flex">
+      {/* Desktop Fixed Left Solid Sidebar (>= 1024px) */}
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-[264px] flex-col border-r border-[var(--outline-soft)] bg-[var(--surface)] shadow-[2px_0_16px_rgba(6,50,38,0.04)] dark:shadow-[2px_0_24px_rgba(0,0,0,0.35)] lg:flex">
         <div className="flex h-full flex-col px-4 py-6">
           <button
             type="button"
@@ -104,7 +105,7 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
                   key={item.id}
                   type="button"
                   onClick={() => onSelectTab(item.id)}
-                  className={`flex min-h-[48px] w-full items-center gap-3 rounded-2xl px-3.5 text-sm font-semibold transition whitespace-nowrap ${
+                  className={`flex min-h-[48px] w-full items-center gap-3 rounded-2xl px-3.5 text-sm font-semibold transition-colors whitespace-nowrap ${
                     active
                       ? 'bg-[var(--primary)] text-[var(--on-primary)] shadow-sm'
                       : 'text-[var(--muted)] hover:bg-[var(--surface-variant)]/75 hover:text-[var(--ink)]'
@@ -137,7 +138,7 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
               type="button"
               onClick={onSync}
               disabled={syncing}
-              className="flex min-h-[48px] w-full items-center gap-3 rounded-2xl border border-[var(--outline-soft)] bg-[var(--surface)]/75 px-3.5 text-sm font-medium text-[var(--muted)] transition hover:border-[var(--primary)]/40 hover:text-[var(--ink)] disabled:opacity-60 whitespace-nowrap"
+              className="flex min-h-[48px] w-full items-center gap-3 rounded-2xl border border-[var(--outline-soft)] bg-[var(--bg)] px-3.5 text-sm font-medium text-[var(--muted)] transition hover:border-[var(--primary)]/40 hover:text-[var(--ink)] disabled:opacity-60 whitespace-nowrap"
             >
               <RefreshCw
                 className={`h-[18px] w-[18px] shrink-0 ${
@@ -150,7 +151,7 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
             <button
               type="button"
               onClick={onOpenSettings}
-              className="mt-2 flex min-h-[58px] w-full items-center gap-3 rounded-2xl border border-[var(--outline-soft)] bg-[var(--surface)] px-3 py-2 text-left transition hover:border-[var(--gold)]"
+              className="mt-2 flex min-h-[58px] w-full items-center gap-3 rounded-2xl border border-[var(--outline-soft)] bg-[var(--bg)] px-3 py-2 text-left transition hover:border-[var(--gold)]"
             >
               {photoURL ? (
                 <img
@@ -175,11 +176,11 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
         </div>
       </aside>
 
-      {/* Tablet Auto-Hiding Sticky Glass Top Bar (640px – 1023px) */}
+      {/* Tablet Auto-Hiding Solid Top Bar (640px – 1023px) */}
       <header
         style={{ paddingTop: 'env(safe-area-inset-top)' }}
-        className={`liquid-glass sticky top-0 z-30 hidden border-x-0 border-t-0 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] sm:block lg:hidden ${
-          headerHidden ? '-translate-y-full opacity-0 pointer-events-none' : 'translate-y-0 opacity-100'
+        className={`sticky top-0 z-30 hidden border-b border-[var(--outline-soft)] bg-[var(--surface)] shadow-[0_2px_12px_rgba(6,50,38,0.06)] transition-transform duration-250 ease-out sm:block lg:hidden ${
+          headerHidden ? '-translate-y-full pointer-events-none' : 'translate-y-0'
         }`}
       >
         <div className="flex h-16 items-center justify-between gap-6 px-6">
@@ -199,7 +200,7 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
                   key={item.id}
                   type="button"
                   onClick={() => onSelectTab(item.id)}
-                  className={`min-h-[44px] border-b-2 px-1 text-sm font-semibold transition whitespace-nowrap shrink-0 ${
+                  className={`min-h-[44px] border-b-2 px-1.5 text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
                     active
                       ? 'border-[var(--primary)] text-[var(--primary)]'
                       : 'border-transparent text-[var(--muted)] hover:text-[var(--ink)]'
@@ -237,44 +238,65 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
       <div
         aria-hidden="true"
         style={{ height: 'env(safe-area-inset-top)' }}
-        className="fixed inset-x-0 top-0 z-40 bg-[var(--bg)] sm:hidden"
+        className="fixed inset-x-0 top-0 z-40 bg-[var(--surface)] sm:hidden"
       />
 
-      {/* Mobile Auto-Hiding Compact Header (< 640px) */}
+      {/* Mobile Auto-Hiding Solid Compact Header (< 640px) */}
       <header
         style={{ paddingTop: 'env(safe-area-inset-top)' }}
-        className={`sticky top-0 z-30 border-b border-[var(--outline-soft)] bg-[var(--bg)]/88 backdrop-blur-xl transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] sm:hidden ${
-          headerHidden ? '-translate-y-full opacity-0 pointer-events-none' : 'translate-y-0 opacity-100'
+        className={`sticky top-0 z-30 border-b border-[var(--outline-soft)] bg-[var(--surface)] shadow-[0_2px_10px_rgba(6,50,38,0.05)] transition-transform duration-250 ease-out sm:hidden ${
+          headerHidden ? '-translate-y-full pointer-events-none' : 'translate-y-0'
         }`}
       >
         <div className="flex h-14 items-center justify-between gap-4 px-4">
           <button
             type="button"
             onClick={() => onSelectTab('modules')}
-            className="font-display text-lg font-bold tracking-tight text-[var(--ink)] whitespace-nowrap shrink-0"
+            className="flex items-center gap-2.5 text-left"
           >
-            Mon Cahier
+            <img
+              src="/icon.svg"
+              alt=""
+              className="h-7 w-7 shrink-0 rounded-lg border border-[var(--gold)]/40"
+            />
+            <span className="font-display text-[17px] font-bold tracking-tight text-[var(--ink)] whitespace-nowrap shrink-0">
+              Mon Cahier
+            </span>
           </button>
 
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            aria-label="Ouvrir les paramètres et le profil"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl transition active:scale-95"
-          >
-            {photoURL ? (
-              <img
-                src={photoURL}
-                alt={profile?.displayName || 'Profil'}
-                referrerPolicy="no-referrer"
-                className="h-9 w-9 rounded-xl border border-[var(--gold)]/45 object-cover"
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={onSync}
+              disabled={syncing}
+              aria-label="Synchroniser"
+              className="flex h-10 w-10 items-center justify-center rounded-xl text-[var(--muted)] transition active:scale-95 disabled:opacity-50"
+            >
+              <RefreshCw
+                className={`h-[18px] w-[18px] ${syncing ? 'animate-spin text-[var(--primary)]' : ''}`}
               />
-            ) : (
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#063226] text-xs font-bold text-[#F2D79A]">
-                {profile?.initials || 'MC'}
-              </div>
-            )}
-          </button>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              aria-label="Ouvrir les paramètres et le profil"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition active:scale-95"
+            >
+              {photoURL ? (
+                <img
+                  src={photoURL}
+                  alt={profile?.displayName || 'Profil'}
+                  referrerPolicy="no-referrer"
+                  className="h-8 w-8 rounded-lg border border-[var(--gold)]/45 object-cover"
+                />
+              ) : (
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#063226] text-[11px] font-bold text-[#F2D79A]">
+                  {profile?.initials || 'MC'}
+                </div>
+              )}
+            </button>
+          </div>
         </div>
       </header>
 
@@ -284,7 +306,7 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
           <div className="mx-auto max-w-[1180px] px-4 pt-3 sm:px-6 lg:px-8">
             <div className="flex items-center gap-2.5 rounded-2xl border border-[var(--warning)]/40 bg-[var(--warning-soft)] px-4 py-2.5 text-xs font-semibold text-[var(--warning)]">
               <WifiOff className="h-4 w-4 shrink-0" />
-              <span>Mode hors ligne — Lecture et quiz disponibles depuis le cache local.</span>
+              <span>Mode hors ligne — Tout est chargé depuis votre téléphone.</span>
             </div>
           </div>
         </div>
@@ -297,19 +319,19 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
         </div>
       </main>
 
-      {/* Mobile Floating iPhone-style Liquid Glass Bottom Capsule with sliding indicator */}
+      {/* Mobile SOLID Opaque Docked Bottom Navigation Bar (ZERO bleed-through behind buttons) */}
       <nav
         aria-label="Navigation mobile"
         style={{
-          bottom: 'max(14px, env(safe-area-inset-bottom))',
+          paddingBottom: 'max(8px, env(safe-area-inset-bottom))',
         }}
-        className="liquid-capsule fixed left-4 right-4 z-40 h-[66px] rounded-[33px] p-1.5 sm:hidden"
+        className="solid-bottom-nav fixed inset-x-0 bottom-0 z-40 px-2 pt-2 sm:hidden"
       >
-        <div className="relative flex h-full w-full items-center">
-          {/* Smooth sliding glass active pill */}
+        <div className="relative mx-auto flex h-[56px] max-w-[520px] items-center">
+          {/* Crisp opaque sliding indicator */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-y-0 left-0 rounded-[27px] bg-[var(--primary)]/14 shadow-[inset_0_1px_0_rgba(255,255,255,0.65)] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] dark:bg-[var(--primary)]/20 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]"
+            className="pointer-events-none absolute inset-y-0.5 left-0 rounded-2xl bg-[var(--primary-soft)] ring-1 ring-[var(--primary)]/15 transition-transform duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform"
             style={{
               width: `${100 / navItems.length}%`,
               transform: `translate3d(${activeIdx * 100}%, 0, 0)`,
@@ -324,14 +346,18 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => onSelectTab(item.id)}
-                className={`relative z-10 flex min-h-[48px] flex-1 flex-col items-center justify-center gap-0.5 rounded-[27px] px-2 transition-colors duration-200 ${
+                className={`relative z-10 flex h-full flex-1 flex-col items-center justify-center gap-1 rounded-2xl px-1 transition-colors duration-150 ${
                   active
                     ? 'text-[var(--primary)]'
                     : 'text-[var(--subtle)] active:scale-95'
                 }`}
               >
                 <Icon className="h-[20px] w-[20px]" />
-                <span className="text-[11px] font-semibold leading-none whitespace-nowrap">
+                <span
+                  className={`text-[11px] leading-none whitespace-nowrap ${
+                    active ? 'font-bold' : 'font-medium'
+                  }`}
+                >
                   {item.shortLabel}
                 </span>
               </button>

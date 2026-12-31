@@ -1,4 +1,5 @@
-const CACHE_NAME = 'mon-cahier-shell-v1';
+const CACHE_NAME = 'mon-cahier-shell-v2';
+const FONT_CACHE = 'mon-cahier-fonts-v1';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -11,15 +12,15 @@ const APP_SHELL = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return Promise.allSettled(
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.allSettled(
         APP_SHELL.map((url) =>
           cache.add(url).catch(() => {
             // Skip individual optional failures during install
           })
         )
-      );
-    })
+      )
+    )
   );
   self.skipWaiting();
 });
@@ -29,7 +30,7 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((keys) =>
       Promise.all(
         keys
-          .filter((key) => key !== CACHE_NAME)
+          .filter((key) => key !== CACHE_NAME && key !== FONT_CACHE)
           .map((key) => caches.delete(key))
       )
     )
@@ -50,29 +51,102 @@ self.addEventListener('fetch', (event) => {
     url.hostname.includes('securetoken.googleapis.com') ||
     url.hostname.includes('googleapis.com') ||
     url.hostname.includes('firebaseapp.com') ||
-    url.hostname.includes('gstatic.com') ||
+    url.hostname.includes('google.com') ||
     url.pathname.startsWith('/__/')
   ) {
+    // Allow Google Fonts CSS to be cached safely for instant offline typography
+    if (url.hostname === 'fonts.googleapis.com') {
+      event.respondWith(
+        caches.open(FONT_CACHE).then(async (cache) => {
+          const cached = await cache.match(request);
+          const networkPromise = fetch(request)
+            .then((res) => {
+              if (res && res.ok) cache.put(request, res.clone());
+              return res;
+            })
+            .catch(() => cached);
+          return cached || networkPromise;
+        })
+      );
+    }
     return;
   }
 
-  // Navigation requests: network-first with cached app shell fallback
-  if (request.mode === 'navigate') {
+  // Cache Google Fonts files (fonts.gstatic.com) cache-first
+  if (url.hostname === 'fonts.gstatic.com') {
     event.respondWith(
-      fetch(request)
-        .then((response) => {
-          if (response && response.ok && url.origin === self.location.origin) {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', copy));
-          }
-          return response;
-        })
-        .catch(() => caches.match('/index.html').then((res) => res || caches.match('/')))
+      caches.open(FONT_CACHE).then(async (cache) => {
+        const cached = await cache.match(request);
+        if (cached) return cached;
+        try {
+          const res = await fetch(request);
+          if (res && res.ok) cache.put(request, res.clone());
+          return res;
+        } catch {
+          return cached;
+        }
+      })
     );
     return;
   }
 
-  // Same-origin static assets: stale-while-revalidate
+  // Never intercept other gstatic assets (e.g. Auth scripts)
+  if (url.hostname.includes('gstatic.com')) return;
+
+  // Navigation requests: fast network race with cached app shell fallback (max 2.5s wait)
+  if (request.mode === 'navigate') {
+    event.respondWith(
+      new Promise((resolve) => {
+        let settled = false;
+        const finishWithCache = () => {
+          if (settled) return;
+          settled = true;
+          caches
+            .match('/index.html')
+            .then((res) => res || caches.match('/'))
+            .then((fallback) => resolve(fallback || Response.error()));
+        };
+
+        const timer = setTimeout(finishWithCache, 2500);
+
+        fetch(request)
+          .then((response) => {
+            clearTimeout(timer);
+            if (response && response.ok && url.origin === self.location.origin) {
+              const copy = response.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', copy));
+            }
+            if (!settled) {
+              settled = true;
+              resolve(response);
+            }
+          })
+          .catch(() => {
+            clearTimeout(timer);
+            finishWithCache();
+          });
+      })
+    );
+    return;
+  }
+
+  // Same-origin immutable Vite hashed assets (/assets/*): cache-first for instant opens
+  if (url.origin === self.location.origin && url.pathname.startsWith('/assets/')) {
+    event.respondWith(
+      caches.open(CACHE_NAME).then(async (cache) => {
+        const cached = await cache.match(request);
+        if (cached) return cached;
+        const response = await fetch(request);
+        if (response && response.ok) {
+          cache.put(request, response.clone());
+        }
+        return response;
+      })
+    );
+    return;
+  }
+
+  // Other same-origin static files: stale-while-revalidate
   if (url.origin === self.location.origin) {
     event.respondWith(
       caches.match(request).then((cached) => {

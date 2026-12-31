@@ -1,0 +1,173 @@
+import type {
+  AppConfigSync,
+  AttemptRecord,
+  CourseModule,
+  ExamDef,
+  Lesson,
+  Question,
+  QuizDef,
+  UserProfile,
+} from '../types';
+
+const DB_NAME = 'mon-cahier-cache-v1';
+const DB_VERSION = 1;
+const STORE_NAME = 'kv';
+
+export interface CachedStudyBundle {
+  modules: CourseModule[];
+  lessons: Lesson[];
+  quizzes: QuizDef[];
+  exams: ExamDef[];
+  questions: Question[];
+  syncConfig: AppConfigSync | null;
+  questionsVersion: number | null;
+  metadataSavedAt: number;
+  savedAt: number;
+}
+
+const STUDY_KEY = 'study_bundle_v1';
+const LAST_LESSON_KEY = 'mc_last_lesson_id';
+
+function openCacheDb(): Promise<IDBDatabase | null> {
+  if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+  return new Promise((resolve) => {
+    try {
+      const req = indexedDB.open(DB_NAME, DB_VERSION);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(STORE_NAME)) {
+          db.createObjectStore(STORE_NAME);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function idbGet<T>(key: string): Promise<T | null> {
+  const db = await openCacheDb();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const store = tx.objectStore(STORE_NAME);
+      const req = store.get(key);
+      req.onsuccess = () => resolve((req.result as T) ?? null);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function idbSet<T>(key: string, value: T): Promise<void> {
+  const db = await openCacheDb();
+  if (!db) return;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      store.put(value, key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+async function idbDelete(key: string): Promise<void> {
+  const db = await openCacheDb();
+  if (!db) return;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      store.delete(key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+export async function readCachedStudyBundle(): Promise<CachedStudyBundle | null> {
+  const fromIdb = await idbGet<CachedStudyBundle>(STUDY_KEY);
+  if (fromIdb && Array.isArray(fromIdb.modules) && Array.isArray(fromIdb.lessons)) {
+    return fromIdb;
+  }
+  return null;
+}
+
+export async function writeCachedStudyBundle(bundle: CachedStudyBundle): Promise<void> {
+  await idbSet(STUDY_KEY, bundle);
+}
+
+export async function readCachedProfile(uid: string): Promise<UserProfile | null> {
+  const cached = await idbGet<UserProfile>(`profile_${uid}`);
+  if (cached && cached.userId === uid) return cached;
+  try {
+    const raw = localStorage.getItem(`mc_profile_${uid}`);
+    if (raw) return JSON.parse(raw) as UserProfile;
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export async function writeCachedProfile(profile: UserProfile): Promise<void> {
+  await idbSet(`profile_${profile.userId}`, profile);
+  try {
+    // Store lightweight copy without serverTimestamp sentinels
+    const safeCopy: UserProfile = {
+      userId: profile.userId,
+      displayName: profile.displayName,
+      initials: profile.initials,
+      email: profile.email,
+      track: profile.track,
+      completedLessonIds: profile.completedLessonIds,
+    };
+    localStorage.setItem(`mc_profile_${profile.userId}`, JSON.stringify(safeCopy));
+  } catch {
+    // ignore storage quota
+  }
+}
+
+export async function readCachedAttempts(uid: string): Promise<AttemptRecord[]> {
+  const cached = await idbGet<AttemptRecord[]>(`attempts_${uid}`);
+  if (Array.isArray(cached)) return cached;
+  return [];
+}
+
+export async function writeCachedAttempts(uid: string, attempts: AttemptRecord[]): Promise<void> {
+  await idbSet(`attempts_${uid}`, attempts.slice(0, 60));
+}
+
+export async function clearUserCache(uid: string): Promise<void> {
+  await Promise.all([idbDelete(`profile_${uid}`), idbDelete(`attempts_${uid}`)]);
+  try {
+    localStorage.removeItem(`mc_profile_${uid}`);
+  } catch {
+    // ignore
+  }
+}
+
+export function readLastLessonId(): string | null {
+  try {
+    return localStorage.getItem(LAST_LESSON_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function saveLastLessonId(lessonId: string): void {
+  try {
+    localStorage.setItem(LAST_LESSON_KEY, lessonId);
+  } catch {
+    // ignore
+  }
+}

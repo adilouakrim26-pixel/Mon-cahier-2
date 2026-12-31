@@ -31,6 +31,7 @@ export interface Lesson {
   pageCount?: number;
   keywords: string[];
   visibility?: string;
+  debugFieldKeys?: string[];
 }
 
 export interface Question {

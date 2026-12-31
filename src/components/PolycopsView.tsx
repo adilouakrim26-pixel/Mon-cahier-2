@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowRight,
   CheckCircle2,
   Circle,
   ClipboardCheck,
@@ -8,6 +9,7 @@ import {
   Search,
 } from 'lucide-react';
 import type { CourseModule, Lesson } from '../types';
+import { lessonMatchesModule } from '../lib/firestoreData';
 import { sanitizeExternalUrl } from '../lib/sanitize';
 import { SafeMarkdown } from './SafeMarkdown';
 import { PdfReader } from './PdfReader';
@@ -17,6 +19,11 @@ interface PolycopsViewProps {
   lessons: Lesson[];
   completedLessonIds: Set<string>;
   selectedModuleId: string;
+  isAdmin?: boolean;
+  initialLessonId?: string | null;
+  openReaderOnMount?: boolean;
+  onConsumeInitialLesson?: () => void;
+  onLessonOpen?: (lessonId: string) => void;
   onChangeModuleId: (moduleId: string) => void;
   onToggleComplete: (lessonId: string, markDone: boolean) => Promise<void>;
   onPracticeLesson: (lesson: Lesson) => void;
@@ -27,21 +34,42 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
   lessons,
   completedLessonIds,
   selectedModuleId,
+  isAdmin = false,
+  initialLessonId,
+  openReaderOnMount = false,
+  onConsumeInitialLesson,
+  onLessonOpen,
   onChangeModuleId,
   onToggleComplete,
   onPracticeLesson,
 }) => {
   const [search, setSearch] = useState('');
-  const [activeLessonId, setActiveLessonId] = useState<string | null>(null);
-  const [mobileShowReader, setMobileShowReader] = useState(false);
+  const [activeLessonId, setActiveLessonId] = useState<string | null>(initialLessonId || null);
+  const [mobileShowReader, setMobileShowReader] = useState(Boolean(openReaderOnMount && initialLessonId));
   const [readerTab, setReaderTab] = useState<'summary' | 'pdf'>('summary');
-  const [toggling, setToggling] = useState(false);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
+
+  // Sync direct jump-to-lesson request from ModulesView
+  useEffect(() => {
+    if (!initialLessonId) return;
+    setActiveLessonId(initialLessonId);
+    if (openReaderOnMount) setMobileShowReader(true);
+    onLessonOpen?.(initialLessonId);
+    onConsumeInitialLesson?.();
+  }, [initialLessonId, openReaderOnMount, onConsumeInitialLesson, onLessonOpen]);
+
+  const selectedModule = useMemo(
+    () => modules.find((m) => m.id === selectedModuleId) || null,
+    [modules, selectedModuleId]
+  );
 
   const filteredLessons = useMemo(() => {
     const q = search.trim().toLowerCase();
     return lessons.filter((lesson) => {
-      if (selectedModuleId && selectedModuleId !== 'all' && lesson.moduleId !== selectedModuleId) {
-        return false;
+      if (selectedModuleId && selectedModuleId !== 'all') {
+        const matchesDirect = lesson.moduleId === selectedModuleId;
+        const matchesSmart = selectedModule ? lessonMatchesModule(lesson, selectedModule) : false;
+        if (!matchesDirect && !matchesSmart) return false;
       }
       if (!q) return true;
       const haystack = [lesson.title, lesson.moduleTitle, lesson.fileName, ...lesson.keywords]
@@ -50,7 +78,7 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [lessons, selectedModuleId, search]);
+  }, [lessons, selectedModuleId, selectedModule, search]);
 
   useEffect(() => {
     if (filteredLessons.length === 0) {
@@ -62,52 +90,57 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
     }
   }, [filteredLessons, activeLessonId]);
 
-  const activeLesson = useMemo(
-    () => filteredLessons.find((l) => l.id === activeLessonId) || null,
+  const activeIndex = useMemo(
+    () => filteredLessons.findIndex((l) => l.id === activeLessonId),
     [filteredLessons, activeLessonId]
   );
+
+  const activeLesson = activeIndex >= 0 ? filteredLessons[activeIndex] : null;
+  const nextLesson = activeIndex >= 0 && activeIndex < filteredLessons.length - 1
+    ? filteredLessons[activeIndex + 1]
+    : null;
 
   const activeIsDone = activeLesson ? completedLessonIds.has(activeLesson.id) : false;
   const safeDriveUrl = activeLesson ? sanitizeExternalUrl(activeLesson.driveUrl) : null;
   const hasSummary = Boolean(activeLesson?.summaryText && activeLesson.summaryText.trim().length > 0);
 
-  // Auto-select PDF tab when lesson has a PDF link and no summary (or is pdf-only)
+  // Auto-select PDF tab when lesson has a PDF link and no summary
   useEffect(() => {
     if (!activeLesson) return;
     if (safeDriveUrl && !hasSummary) {
       setReaderTab('pdf');
-    } else if (safeDriveUrl && activeLesson.contentType === 'pdf' && !hasSummary) {
-      setReaderTab('pdf');
     } else {
       setReaderTab('summary');
     }
-  }, [activeLesson?.id, safeDriveUrl, hasSummary, activeLesson?.contentType]);
+  }, [activeLesson?.id, safeDriveUrl, hasSummary]);
 
   const handleSelectLesson = (lessonId: string) => {
     setActiveLessonId(lessonId);
     setMobileShowReader(true);
+    onLessonOpen?.(lessonId);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleToggle = async () => {
-    if (!activeLesson || toggling) return;
-    setToggling(true);
+  const handleToggle = async (lessonId: string, currentlyDone: boolean) => {
+    if (togglingId) return;
+    setTogglingId(lessonId);
     try {
-      await onToggleComplete(activeLesson.id, !activeIsDone);
+      await onToggleComplete(lessonId, !currentlyDone);
     } finally {
-      setToggling(false);
+      setTogglingId(null);
     }
   };
 
   return (
-    <div className="space-y-5 mc-animate-in">
+    <div className="space-y-4 mc-animate-in">
       {/* Header & Module Filter */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[var(--ink)]">
+          <h1 className="font-editorial text-[26px] sm:text-3xl font-bold tracking-tight text-[var(--ink)]">
             Polycops & Résumés
           </h1>
-          <p className="mt-1 text-sm text-[var(--muted)]">
-            Lisez les résumés et PDF directement dans l’application, puis entraînez-vous.
+          <p className="mt-0.5 text-sm text-[var(--muted)]">
+            Ouvrez un cours, lisez-le ici, puis passez directement aux exercices.
           </p>
         </div>
 
@@ -122,11 +155,13 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
               onChangeModuleId(e.target.value);
               setMobileShowReader(false);
             }}
-            className="min-h-[48px] w-full rounded-2xl border border-[var(--outline)] bg-[var(--surface)] px-4 text-sm font-medium text-[var(--ink)] outline-none transition focus:border-[var(--primary)]"
+            className="min-h-[46px] w-full rounded-2xl border border-[var(--outline)] bg-[var(--surface)] px-4 text-sm font-medium text-[var(--ink)] outline-none transition focus:border-[var(--primary)]"
           >
             <option value="all">Tous les modules ({lessons.length})</option>
             {modules.map((m) => {
-              const count = lessons.filter((l) => l.moduleId === m.id).length;
+              const count = lessons.filter(
+                (l) => l.moduleId === m.id || lessonMatchesModule(l, m)
+              ).length;
               return (
                 <option key={m.id} value={m.id}>
                   {m.code} — {m.shortTitle || m.title} ({count})
@@ -138,11 +173,9 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
       </div>
 
       {/* Split View: Framed lesson cards on left + embedded PDF/Summary reader on right */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[360px_minmax(0,1fr)] items-start">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[350px_minmax(0,1fr)] items-start">
         {/* Left Framed Lesson Cards */}
-        <section
-          className={`space-y-3 ${mobileShowReader ? 'hidden lg:block' : 'block'}`}
-        >
+        <section className={`space-y-3 ${mobileShowReader ? 'hidden lg:block' : 'block'}`}>
           <div className="relative">
             <Search
               className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[var(--subtle)]"
@@ -152,18 +185,18 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Filtrer les leçons…"
-              aria-label="Filtrer les leçons"
+              placeholder="Filtrer les cours…"
+              aria-label="Filtrer les cours"
               className="min-h-[46px] w-full rounded-2xl border border-[var(--outline)] bg-[var(--surface)] pr-3 pl-10 text-sm text-[var(--ink)] placeholder:text-[var(--subtle)] outline-none focus:border-[var(--primary)]"
             />
           </div>
 
-          <div className="max-h-[68dvh] space-y-2.5 overflow-y-auto pr-0.5 lg:max-h-[calc(100dvh-235px)]">
+          <div className="max-h-[68dvh] space-y-2.5 overflow-y-auto pr-0.5 lg:max-h-[calc(100dvh-220px)]">
             {filteredLessons.length === 0 ? (
               <div className="mc-card rounded-2xl p-6 text-center text-sm text-[var(--subtle)]">
                 <p>
                   {lessons.length === 0
-                    ? 'Aucune leçon chargée depuis Firestore.'
+                    ? 'Aucune leçon chargée pour le moment.'
                     : 'Aucune leçon ne correspond à ce filtre.'}
                 </p>
                 {lessons.length > 0 && selectedModuleId !== 'all' && (
@@ -185,39 +218,52 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
                 const done = completedLessonIds.has(lesson.id);
                 const hasPdf = Boolean(sanitizeExternalUrl(lesson.driveUrl));
                 return (
-                  <button
+                  <div
                     key={lesson.id}
-                    type="button"
-                    onClick={() => handleSelectLesson(lesson.id)}
-                    className={`flex min-h-[72px] w-full items-start gap-3 rounded-2xl border p-3.5 text-left transition-all duration-150 active:scale-[0.99] ${
+                    className={`flex min-h-[70px] w-full items-start gap-2.5 rounded-2xl border p-3 transition-colors ${
                       selected
                         ? 'border-[var(--primary)] bg-[var(--primary-soft)] shadow-sm'
-                        : 'border-[var(--outline)]/65 bg-[var(--surface)] shadow-[0_2px_8px_rgba(6,50,38,0.035)] hover:border-[var(--gold)] hover:bg-[var(--surface)]'
+                        : 'border-[var(--outline)]/60 bg-[var(--surface)] shadow-[0_1px_6px_rgba(6,50,38,0.03)] hover:border-[var(--gold)]'
                     }`}
                   >
-                    <span className="mt-0.5 shrink-0" aria-hidden="true">
+                    {/* Quick 1-tap toggle done right on the list */}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void handleToggle(lesson.id, done);
+                      }}
+                      disabled={togglingId === lesson.id}
+                      aria-label={done ? 'Marquer comme non lue' : 'Marquer comme lue'}
+                      className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition active:scale-90"
+                    >
                       {done ? (
                         <CheckCircle2 className="h-5 w-5 text-[var(--success)]" />
                       ) : (
-                        <Circle className="h-5 w-5 text-[var(--outline)]" />
+                        <Circle className="h-5 w-5 text-[var(--outline)] hover:text-[var(--primary)]" />
                       )}
-                    </span>
-                    <div className="min-w-0 flex-1">
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleSelectLesson(lesson.id)}
+                      className="min-w-0 flex-1 text-left"
+                    >
                       <p className="text-[14px] font-semibold leading-snug text-[var(--ink)]">
                         {lesson.title}
                       </p>
-                      <div className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] text-[var(--subtle)]">
+                      <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] text-[var(--subtle)]">
                         <span className="font-mono-num font-semibold text-[var(--primary)]">
                           {String(idx + 1).padStart(2, '0')}
                         </span>
                         <span aria-hidden="true">·</span>
-                        <span className="truncate max-w-[170px]">
+                        <span className="truncate max-w-[165px]">
                           {lesson.moduleTitle || 'Module'}
                         </span>
                         {hasPdf && (
                           <>
                             <span aria-hidden="true">·</span>
-                            <span className="font-semibold text-[var(--gold-ink)] dark:text-[var(--gold)]">
+                            <span className="font-bold text-[var(--gold-ink)] dark:text-[var(--gold)]">
                               PDF
                             </span>
                           </>
@@ -229,8 +275,8 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
                           </>
                         ) : null}
                       </div>
-                    </div>
-                  </button>
+                    </button>
+                  </div>
                 );
               })
             )}
@@ -239,7 +285,7 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
 
         {/* Right Reading Pane (Summary + Embedded HiDPI PDF Reader) */}
         <section
-          className={`mc-card min-h-[420px] rounded-[26px] p-4 sm:p-7 ${
+          className={`mc-card min-h-[420px] rounded-[26px] p-4 sm:p-6 ${
             mobileShowReader ? 'block' : 'hidden lg:block'
           }`}
         >
@@ -247,10 +293,10 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
             <div className="flex min-h-[320px] flex-col items-center justify-center text-center">
               <FileText className="h-10 w-10 text-[var(--outline)]" />
               <p className="mt-3 font-display text-base font-semibold text-[var(--ink)]">
-                Sélectionnez un polycop
+                Sélectionnez un cours
               </p>
               <p className="mt-1 text-sm text-[var(--subtle)]">
-                Choisissez une leçon dans la liste pour lire son résumé ou son PDF.
+                Choisissez une leçon dans la liste pour la lire immédiatement.
               </p>
             </div>
           ) : (
@@ -259,10 +305,10 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
               <button
                 type="button"
                 onClick={() => setMobileShowReader(false)}
-                className="mb-3 inline-flex min-h-[44px] items-center gap-2 rounded-xl px-2 text-sm font-semibold text-[var(--primary)] hover:bg-[var(--primary-soft)] lg:hidden"
+                className="mb-3 inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[var(--surface-variant)]/65 px-3 text-sm font-semibold text-[var(--primary)] transition active:scale-[0.98] lg:hidden"
               >
                 <ArrowLeft className="h-4 w-4" />
-                <span>Toutes les leçons</span>
+                <span>Liste des cours</span>
               </button>
 
               {/* Lesson Title & Meta */}
@@ -278,43 +324,43 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
                 ) : null}
               </div>
 
-              <h2 className="mt-1.5 font-display text-xl sm:text-[26px] font-bold leading-tight tracking-tight text-[var(--ink)]">
+              <h2 className="mt-1 font-display text-xl sm:text-[26px] font-bold leading-tight tracking-tight text-[var(--ink)]">
                 {activeLesson.title}
               </h2>
 
-              {/* Action Buttons */}
-              <div className="mt-4 flex flex-wrap items-center gap-2.5 border-b border-[var(--outline-soft)] pb-4">
+              {/* Primary Quick Actions */}
+              <div className="mt-4 flex flex-wrap items-center gap-2 border-b border-[var(--outline-soft)] pb-4">
                 <button
                   type="button"
-                  onClick={handleToggle}
-                  disabled={toggling}
-                  className={`inline-flex min-h-[46px] items-center gap-2 rounded-2xl px-4 py-2 text-sm font-semibold transition whitespace-nowrap ${
+                  onClick={() => void handleToggle(activeLesson.id, activeIsDone)}
+                  disabled={togglingId === activeLesson.id}
+                  className={`inline-flex min-h-[44px] items-center gap-2 rounded-xl px-3.5 text-sm font-semibold transition whitespace-nowrap ${
                     activeIsDone
                       ? 'border border-[var(--success)]/45 bg-[var(--success-soft)] text-[var(--success)]'
-                      : 'border border-[var(--outline)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--primary)]'
+                      : 'border border-[var(--outline)] bg-[var(--bg)] text-[var(--ink)] hover:border-[var(--primary)]'
                   }`}
                 >
                   <CheckCircle2 className="h-4 w-4 shrink-0" />
-                  <span>{activeIsDone ? 'Marquée comme lue' : 'Marquer comme lue'}</span>
+                  <span>{activeIsDone ? 'Lue' : 'Marquer lue'}</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => onPracticeLesson(activeLesson)}
-                  className="inline-flex min-h-[46px] items-center gap-2 rounded-2xl bg-[var(--primary)] px-4 py-2 text-sm font-semibold text-[var(--on-primary)] transition hover:opacity-92 whitespace-nowrap"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[var(--primary)] px-4 text-sm font-bold text-[var(--on-primary)] transition active:scale-[0.98] hover:opacity-93 whitespace-nowrap"
                 >
                   <ClipboardCheck className="h-4 w-4 shrink-0" />
-                  <span>S’entraîner sur ce cours</span>
+                  <span>S’entraîner</span>
                 </button>
               </div>
 
               {/* In-App Switcher: Résumé vs PDF intégré */}
               {safeDriveUrl && (
-                <div className="mt-4 inline-flex rounded-2xl border border-[var(--outline-soft)] bg-[var(--surface-variant)]/75 p-1">
+                <div className="mt-4 inline-flex rounded-xl border border-[var(--outline-soft)] bg-[var(--surface-variant)]/75 p-1">
                   <button
                     type="button"
                     onClick={() => setReaderTab('summary')}
-                    className={`min-h-[40px] rounded-xl px-4 text-xs font-semibold transition ${
+                    className={`min-h-[38px] rounded-lg px-4 text-xs font-bold transition ${
                       readerTab === 'summary'
                         ? 'bg-[var(--surface)] text-[var(--primary)] shadow-sm'
                         : 'text-[var(--subtle)] hover:text-[var(--ink)]'
@@ -325,7 +371,7 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setReaderTab('pdf')}
-                    className={`min-h-[40px] rounded-xl px-4 text-xs font-semibold transition ${
+                    className={`min-h-[38px] rounded-lg px-4 text-xs font-bold transition ${
                       readerTab === 'pdf'
                         ? 'bg-[var(--surface)] text-[var(--primary)] shadow-sm'
                         : 'text-[var(--subtle)] hover:text-[var(--ink)]'
@@ -340,8 +386,50 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
               <div className="pt-5">
                 {readerTab === 'pdf' && safeDriveUrl ? (
                   <PdfReader url={safeDriveUrl} title={activeLesson.title} />
-                ) : (
+                ) : hasSummary ? (
                   <SafeMarkdown text={activeLesson.summaryText} />
+                ) : (
+                  <div className="rounded-2xl border border-[var(--outline-soft)] bg-[var(--bg)] p-5 text-center">
+                    <FileText className="mx-auto h-8 w-8 text-[var(--outline)]" />
+                    <p className="mt-2.5 text-sm font-semibold text-[var(--ink)]">
+                      {activeLesson.contentType === 'pdf'
+                        ? 'Fichier PDF non rattaché à un lien web'
+                        : 'Contenu texte indisponible pour ce cours'}
+                    </p>
+                    <p className="mt-1 text-xs leading-relaxed text-[var(--subtle)]">
+                      {activeLesson.contentType === 'pdf'
+                        ? 'Ce cours est enregistré comme PDF dans la base, mais aucun lien Drive/PDF public n’y est attaché.'
+                        : 'Vous pouvez tout de même vous entraîner sur ce cours avec les exercices QCM.'}
+                    </p>
+                    {isAdmin && activeLesson.debugFieldKeys && activeLesson.debugFieldKeys.length > 0 && (
+                      <p className="mt-3 rounded-xl bg-[var(--surface-variant)]/70 px-3 py-2 font-mono-num text-[11px] text-[var(--muted)] break-words">
+                        Champs détectés (Admin) : {activeLesson.debugFieldKeys.join(', ')}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Bottom Flow Footer: Practice QCM or Jump to Next Lesson */}
+              <div className="mt-8 flex flex-col gap-2.5 border-t border-[var(--outline-soft)] pt-5 sm:flex-row sm:items-center sm:justify-between">
+                <button
+                  type="button"
+                  onClick={() => onPracticeLesson(activeLesson)}
+                  className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl bg-[var(--primary)] px-5 text-sm font-bold text-[var(--on-primary)] transition active:scale-[0.98]"
+                >
+                  <ClipboardCheck className="h-4 w-4 shrink-0" />
+                  <span>Faire des exercices sur ce cours</span>
+                </button>
+
+                {nextLesson && (
+                  <button
+                    type="button"
+                    onClick={() => handleSelectLesson(nextLesson.id)}
+                    className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl border border-[var(--outline)] bg-[var(--bg)] px-4 text-sm font-semibold text-[var(--ink)] transition hover:border-[var(--primary)]"
+                  >
+                    <span className="truncate max-w-[190px]">Suivant : {nextLesson.title}</span>
+                    <ArrowRight className="h-4 w-4 shrink-0 text-[var(--primary)]" />
+                  </button>
                 )}
               </div>
             </div>
