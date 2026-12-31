@@ -1,6 +1,10 @@
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
+import * as pdfjsLib from 'pdfjs-dist';
+import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { CourseModule, Lesson } from '../types';
-import { loadLessonPdfFromChunks } from './pdfChunks';
+import { loadLessonPdfBytes } from './pdfChunks';
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = workerSrc;
 
 const A4_WIDTH = 595.28;
 const A4_HEIGHT = 841.89;
@@ -12,6 +16,11 @@ export interface PolycopBuildProgress {
   currentTitle?: string;
 }
 
+export interface PolycopSkipDetail {
+  title: string;
+  reason: string;
+}
+
 export interface PolycopBuildResult {
   bytes: Uint8Array;
   blob: Blob;
@@ -19,6 +28,7 @@ export interface PolycopBuildResult {
   totalPages: number;
   includedLessons: number;
   skippedLessons: string[];
+  skipDetails: PolycopSkipDetail[];
 }
 
 interface TocEntry {
@@ -369,6 +379,53 @@ async function renderSummaryLessonCanvases(
   return Promise.all(pages.map(canvasToPngBytes));
 }
 
+async function appendPdfViaPdfJsRaster(
+  pdfBytes: Uint8Array,
+  bodyDoc: PDFDocument
+): Promise<number> {
+  const task = pdfjsLib.getDocument({ data: pdfBytes.slice(0) });
+  const srcPdf = await task.promise;
+  let added = 0;
+  try {
+    for (let p = 1; p <= srcPdf.numPages; p++) {
+      const page = await srcPdf.getPage(p);
+      const baseVp = page.getViewport({ scale: 1 });
+      const targetWidth = 1190; // Crisp 2x A4 print quality
+      const scale = targetWidth / baseVp.width;
+      const vp = page.getViewport({ scale });
+
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.floor(vp.width));
+      canvas.height = Math.max(1, Math.floor(vp.height));
+      const ctx = canvas.getContext('2d', { alpha: false });
+      if (!ctx) continue;
+
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvas, canvasContext: ctx, viewport: vp }).promise;
+
+      const jpgBlob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, 'image/jpeg', 0.92)
+      );
+      if (!jpgBlob) continue;
+      const jpgImg = await bodyDoc.embedJpg(new Uint8Array(await jpgBlob.arrayBuffer()));
+      const pageAspect = vp.height / vp.width;
+      const outHeight = A4_WIDTH * pageAspect;
+      const outPage = bodyDoc.addPage([A4_WIDTH, Math.max(A4_HEIGHT, outHeight)]);
+      outPage.drawImage(jpgImg, {
+        x: 0,
+        y: Math.max(0, outPage.getHeight() - outHeight),
+        width: A4_WIDTH,
+        height: outHeight,
+      });
+      added += 1;
+    }
+  } finally {
+    void srcPdf.cleanup();
+  }
+  return added;
+}
+
 /**
  * Generates a complete, printable A4 PDF combining:
  * 1) Decorative Mon Cahier Emerald+Gold Cover Page
@@ -397,6 +454,7 @@ export async function buildPrintablePolycopPdf(params: {
   const helvetica = await bodyDoc.embedFont(StandardFonts.Helvetica);
   const tocEntries: TocEntry[] = [];
   const skippedLessons: string[] = [];
+  const skipDetails: PolycopSkipDetail[] = [];
 
   for (let i = 0; i < orderedLessons.length; i++) {
     const lesson = orderedLessons[i];
@@ -412,21 +470,35 @@ export async function buildPrintablePolycopPdf(params: {
 
     const startOffsetInBody = bodyDoc.getPageCount();
     let addedHere = 0;
+    let pdfAttemptReason = '';
 
-    // 1) Try PDF binary chunks first when lesson is a chunked PDF
-    if ((lesson.chunkCount && lesson.chunkCount > 0) || (lesson.contentType === 'pdf' && !lesson.driveUrl)) {
-      try {
-        const pdfRes = await loadLessonPdfFromChunks(lesson.id);
-        if (pdfRes.bytes && pdfRes.bytes.byteLength > 100) {
+    // 1) Try loading PDF bytes (Firestore chunks OR direct/proxied Drive/Storage link)
+    const shouldTryPdf = Boolean(
+      (lesson.chunkCount && lesson.chunkCount > 0) ||
+        lesson.contentType === 'pdf' ||
+        lesson.driveUrl
+    );
+    if (shouldTryPdf) {
+      const pdfRes = await loadLessonPdfBytes(lesson);
+      if (pdfRes.bytes && pdfRes.bytes.byteLength > 100) {
+        try {
           const srcDoc = await PDFDocument.load(pdfRes.bytes, { ignoreEncryption: true });
           const copied = await bodyDoc.copyPages(srcDoc, srcDoc.getPageIndices());
           for (const page of copied) {
             bodyDoc.addPage(page);
             addedHere += 1;
           }
+        } catch (err) {
+          console.warn(`pdf-lib merge fallback to pdfjs raster for "${lesson.title}":`, err);
+          try {
+            addedHere = await appendPdfViaPdfJsRaster(pdfRes.bytes, bodyDoc);
+          } catch (rasterErr) {
+            pdfAttemptReason =
+              rasterErr instanceof Error ? rasterErr.message : 'PDF protégé ou illisible';
+          }
         }
-      } catch (err) {
-        console.warn(`Could not merge PDF lesson "${lesson.title}":`, err);
+      } else if (pdfRes.error) {
+        pdfAttemptReason = pdfRes.error;
       }
     }
 
@@ -454,6 +526,10 @@ export async function buildPrintablePolycopPdf(params: {
       });
     } else {
       skippedLessons.push(lesson.title);
+      skipDetails.push({
+        title: lesson.title,
+        reason: pdfAttemptReason || 'Aucun PDF ni résumé trouvé pour ce cours.',
+      });
     }
   }
 
@@ -543,5 +619,6 @@ export async function buildPrintablePolycopPdf(params: {
     totalPages: finalDoc.getPageCount(),
     includedLessons: shiftedTocEntries.length,
     skippedLessons,
+    skipDetails,
   };
 }

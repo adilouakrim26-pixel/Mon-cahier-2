@@ -261,23 +261,23 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
   return (
     <div className="space-y-4">
       {/* Header Banner */}
-      <section className="rounded-[26px] border border-[#C9A255]/35 bg-gradient-to-br from-[#052B21] via-[#094331] to-[#0D5B42] p-5 text-[#FFFEFA] shadow-md sm:p-6">
+      <section className="hero-emerald rounded-[22px] p-4 shadow-sm sm:p-5">
         <div className="flex items-start justify-between gap-3">
           <div>
             <p className="text-[11px] font-bold tracking-[0.14em] text-[#F2D79A] uppercase">
               Édition imprimable A4
             </p>
-            <h2 className="mt-1 font-editorial text-2xl font-bold tracking-tight sm:text-[28px]">
+            <h2 className="mt-0.5 font-editorial text-xl font-bold tracking-tight sm:text-2xl">
               Créer un Polycopié A4 (PDF)
             </h2>
-            <p className="mt-1.5 max-w-2xl text-xs leading-relaxed text-[#DFEFE6]/90 sm:text-sm">
+            <p className="mt-1 max-w-2xl text-xs leading-relaxed text-[#E4F1EC]/90 sm:text-sm">
               Cochez un module entier ou ouvrez-le pour choisir vos cours. Le PDF inclut une
               couverture Mon Cahier, un sommaire (<span dir="rtl">الفهرس</span>) et des pages
               numérotées prêtes à imprimer.
             </p>
           </div>
-          <div className="hidden h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-[#F2D79A]/35 bg-white/10 sm:flex">
-            <BookOpen className="h-6 w-6 text-[#F2D79A]" />
+          <div className="hidden h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-[#F2D79A]/30 bg-white/10 sm:flex">
+            <BookOpen className="h-5 w-5 text-[#F2D79A]" />
           </div>
         </div>
       </section>
@@ -532,11 +532,17 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
               </div>
             </div>
 
-            {builtResult.skippedLessons.length > 0 && (
-              <p className="mt-2.5 rounded-xl bg-[var(--warning-soft)] px-3 py-2 text-[11.5px] font-medium text-[var(--warning)]">
-                Non inclus (liens Drive externes sans PDF stocké) :{' '}
-                {builtResult.skippedLessons.join(', ')}
-              </p>
+            {builtResult.skipDetails.length > 0 && (
+              <div className="mt-2.5 space-y-1 rounded-xl bg-[var(--warning-soft)] px-3 py-2 text-[11.5px] font-medium text-[var(--warning)]">
+                <p className="font-bold">Cours non inclus ({builtResult.skipDetails.length}) :</p>
+                <ul className="list-disc space-y-0.5 pl-4">
+                  {builtResult.skipDetails.map((item, idx) => (
+                    <li key={idx}>
+                      <strong>{item.title}</strong> — {item.reason}
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
 
             <div className="mt-3.5 grid grid-cols-2 gap-2 sm:grid-cols-4">

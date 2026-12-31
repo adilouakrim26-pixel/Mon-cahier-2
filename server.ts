@@ -51,12 +51,12 @@ function base64UrlToBuffer(input: string): Buffer {
   return Buffer.from(rem === 0 ? padded : padded + '='.repeat(4 - rem), 'base64');
 }
 
-interface VerifiedAdminClaims {
+interface VerifiedUserClaims {
   uid: string;
   email: string;
 }
 
-async function verifyFirebaseAdminToken(req: Request): Promise<VerifiedAdminClaims | null> {
+async function verifyFirebaseUserToken(req: Request): Promise<VerifiedUserClaims | null> {
   const authHeader = req.headers.authorization || '';
   if (!authHeader.startsWith('Bearer ')) return null;
   const token = authHeader.slice(7).trim();
@@ -98,15 +98,59 @@ async function verifyFirebaseAdminToken(req: Request): Promise<VerifiedAdminClai
     if (typeof payload.exp !== 'number' || payload.exp <= nowSec) return null;
     if (typeof payload.iat !== 'number' || payload.iat > nowSec + 300) return null;
     if (typeof payload.sub !== 'string' || !payload.sub) return null;
-    if (payload.email_verified !== true || typeof payload.email !== 'string') return null;
 
-    const email = payload.email.trim().toLowerCase();
-    if (!ADMIN_EMAILS.has(email)) return null;
-
-    return { uid: payload.sub, email };
+    const email = typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : '';
+    return { uid: payload.sub, email: payload.email_verified ? email : '' };
   } catch {
     return null;
   }
+}
+
+async function verifyFirebaseAdminToken(req: Request): Promise<VerifiedUserClaims | null> {
+  const user = await verifyFirebaseUserToken(req);
+  if (!user || !user.email || !ADMIN_EMAILS.has(user.email)) return null;
+  return user;
+}
+
+function isAllowedPdfHost(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  return (
+    host === 'drive.google.com' ||
+    host === 'docs.google.com' ||
+    host === 'drive.usercontent.google.com' ||
+    host.endsWith('.googleusercontent.com') ||
+    host === 'firebasestorage.googleapis.com' ||
+    host === 'storage.googleapis.com' ||
+    host.endsWith('.um6ss.ma')
+  );
+}
+
+function extractDriveFileId(parsed: URL): string | null {
+  const host = parsed.hostname.toLowerCase();
+  if (host !== 'drive.google.com' && host !== 'docs.google.com') return null;
+  const pathMatch = parsed.pathname.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);
+  if (pathMatch?.[1]) return pathMatch[1];
+  const idParam = parsed.searchParams.get('id');
+  if (idParam && /^[a-zA-Z0-9_-]{10,}$/.test(idParam)) return idParam;
+  return null;
+}
+
+const MAX_PROXY_PDF_BYTES = 25 * 1024 * 1024;
+
+function bufferHasPdfHeader(buf: Buffer): number {
+  const scanLimit = Math.min(buf.length - 5, 1024);
+  for (let i = 0; i <= scanLimit; i++) {
+    if (
+      buf[i] === 0x25 &&
+      buf[i + 1] === 0x50 &&
+      buf[i + 2] === 0x44 &&
+      buf[i + 3] === 0x46 &&
+      buf[i + 4] === 0x2d
+    ) {
+      return i;
+    }
+  }
+  return -1;
 }
 
 const QCU_RESPONSE_SCHEMA = {
@@ -156,6 +200,107 @@ function isQuotaError(err: unknown): boolean {
 async function createServer() {
   const app = express();
   app.use(express.json({ limit: '512kb' }));
+
+  app.get('/api/fetch-pdf', async (req: Request, res: Response) => {
+    const user = await verifyFirebaseUserToken(req);
+    if (!user) {
+      res.status(401).json({ error: 'Authentification requise.' });
+      return;
+    }
+
+    const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+    let parsed: URL;
+    try {
+      parsed = new URL(rawUrl);
+    } catch {
+      res.status(400).json({ error: 'URL PDF invalide.' });
+      return;
+    }
+
+    if (parsed.protocol !== 'https:' || !isAllowedPdfHost(parsed.hostname)) {
+      res.status(403).json({ error: 'Domaine PDF non autorisé.' });
+      return;
+    }
+
+    const driveId = extractDriveFileId(parsed);
+    const candidateUrls = driveId
+      ? [
+          `https://drive.usercontent.google.com/download?id=${encodeURIComponent(driveId)}&export=download&confirm=t`,
+          `https://drive.google.com/uc?export=download&confirm=t&id=${encodeURIComponent(driveId)}`,
+        ]
+      : [parsed.toString()];
+
+    for (const targetUrl of candidateUrls) {
+      try {
+        const upstream = await fetch(targetUrl, {
+          redirect: 'follow',
+          headers: { 'User-Agent': 'Mozilla/5.0 MonCahierPDF/1.0' },
+        });
+        if (!upstream.ok) continue;
+
+        const lenHeader = Number(upstream.headers.get('content-length') || '0');
+        if (lenHeader > MAX_PROXY_PDF_BYTES) {
+          res.status(413).json({ error: 'Fichier PDF trop volumineux (>25 Mo).' });
+          return;
+        }
+
+        const arrBuf = await upstream.arrayBuffer();
+        if (arrBuf.byteLength > MAX_PROXY_PDF_BYTES) {
+          res.status(413).json({ error: 'Fichier PDF trop volumineux (>25 Mo).' });
+          return;
+        }
+
+        const buf = Buffer.from(arrBuf);
+        const hdrIdx = bufferHasPdfHeader(buf);
+        if (hdrIdx >= 0) {
+          const cleanPdf = hdrIdx > 0 ? buf.subarray(hdrIdx) : buf;
+          res.setHeader('Content-Type', 'application/pdf');
+          res.setHeader('Cache-Control', 'private, max-age=3600');
+          res.send(cleanPdf);
+          return;
+        }
+
+        // Handle Google Drive confirmation HTML token if returned
+        const ctype = upstream.headers.get('content-type') || '';
+        if (driveId && ctype.includes('text/html')) {
+          const html = buf.toString('utf8', 0, Math.min(buf.length, 32768));
+          const confirmMatch = html.match(/name="confirm"\s+value="([^"]+)"/i);
+          const uuidMatch = html.match(/name="uuid"\s+value="([^"]+)"/i);
+          if (confirmMatch?.[1]) {
+            const confirmUrl = new URL('https://drive.usercontent.google.com/download');
+            confirmUrl.searchParams.set('id', driveId);
+            confirmUrl.searchParams.set('export', 'download');
+            confirmUrl.searchParams.set('confirm', confirmMatch[1]);
+            if (uuidMatch?.[1]) confirmUrl.searchParams.set('uuid', uuidMatch[1]);
+
+            const retry = await fetch(confirmUrl.toString(), {
+              redirect: 'follow',
+              headers: { 'User-Agent': 'Mozilla/5.0 MonCahierPDF/1.0' },
+            });
+            if (retry.ok) {
+              const retryBuf = Buffer.from(await retry.arrayBuffer());
+              const retryHdr = bufferHasPdfHeader(retryBuf);
+              if (retryHdr >= 0 && retryBuf.byteLength <= MAX_PROXY_PDF_BYTES) {
+                const cleanRetry = retryHdr > 0 ? retryBuf.subarray(retryHdr) : retryBuf;
+                res.setHeader('Content-Type', 'application/pdf');
+                res.setHeader('Cache-Control', 'private, max-age=3600');
+                res.send(cleanRetry);
+                return;
+              }
+            }
+          }
+        }
+      } catch {
+        // Try next candidate
+      }
+    }
+
+    res.status(422).json({
+      error: driveId
+        ? 'Fichier Google Drive privé ou impossible à télécharger directement.'
+        : 'Le lien distant ne renvoie pas un PDF accessible.',
+    });
+  });
 
   app.post('/api/gemini/generate-qcu', async (req: Request, res: Response) => {
     const admin = await verifyFirebaseAdminToken(req);

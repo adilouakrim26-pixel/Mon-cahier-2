@@ -298,12 +298,16 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
             <button
               type="button"
               onClick={() => setConfirmSignOut(true)}
-              className="flex min-h-[52px] w-full items-center gap-3 px-4 py-2.5 text-left text-sm font-semibold text-[var(--danger)] transition hover:bg-[var(--danger-soft)]/60"
+              className="flex min-h-[52px] w-full items-center gap-3 px-4 py-2.5 text-start text-sm font-semibold text-[var(--danger)] transition hover:bg-[var(--danger-soft)]/60"
             >
               <LogOut className="h-[19px] w-[19px] shrink-0" />
               <span>Se déconnecter</span>
             </button>
           </section>
+
+          <p className="pt-1 text-center text-[11px] font-medium text-[var(--subtle)]">
+            Mon Cahier IPS1 · Version 1.0
+          </p>
         </div>
       </GlassSheet>
 

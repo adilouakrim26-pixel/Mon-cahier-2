@@ -187,6 +187,31 @@ export async function writeCachedPdfBytes(lessonId: string, bytes: Uint8Array): 
   await idbSet(`pdf_bytes_${lessonId}`, copy.buffer);
 }
 
+export async function listCachedPdfLessonIds(): Promise<Set<string>> {
+  const db = await openCacheDb();
+  if (!db) return new Set();
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const store = tx.objectStore(STORE_NAME);
+      const req = store.getAllKeys();
+      req.onsuccess = () => {
+        const result = new Set<string>();
+        const keys = Array.isArray(req.result) ? req.result : [];
+        for (const k of keys) {
+          if (typeof k === 'string' && k.startsWith('pdf_bytes_')) {
+            result.add(k.slice('pdf_bytes_'.length));
+          }
+        }
+        resolve(result);
+      };
+      req.onerror = () => resolve(new Set());
+    } catch {
+      resolve(new Set());
+    }
+  });
+}
+
 const QUOTA_BACKOFF_KEY = 'mc_quota_backoff_until';
 
 export function isQuotaBackoffActive(): boolean {

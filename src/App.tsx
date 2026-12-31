@@ -50,6 +50,7 @@ import {
 import { usePWAInstall } from './hooks/usePWAInstall';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { useBackHandler } from './hooks/useBackHandler';
+import { usePersonalPreferences } from './hooks/usePersonalPreferences';
 import {
   readAiGeneratorState,
   runAiQcuBatch,
@@ -166,14 +167,24 @@ function MonCahierApp() {
   const aiStateRef = useRef<AiGeneratorState>(aiState);
   const aiRunningRef = useRef(false);
   const appOpenCheckedRef = useRef(false);
+  const tabScrollRef = useRef<Record<NavTab, number>>({
+    modules: 0,
+    qcm: 0,
+    polycops: 0,
+    admin: 0,
+  });
   aiStateRef.current = aiState;
 
   const adminAccess = useMemo(() => isAdminUser(user), [user]);
+  const personalPrefs = usePersonalPreferences(user?.uid || '');
 
   // Hardware/gesture Back button stack so pressing Back navigates cleanly inside the app
   useBackHandler(activeTab !== 'modules', 'tab_nav', () => {
+    tabScrollRef.current[activeTab] = window.scrollY;
     setActiveTab('modules');
-    window.scrollTo({ top: 0, behavior: 'auto' });
+    requestAnimationFrame(() => {
+      window.scrollTo({ top: tabScrollRef.current.modules || 0, behavior: 'auto' });
+    });
   });
   useBackHandler(Boolean(activeSession), 'quiz_session', () => setActiveSession(null));
   useBackHandler(builderOpen, 'quiz_builder', () => setBuilderOpen(false));
@@ -183,6 +194,21 @@ function MonCahierApp() {
     () => new Set(profile?.completedLessonIds || []),
     [profile?.completedLessonIds]
   );
+
+  const orderedModules = useMemo(
+    () => personalPrefs.applyModuleOrder(modules),
+    [personalPrefs, modules]
+  );
+
+  const lessonQuestionCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const q of questions) {
+      if (q.lessonId) {
+        map.set(q.lessonId, (map.get(q.lessonId) || 0) + 1);
+      }
+    }
+    return map;
+  }, [questions]);
 
   const lastLesson = useMemo(
     () => (lastLessonId ? lessons.find((l) => l.id === lastLessonId) || null : null),
@@ -209,7 +235,7 @@ function MonCahierApp() {
     root.classList.toggle('dark', darkMode);
     document
       .querySelector('meta[name="theme-color"]')
-      ?.setAttribute('content', darkMode ? '#07120E' : '#F3EEE2');
+      ?.setAttribute('content', darkMode ? '#0A110F' : '#F6F7F5');
     document
       .querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')
       ?.setAttribute('content', darkMode ? 'black' : 'default');
@@ -636,20 +662,24 @@ function MonCahierApp() {
   };
 
   const handleOpenModule = (moduleId: string) => {
+    tabScrollRef.current[activeTab] = window.scrollY;
     setPolycopModuleId(moduleId);
     setPendingLessonId(null);
     setOpenReaderOnJump(false);
     setActiveTab('polycops');
+    tabScrollRef.current.polycops = 0;
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleOpenLessonDirect = (lesson: Lesson) => {
+    tabScrollRef.current[activeTab] = window.scrollY;
     setPolycopModuleId(lesson.moduleId || 'all');
     setPendingLessonId(lesson.id);
     setOpenReaderOnJump(true);
     setLastLessonId(lesson.id);
     saveLastLessonId(lesson.id);
     setActiveTab('polycops');
+    tabScrollRef.current.polycops = 0;
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -786,14 +816,22 @@ function MonCahierApp() {
         activeTab={activeTab}
         onSelectTab={(tab) => {
           if (tab === 'admin' && !adminAccess) return;
-          if (tab === 'polycops') {
-            setPolycopModuleId('all');
-            setPendingLessonId(null);
-            setOpenReaderOnJump(false);
-            setPolycopDirectTick((prev) => prev + 1);
+          if (tab === activeTab) {
+            if (tab === 'polycops') {
+              setPolycopModuleId('all');
+              setPendingLessonId(null);
+              setOpenReaderOnJump(false);
+              setPolycopDirectTick((prev) => prev + 1);
+            }
+            tabScrollRef.current[tab] = 0;
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            return;
           }
+          tabScrollRef.current[activeTab] = window.scrollY;
           setActiveTab(tab);
-          window.scrollTo({ top: 0, behavior: 'smooth' });
+          requestAnimationFrame(() => {
+            window.scrollTo({ top: tabScrollRef.current[tab] || 0, behavior: 'auto' });
+          });
         }}
         isAdmin={adminAccess}
         isOnline={isOnline}
@@ -832,18 +870,35 @@ function MonCahierApp() {
           </div>
         ) : activeTab === 'modules' ? (
           <ModulesView
-            modules={modules}
+            modules={orderedModules}
             lessons={lessons}
             completedLessonIds={completedLessonIds}
             lastLesson={lastLesson}
+            isAdmin={adminAccess}
+            lessonQuestionCounts={lessonQuestionCounts}
+            favoriteModuleIds={personalPrefs.favoriteModuleSet}
+            favoriteLessonIds={personalPrefs.favoriteLessonSet}
+            hasCustomModuleOrder={personalPrefs.hasCustomModuleOrder}
+            hasCustomLessonOrderForModule={personalPrefs.hasCustomLessonOrderForModule}
+            reorderHintSeen={personalPrefs.prefs.reorderHintSeen}
+            onToggleFavoriteModule={personalPrefs.toggleFavoriteModule}
+            onToggleFavoriteLesson={personalPrefs.toggleFavoriteLesson}
+            onToggleLessonComplete={handleToggleLessonComplete}
+            onCommitModuleOrder={(orderedIds) => personalPrefs.commitModuleOrder(orderedIds, true)}
+            onMoveModuleByStep={personalPrefs.moveModuleByStep}
+            onResetModuleOrder={personalPrefs.resetModuleOrder}
+            onResetLessonsOrderForModule={personalPrefs.resetLessonsOrderForModule}
+            onDismissReorderHint={personalPrefs.dismissReorderHint}
             onOpenModule={handleOpenModule}
             onOpenLesson={handleOpenLessonDirect}
             onPracticeModule={(moduleId) => openQuizBuilder({ moduleId })}
             onPracticeLesson={handlePracticeLesson}
+            onRefreshData={() => loadStudyData(user, true)}
+            onNotify={(msg) => showToast(msg)}
           />
         ) : activeTab === 'qcm' ? (
           <QcmHubView
-            modules={modules}
+            modules={orderedModules}
             questions={questions}
             quizzes={quizzes}
             exams={exams}
@@ -857,7 +912,7 @@ function MonCahierApp() {
           />
         ) : activeTab === 'polycops' ? (
           <PolycopsView
-            modules={modules}
+            modules={orderedModules}
             lessons={lessons}
             completedLessonIds={completedLessonIds}
             selectedModuleId={polycopModuleId}
@@ -865,6 +920,18 @@ function MonCahierApp() {
             initialLessonId={pendingLessonId}
             openReaderOnMount={openReaderOnJump}
             directBuilderTrigger={polycopDirectTick}
+            lessonQuestionCounts={lessonQuestionCounts}
+            favoriteLessonIds={personalPrefs.favoriteLessonSet}
+            reorderHintSeen={personalPrefs.prefs.reorderHintSeen}
+            hasCustomLessonOrderForModule={personalPrefs.hasCustomLessonOrderForModule}
+            applyLessonOrder={personalPrefs.applyLessonOrder}
+            onCommitLessonOrder={(moduleId, orderedIds) =>
+              personalPrefs.commitLessonOrder(moduleId, orderedIds, true)
+            }
+            onMoveLessonByStep={personalPrefs.moveLessonByStep}
+            onResetLessonsOrderForModule={personalPrefs.resetLessonsOrderForModule}
+            onToggleFavoriteLesson={personalPrefs.toggleFavoriteLesson}
+            onDismissReorderHint={personalPrefs.dismissReorderHint}
             onConsumeInitialLesson={() => {
               setPendingLessonId(null);
               setOpenReaderOnJump(false);
@@ -873,6 +940,8 @@ function MonCahierApp() {
             onChangeModuleId={setPolycopModuleId}
             onToggleComplete={handleToggleLessonComplete}
             onPracticeLesson={handlePracticeLesson}
+            onRefreshData={() => loadStudyData(user, true)}
+            onNotify={(msg) => showToast(msg)}
           />
         ) : activeTab === 'admin' && adminAccess ? (
           <AdminView

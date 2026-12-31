@@ -174,43 +174,48 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
         </button>
       </div>
 
-      {/* Emerald Hero Banner */}
-      <section className="hero-emerald rounded-[26px] p-5 sm:p-7 shadow-md">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <p className="text-xs font-semibold tracking-wide text-[#D4AF6A]">
-              Mon Cahier · UM6SS
-            </p>
-            <h2 className="mt-1 font-editorial text-2xl sm:text-[28px] font-bold text-[#FFFEFA]">
+      {/* Compact Summary Strip (keeps modules & exams front and center) */}
+      <section className="hero-emerald rounded-[20px] px-4 py-3 sm:px-5 sm:py-3.5 shadow-sm">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <h2 className="font-editorial text-lg font-bold text-[#FFFEFA] sm:text-xl">
               {subTab === 'modules' ? 'QCM & Exercices' : 'Examens blancs'}
             </h2>
-            <p className="mt-1 max-w-lg text-sm text-[#E1EFE7]/90">
+            <p className="text-xs text-[#E1EFE7]/85">
               {subTab === 'modules'
-                ? 'Choisissez un module pour configurer votre série QCU/QCM en quelques secondes.'
-                : 'Simulez les conditions réelles avec chronomètre et correction détaillée sur /20.'}
+                ? 'Choisissez un module pour configurer votre série.'
+                : 'Simulez les conditions réelles avec chronomètre sur /20.'}
             </p>
           </div>
 
-          <div className="flex items-center gap-6 shrink-0 border-t border-white/15 pt-3 sm:border-t-0 sm:pt-0">
-            <div>
-              <p className="font-mono-num text-2xl font-bold text-[#F2D79A] tabular-nums">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-medium text-[#E4F1EC] tabular-nums shrink-0">
+            <span>
+              <strong className="font-mono-num text-sm font-bold text-[#F2D79A]">
                 {quizzes.length}
-              </p>
-              <p className="text-[11px] text-[#E1EFE7]/80">Quiz partagés</p>
-            </div>
-            <div>
-              <p className="font-mono-num text-2xl font-bold text-[#FFFEFA] tabular-nums">
+              </strong>{' '}
+              quiz partagés
+            </span>
+            <span aria-hidden="true" className="opacity-50">
+              ·
+            </span>
+            <span>
+              <strong className="font-mono-num text-sm font-bold text-[#FFFEFA]">
                 {exams.length}
-              </p>
-              <p className="text-[11px] text-[#E1EFE7]/80">Examens</p>
-            </div>
+              </strong>{' '}
+              examens
+            </span>
             {isAdmin && (
-              <div>
-                <p className="font-mono-num text-2xl font-bold text-[#52E588] tabular-nums">
-                  {questions.length}
-                </p>
-                <p className="text-[11px] text-[#E1EFE7]/80">QCM (Admin)</p>
-              </div>
+              <>
+                <span aria-hidden="true" className="opacity-50">
+                  ·
+                </span>
+                <span>
+                  <strong className="font-mono-num text-sm font-bold text-[#52E588]">
+                    {questions.length}
+                  </strong>{' '}
+                  QCM (Admin)
+                </span>
+              </>
             )}
           </div>
         </div>
@@ -248,7 +253,7 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
                       key={mod.id}
                       type="button"
                       onClick={() => onOpenBuilder({ moduleId: mod.id })}
-                      className="mc-card mc-card-hover flex min-h-[82px] w-full items-center gap-3.5 rounded-[22px] p-4 text-left"
+                      className="mc-card mc-card-hover flex min-h-[82px] w-full items-center gap-3.5 rounded-[22px] p-4 text-start"
                     >
                       <ModuleArtwork artworkKey={mod.artworkKey} code={mod.code} size="sm" />
                       <div className="min-w-0 flex-1">
@@ -289,7 +294,7 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
                     key={quiz.id}
                     type="button"
                     onClick={() => handleLaunchSavedQuiz(quiz)}
-                    className="mc-card mc-card-hover flex h-full flex-col justify-between rounded-[22px] p-4 text-left"
+                    className="mc-card mc-card-hover flex h-full flex-col justify-between rounded-[22px] p-4 text-start"
                   >
                     <div>
                       <p className="text-xs text-[var(--subtle)]">

@@ -100,14 +100,14 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
         aria-hidden="true"
       />
 
-      {/* Clean solid confirmation card — no decorations, no gradients, no centered text */}
+      {/* Clean solid confirmation card — Level 3 elevation */}
       <div
         role="alertdialog"
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={descId}
         dir={dir}
-        className={`relative z-10 w-full max-w-[420px] rounded-[24px] bg-[#FFFFFF] p-6 shadow-[0_20px_56px_rgba(0,0,0,0.20)] dark:bg-[#12261F] dark:shadow-[0_24px_60px_rgba(0,0,0,0.62)] ${
+        className={`elevation-3 relative z-10 w-full max-w-[420px] rounded-[24px] bg-[#FFFFFF] p-6 dark:bg-[#192923] ${
           isRtl ? 'text-right font-arabic' : 'text-left'
         }`}
       >

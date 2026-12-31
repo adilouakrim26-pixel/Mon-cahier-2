@@ -60,13 +60,24 @@ function mapModule(id: string, data: Record<string, unknown>): CourseModule {
 }
 
 function mapLesson(id: string, data: Record<string, unknown>): Lesson {
+  const fileName = safeText(data.fileName || data.filename);
   const rawType = safeText(data.contentType || data.type, 'summary').toLowerCase();
+  const chunkCountVal =
+    typeof data.chunkCount === 'number' ? data.chunkCount : Number(data.chunkCount) || 0;
+
   const contentType: ContentType =
-    rawType === 'pdf' || rawType === 'markdown' ? rawType : 'summary';
+    rawType.includes('pdf') ||
+    fileName.toLowerCase().endsWith('.pdf') ||
+    chunkCountVal > 0
+      ? 'pdf'
+      : rawType === 'markdown' || rawType === 'md'
+      ? 'markdown'
+      : 'summary';
 
   const rawSummary = safeText(
     data.summaryText ||
       data.summary ||
+      data.lessonSummary ||
       data.resumeText ||
       data.resume ||
       data.extractedText ||
@@ -74,6 +85,7 @@ function mapLesson(id: string, data: Record<string, unknown>): Lesson {
       data.markdownText ||
       data.content ||
       data.contentText ||
+      data.textContent ||
       data.lessonText ||
       data.fullText ||
       data.body ||
@@ -111,12 +123,12 @@ function mapLesson(id: string, data: Record<string, unknown>): Lesson {
     moduleId: safeText(data.moduleId || data.moduleCode),
     moduleTitle: safeText(data.moduleTitle || data.moduleName) || undefined,
     title: safeText(data.title || data.name, 'Leçon sans titre'),
-    fileName: safeText(data.fileName) || undefined,
+    fileName: fileName || undefined,
     contentType: safeUrl && !rawSummary ? 'pdf' : contentType,
     summaryText: rawSummary || undefined,
     driveUrl: safeUrl,
     pageCount: typeof data.pageCount === 'number' ? data.pageCount : Number(data.pageCount) || undefined,
-    chunkCount: typeof data.chunkCount === 'number' ? data.chunkCount : Number(data.chunkCount) || undefined,
+    chunkCount: chunkCountVal > 0 ? chunkCountVal : undefined,
     sizeBytes: typeof data.sizeBytes === 'number' ? data.sizeBytes : Number(data.sizeBytes) || undefined,
     sourceType: safeText(data.sourceType) || undefined,
     keywords: safeStringArray(data.keywords),

@@ -14,6 +14,7 @@ import type { ActiveQuizSession, Question } from '../types';
 import { parseExplanation } from '../lib/explanations';
 import { formatCountdown, formatMoroccanGrade, indexToLetter } from '../lib/sanitize';
 import { ConfirmDialog } from './ConfirmDialog';
+import { useKeyboardOpen } from '../hooks/useKeyboardOpen';
 import {
   clearQuizDraftAnswers,
   readQuizDraftAnswers,
@@ -72,6 +73,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
   const [secondsLeft, setSecondsLeft] = useState<number>(() =>
     session.isMockExam && session.durationMinutes ? session.durationMinutes * 60 : 0
   );
+  const keyboardOpen = useKeyboardOpen();
 
   // Debounce answer progress locally ONLY (0 Firestore writes mid-quiz!)
   useEffect(() => {
@@ -358,17 +360,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
               </div>
             )}
 
-            {!submitted ? (
-              <button
-                type="button"
-                onClick={() => void handleSubmit()}
-                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-[#D4AF6A] px-4 text-sm font-bold text-[#33260C] transition hover:opacity-92 whitespace-nowrap"
-              >
-                <Send className="h-4 w-4" />
-                <span className="hidden sm:inline">Corriger</span>
-                <span className="sm:hidden">Valider</span>
-              </button>
-            ) : (
+            {submitted && (
               <button
                 type="button"
                 onClick={handleRestart}
@@ -391,7 +383,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
       </header>
 
       {/* Main Quiz Stack (max-width: 820px centered) */}
-      <main className="mx-auto max-w-[820px] space-y-5 px-4 py-6 pb-20 sm:px-6">
+      <main className={`mx-auto max-w-[820px] space-y-5 px-4 py-6 sm:px-6 ${!submitted ? 'pb-28' : 'pb-16'}`}>
         {/* 4-Tier Semantic Score Summary Dashboard on Submit */}
         {submitted && (
           <section
@@ -840,41 +832,49 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
           );
         })}
 
-        {/* Bottom Submit / Exit Footer */}
-        <div className="pt-2">
-          {!submitted ? (
+        {/* Post-submit Review Footer */}
+        {submitted && (
+          <div className="grid grid-cols-1 gap-3 pt-2 sm:grid-cols-2">
+            <button
+              type="button"
+              onClick={requestRestart}
+              className="flex min-h-[52px] items-center justify-center gap-2 rounded-2xl border border-[var(--outline)] bg-[var(--surface)] px-5 text-sm font-semibold text-[var(--ink)] transition hover:border-[var(--primary)]"
+            >
+              <RotateCcw className="h-4 w-4" />
+              <span>Recommencer la série</span>
+            </button>
+            <button
+              type="button"
+              onClick={onExit}
+              className="flex min-h-[52px] items-center justify-center gap-2 rounded-2xl bg-[var(--primary)] px-5 text-sm font-semibold text-[var(--on-primary)] transition hover:opacity-92"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              <span>Retour à l’accueil</span>
+            </button>
+          </div>
+        )}
+      </main>
+
+      {/* Fixed Thumb-Zone Primary Action Bar while solving */}
+      {!submitted && !keyboardOpen && (
+        <div
+          style={{ paddingBottom: 'max(14px, env(safe-area-inset-bottom))' }}
+          className="elevation-bar fixed inset-x-0 bottom-0 z-30 border-t border-[var(--outline-soft)] bg-[var(--surface)]/95 px-4 pt-3 backdrop-blur-md"
+        >
+          <div className="mx-auto max-w-[820px]">
             <button
               type="button"
               onClick={requestSubmit}
-              className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-[var(--primary)] px-6 text-base font-bold text-[var(--on-primary)] shadow-md transition hover:opacity-92 active:scale-[0.99]"
+              className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[var(--primary)] px-6 text-base font-bold text-[var(--on-primary)] shadow-sm transition hover:opacity-92 active:scale-[0.99]"
             >
               <Send className="h-5 w-5" />
-              <span>
+              <span className="tabular-nums">
                 Soumettre et corriger ({answeredCount}/{total})
               </span>
             </button>
-          ) : (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <button
-                type="button"
-                onClick={requestRestart}
-                className="flex min-h-[52px] items-center justify-center gap-2 rounded-2xl border border-[var(--outline)] bg-[var(--surface)] px-5 text-sm font-semibold text-[var(--ink)] transition hover:border-[var(--primary)]"
-              >
-                <RotateCcw className="h-4 w-4" />
-                <span>Recommencer la série</span>
-              </button>
-              <button
-                type="button"
-                onClick={onExit}
-                className="flex min-h-[52px] items-center justify-center gap-2 rounded-2xl bg-[var(--primary)] px-5 text-sm font-semibold text-[var(--on-primary)] transition hover:opacity-92"
-              >
-                <ArrowLeft className="h-4 w-4" />
-                <span>Retour à l’accueil</span>
-              </button>
-            </div>
-          )}
+          </div>
         </div>
-      </main>
+      )}
 
       <ConfirmDialog
         open={confirmKind === 'exit'}

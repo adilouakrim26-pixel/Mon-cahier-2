@@ -240,6 +240,28 @@ export async function updateLessonModule(
   });
 }
 
+export async function renameLessonTitle(lessonId: string, nextTitle: string): Promise<void> {
+  const clean = nextTitle.trim().slice(0, 220);
+  if (!clean) return;
+  await updateDoc(doc(db, 'lessons', lessonId), {
+    title: clean,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function renameModuleTitle(moduleId: string, nextTitle: string): Promise<void> {
+  const clean = nextTitle.trim().slice(0, 220);
+  if (!clean) return;
+  await updateDoc(doc(db, 'modules', moduleId), {
+    title: clean,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function deleteModuleById(moduleId: string): Promise<void> {
+  await deleteDoc(doc(db, 'modules', moduleId));
+}
+
 export async function deleteLessonWithChunks(lessonId: string): Promise<void> {
   try {
     const chunksSnap = await getDocs(query(collection(db, 'lessons', lessonId, 'chunks'), limit(400)));

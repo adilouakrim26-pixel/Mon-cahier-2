@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { NavTab, UserProfile } from '../types';
 import { useScrollDirection } from '../hooks/useScrollDirection';
+import { useKeyboardOpen } from '../hooks/useKeyboardOpen';
 import { IOSInstallHint } from './IOSInstallHint';
 
 interface NavigationShellProps {
@@ -47,6 +48,8 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
 }) => {
   const [showIOS, setShowIOS] = useState(false);
   const headerHidden = useScrollDirection(64);
+  const keyboardOpen = useKeyboardOpen();
+  const isRtl = typeof document !== 'undefined' && document.documentElement.dir === 'rtl';
 
   // Exact requested order: Cours -> Exercices -> Polycop -> (Admin)
   const navItems: {
@@ -78,13 +81,13 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
 
   return (
     <div className="min-h-dvh bg-[var(--bg)] text-[var(--ink)]">
-      {/* Desktop Fixed Left Solid Sidebar (>= 1024px) */}
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-[264px] flex-col border-r border-[var(--outline-soft)] bg-[var(--surface)] shadow-[2px_0_16px_rgba(6,50,38,0.04)] dark:shadow-[2px_0_24px_rgba(0,0,0,0.35)] lg:flex">
+      {/* Desktop Fixed Start Solid Sidebar (>= 1024px) */}
+      <aside className="fixed inset-y-0 start-0 z-40 hidden w-[264px] flex-col border-e border-[var(--outline-soft)] bg-[var(--surface)] shadow-[2px_0_16px_rgba(6,50,38,0.04)] dark:shadow-[2px_0_24px_rgba(0,0,0,0.35)] lg:flex">
         <div className="flex h-full flex-col px-4 py-6">
           <button
             type="button"
             onClick={() => onSelectTab('modules')}
-            className="flex items-center gap-3 rounded-2xl px-2 py-1.5 text-left transition hover:bg-[var(--primary-soft)]/50"
+            className="flex items-center gap-3 rounded-2xl px-2 py-1.5 text-start transition hover:bg-[var(--primary-soft)]/50"
           >
             <img
               src="/icon.svg"
@@ -302,7 +305,7 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
 
       {/* Offline Banner */}
       {!isOnline && (
-        <div className="lg:pl-[264px]">
+        <div className="lg:ps-[264px]">
           <div className="mx-auto max-w-[1180px] px-4 pt-3 sm:px-6 lg:px-8">
             <div className="flex items-center gap-2.5 rounded-2xl border border-[var(--warning)]/40 bg-[var(--warning-soft)] px-4 py-2.5 text-xs font-semibold text-[var(--warning)]">
               <WifiOff className="h-4 w-4 shrink-0" />
@@ -313,30 +316,31 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
       )}
 
       {/* Main Content Area */}
-      <main className="lg:pl-[264px]">
+      <main className="lg:ps-[264px]">
         <div className="mx-auto w-full max-w-[1180px] px-4 pt-4 pb-32 sm:px-6 sm:pb-12 lg:px-8 lg:py-7">
           {children}
         </div>
       </main>
 
-      {/* Mobile Floating Frosted Milk-Glass Capsule (glass look, ZERO readable text behind it) */}
-      <nav
-        aria-label="Navigation mobile"
-        style={{
-          bottom: 'max(14px, env(safe-area-inset-bottom))',
-        }}
-        className="frosted-glass-nav fixed inset-x-4 z-40 h-[66px] rounded-[33px] p-1.5 sm:hidden"
-      >
-        <div className="relative flex h-full w-full items-center">
-          {/* Smooth sliding glass pill indicator */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-y-0 left-0 rounded-[27px] bg-[var(--primary-soft)] shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] ring-1 ring-[var(--primary)]/15 transition-transform duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]"
-            style={{
-              width: `${100 / navItems.length}%`,
-              transform: `translate3d(${activeIdx * 100}%, 0, 0)`,
-            }}
-          />
+      {/* Mobile Floating Frosted Milk-Glass Capsule (hidden automatically when virtual keyboard is open) */}
+      {!keyboardOpen && (
+        <nav
+          aria-label="Navigation mobile"
+          style={{
+            bottom: 'max(14px, env(safe-area-inset-bottom))',
+          }}
+          className="frosted-glass-nav fixed inset-x-4 z-40 h-[66px] rounded-[33px] p-1.5 sm:hidden"
+        >
+          <div className="relative flex h-full w-full items-center">
+            {/* Smooth sliding glass pill indicator (RTL & LTR safe) */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 start-0 rounded-[27px] bg-[var(--primary-soft)] shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] ring-1 ring-[var(--primary)]/15 transition-transform duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]"
+              style={{
+                width: `${100 / navItems.length}%`,
+                transform: `translate3d(${isRtl ? -activeIdx * 100 : activeIdx * 100}%, 0, 0)`,
+              }}
+            />
 
           {navItems.map((item) => {
             const Icon = item.icon;
@@ -363,8 +367,9 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
               </button>
             );
           })}
-        </div>
-      </nav>
+          </div>
+        </nav>
+      )}
 
       {showIOS && <IOSInstallHint onClose={() => setShowIOS(false)} />}
     </div>
