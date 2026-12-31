@@ -7,7 +7,6 @@ import {
   ArrowUp,
   ArrowUpToLine,
   CheckCircle2,
-  Circle,
   ClipboardCheck,
   Download,
   Edit3,
@@ -18,7 +17,6 @@ import {
   RotateCcw,
   Search,
   Share2,
-  Star,
   Trash2,
   X,
 } from 'lucide-react';
@@ -42,6 +40,7 @@ import { MoveModuleDialog, RenameDialog } from './AdminQuickModals';
 import { SafeMarkdown } from './SafeMarkdown';
 import { PdfReader } from './PdfReader';
 import { PolycopA4Builder } from './PolycopA4Builder';
+import { InstallMotionIcon, TriSpinLoader, VerifyCheckIcon } from './MicroMotions';
 
 interface PolycopsViewProps {
   modules: CourseModule[];
@@ -53,7 +52,6 @@ interface PolycopsViewProps {
   openReaderOnMount?: boolean;
   directBuilderTrigger?: number;
   lessonQuestionCounts: Map<string, number>;
-  favoriteLessonIds: Set<string>;
   reorderHintSeen: boolean;
   hasCustomLessonOrderForModule: (moduleId: string) => boolean;
   applyLessonOrder: (moduleId: string, moduleLessons: Lesson[]) => Lesson[];
@@ -65,7 +63,6 @@ interface PolycopsViewProps {
     action: 'top' | 'up' | 'down'
   ) => void;
   onResetLessonsOrderForModule: (moduleId: string) => void;
-  onToggleFavoriteLesson: (lessonId: string) => void;
   onDismissReorderHint: () => void;
   onConsumeInitialLesson?: () => void;
   onLessonOpen?: (lessonId: string) => void;
@@ -86,14 +83,12 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
   openReaderOnMount = false,
   directBuilderTrigger = 0,
   lessonQuestionCounts,
-  favoriteLessonIds,
   reorderHintSeen,
   hasCustomLessonOrderForModule,
   applyLessonOrder,
   onCommitLessonOrder,
   onMoveLessonByStep,
   onResetLessonsOrderForModule,
-  onToggleFavoriteLesson,
   onDismissReorderHint,
   onConsumeInitialLesson,
   onLessonOpen,
@@ -109,13 +104,15 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
       : 'builder'
   );
   const [search, setSearch] = useState('');
-  const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [activeLessonId, setActiveLessonId] = useState<string | null>(initialLessonId || null);
   const [mobileShowReader, setMobileShowReader] = useState(
     Boolean(openReaderOnMount && initialLessonId)
   );
   const [readerTab, setReaderTab] = useState<'summary' | 'pdf'>('pdf');
   const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [justToggledId, setJustToggledId] = useState<string | null>(null);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [justDownloadedId, setJustDownloadedId] = useState<string | null>(null);
   const [focusFullscreen, setFocusFullscreen] = useState(false);
   const [cachedOfflineIds, setCachedOfflineIds] = useState<Set<string>>(new Set());
 
@@ -190,8 +187,7 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
   );
 
   const isInsideSingleModule = Boolean(selectedModuleId && selectedModuleId !== 'all');
-  const reorderAllowed =
-    isInsideSingleModule && !search.trim() && !favoritesOnly;
+  const reorderAllowed = isInsideSingleModule && !search.trim();
 
   const filteredLessons = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -201,7 +197,6 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
         const matchesSmart = selectedModule ? lessonMatchesModule(lesson, selectedModule) : false;
         if (!matchesDirect && !matchesSmart) return false;
       }
-      if (favoritesOnly && !favoriteLessonIds.has(lesson.id)) return false;
       if (!q) return true;
       const haystack = [lesson.title, lesson.moduleTitle, lesson.fileName, ...lesson.keywords]
         .filter(Boolean)
@@ -221,8 +216,6 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
     selectedModuleId,
     selectedModule,
     isInsideSingleModule,
-    favoritesOnly,
-    favoriteLessonIds,
     search,
     applyLessonOrder,
   ]);
@@ -337,22 +330,37 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
     setTogglingId(lessonId);
     try {
       await onToggleComplete(lessonId, !currentlyDone);
+      if (!currentlyDone) {
+        setJustToggledId(lessonId);
+        window.setTimeout(() => {
+          setJustToggledId((prev) => (prev === lessonId ? null : prev));
+        }, 900);
+      }
     } finally {
       setTogglingId(null);
     }
   };
 
   const handleDownloadOffline = async (lesson: Lesson) => {
+    setDownloadingId(lesson.id);
     onNotify?.('Enregistrement hors ligne en cours…');
-    const res = await cacheLessonForOffline(lesson);
-    if (res.ok) {
-      setCachedOfflineIds((prev) => {
-        const next = new Set(prev);
-        next.add(lesson.id);
-        return next;
-      });
+    try {
+      const res = await cacheLessonForOffline(lesson);
+      if (res.ok) {
+        setCachedOfflineIds((prev) => {
+          const next = new Set(prev);
+          next.add(lesson.id);
+          return next;
+        });
+        setJustDownloadedId(lesson.id);
+        window.setTimeout(() => {
+          setJustDownloadedId((prev) => (prev === lesson.id ? null : prev));
+        }, 1200);
+      }
+      onNotify?.(res.message);
+    } finally {
+      setDownloadingId(null);
     }
-    onNotify?.(res.message);
   };
 
   const handleShareLesson = async (lesson: Lesson) => {
@@ -409,7 +417,6 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
 
   const buildLessonMenuItems = (lesson: Lesson, idx: number): PopoverMenuItem[] => {
     const done = completedLessonIds.has(lesson.id);
-    const isFav = favoriteLessonIds.has(lesson.id);
     const qCount = lessonQuestionCounts.get(lesson.id) || 0;
     const hasPdf = Boolean(
       sanitizeExternalUrl(lesson.driveUrl) ||
@@ -429,22 +436,13 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
       });
     }
 
-    studentItems.push(
-      {
-        id: 'complete',
-        label: done ? 'Marquer comme non terminé' : 'Marquer comme terminé',
-        icon: CheckCircle2,
-        active: done,
-        onSelect: () => void handleToggle(lesson.id, done),
-      },
-      {
-        id: 'fav',
-        label: isFav ? 'Retirer des favoris' : 'Ajouter aux favoris',
-        icon: Star,
-        active: isFav,
-        onSelect: () => onToggleFavoriteLesson(lesson.id),
-      }
-    );
+    studentItems.push({
+      id: 'complete',
+      label: done ? 'Marquer comme non terminé' : 'Marquer comme terminé',
+      icon: CheckCircle2,
+      active: done,
+      onSelect: () => void handleToggle(lesson.id, done),
+    });
 
     if (reorderAllowed && filteredLessons.length > 1) {
       studentItems.push(
@@ -645,51 +643,30 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
           <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
             {/* Left Framed Lesson Cards */}
             <section className={`space-y-2.5 ${mobileShowReader ? 'hidden lg:block' : 'block'}`}>
-              {/* Search + Favorites filter */}
-              <div className="flex items-center gap-2">
-                <div className="relative flex-1">
-                  <Search
-                    className="pointer-events-none absolute top-1/2 start-3.5 h-4 w-4 -translate-y-1/2 text-[var(--subtle)]"
-                    aria-hidden="true"
-                  />
-                  <input
-                    type="search"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Filtrer les cours…"
-                    aria-label="Filtrer les cours"
-                    className="min-h-[46px] w-full rounded-2xl border border-[var(--outline)] bg-[var(--surface)] pe-8 ps-10 text-sm text-[var(--ink)] placeholder:text-[var(--subtle)] outline-none focus:border-[var(--primary)]"
-                  />
-                  {search && (
-                    <button
-                      type="button"
-                      onClick={() => setSearch('')}
-                      aria-label="Effacer le filtre"
-                      className="absolute top-1/2 end-1.5 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-[var(--subtle)] hover:text-[var(--ink)]"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setFavoritesOnly((prev) => !prev)}
-                  aria-pressed={favoritesOnly}
-                  aria-label="Afficher uniquement les cours favoris"
-                  className={`inline-flex min-h-[46px] shrink-0 items-center gap-1.5 rounded-2xl border px-3 text-xs font-bold transition whitespace-nowrap ${
-                    favoritesOnly
-                      ? 'border-[var(--gold)] bg-[var(--gold-soft)] text-[var(--gold-ink)]'
-                      : 'border-[var(--outline)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--ink)]'
-                  }`}
-                >
-                  <Star
-                    className={`h-4 w-4 ${
-                      favoritesOnly ? 'fill-current text-[var(--gold)]' : 'text-[var(--gold)]'
-                    }`}
-                  />
-                  <span className="hidden sm:inline">Favoris</span>
-                </button>
+              {/* Search bar */}
+              <div className="relative">
+                <Search
+                  className="pointer-events-none absolute top-1/2 start-3.5 h-4 w-4 -translate-y-1/2 text-[var(--subtle)]"
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Filtrer les cours…"
+                  aria-label="Filtrer les cours"
+                  className="min-h-[46px] w-full rounded-2xl border border-[var(--outline)] bg-[var(--surface)] pe-8 ps-10 text-sm text-[var(--ink)] placeholder:text-[var(--subtle)] outline-none focus:border-[var(--primary)]"
+                />
+                {search && (
+                  <button
+                    type="button"
+                    onClick={() => setSearch('')}
+                    aria-label="Effacer le filtre"
+                    className="absolute top-1/2 end-1.5 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-[var(--subtle)] hover:text-[var(--ink)]"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
 
               {/* First-time discreet gesture hint when inside a module */}
@@ -714,19 +691,16 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
                 {filteredLessons.length === 0 ? (
                   <div className="mc-card rounded-2xl p-6 text-center text-sm text-[var(--subtle)]">
                     <p>
-                      {favoritesOnly
-                        ? 'Aucun cours favori dans cette vue.'
-                        : lessons.length === 0
+                      {lessons.length === 0
                         ? 'Aucune leçon chargée pour le moment.'
                         : 'Aucune leçon ne correspond à ce filtre.'}
                     </p>
-                    {lessons.length > 0 && (selectedModuleId !== 'all' || favoritesOnly || search) && (
+                    {lessons.length > 0 && (selectedModuleId !== 'all' || search) && (
                       <button
                         type="button"
                         onClick={() => {
                           onChangeModuleId('all');
                           setSearch('');
-                          setFavoritesOnly(false);
                         }}
                         className="mt-3 inline-flex min-h-[42px] items-center justify-center rounded-xl bg-[var(--primary)] px-4 text-xs font-semibold text-[var(--on-primary)]"
                       >
@@ -738,7 +712,6 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
                   filteredLessons.map((lesson, idx) => {
                     const selected = lesson.id === activeLessonId;
                     const done = completedLessonIds.has(lesson.id);
-                    const isFav = favoriteLessonIds.has(lesson.id);
                     const lessonHasPdf = Boolean(
                       sanitizeExternalUrl(lesson.driveUrl) ||
                         (lesson.chunkCount && lesson.chunkCount > 0) ||
@@ -778,11 +751,11 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
                               aria-label={done ? 'Marquer comme non terminé' : 'Marquer comme terminé'}
                               className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition active:scale-90"
                             >
-                              {done ? (
-                                <CheckCircle2 className="h-5 w-5 text-[var(--success)]" />
-                              ) : (
-                                <Circle className="h-5 w-5 text-[var(--outline)] hover:text-[var(--primary)]" />
-                              )}
+                              <VerifyCheckIcon
+                                size={20}
+                                done={done}
+                                animate={justToggledId === lesson.id}
+                              />
                             </button>
 
                             <button
@@ -793,17 +766,9 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
                               }}
                               className="min-w-0 flex-1 text-start"
                             >
-                              <div className="flex items-start gap-1.5">
-                                <p className="min-w-0 flex-1 text-[14px] font-semibold leading-snug text-[var(--ink)]">
-                                  {lesson.title}
-                                </p>
-                                {isFav && (
-                                  <Star
-                                    className="mt-0.5 h-3.5 w-3.5 shrink-0 fill-[var(--gold)] text-[var(--gold)]"
-                                    aria-label="Cours favori"
-                                  />
-                                )}
-                              </div>
+                              <p className="text-[14px] font-semibold leading-snug text-[var(--ink)]">
+                                {lesson.title}
+                              </p>
                               <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] text-[var(--subtle)]">
                                 <span className="font-mono-num font-semibold text-[var(--primary)]">
                                   {String(idx + 1).padStart(2, '0')}
@@ -892,26 +857,28 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
                       </p>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => onToggleFavoriteLesson(activeLesson.id)}
-                      aria-label={
-                        favoriteLessonIds.has(activeLesson.id)
-                          ? 'Retirer des favoris'
-                          : 'Ajouter aux favoris'
-                      }
-                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition active:scale-95 ${
-                        favoriteLessonIds.has(activeLesson.id)
-                          ? 'border-[var(--gold)]/60 bg-[var(--gold-soft)] text-[var(--gold)]'
-                          : 'border-[var(--outline)]/70 bg-[var(--bg)] text-[var(--muted)]'
-                      }`}
-                    >
-                      <Star
-                        className={`h-4 w-4 ${
-                          favoriteLessonIds.has(activeLesson.id) ? 'fill-current' : ''
-                        }`}
-                      />
-                    </button>
+                    {hasPdfAvailable && !cachedOfflineIds.has(activeLesson.id) && (
+                      <button
+                        type="button"
+                        onClick={() => void handleDownloadOffline(activeLesson)}
+                        disabled={downloadingId === activeLesson.id}
+                        aria-label="Télécharger pour lecture hors ligne"
+                        title="Enregistrer hors ligne"
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--outline)]/70 bg-[var(--bg)] text-[var(--muted)] transition active:scale-95 disabled:opacity-60"
+                      >
+                        <InstallMotionIcon
+                          size={17}
+                          status={
+                            downloadingId === activeLesson.id
+                              ? 'downloading'
+                              : justDownloadedId === activeLesson.id
+                              ? 'done'
+                              : 'idle'
+                          }
+                          animateDone={justDownloadedId === activeLesson.id}
+                        />
+                      </button>
+                    )}
 
                     <button
                       type="button"
@@ -924,7 +891,11 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
                           : 'border-[var(--outline)]/70 bg-[var(--bg)] text-[var(--muted)]'
                       }`}
                     >
-                      <CheckCircle2 className="h-4.5 w-4.5" />
+                      <VerifyCheckIcon
+                        size={18}
+                        done={activeIsDone}
+                        animate={justToggledId === activeLesson.id}
+                      />
                     </button>
 
                     <button
@@ -980,7 +951,11 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
                     {readerTab === 'pdf' && hasPdfAvailable ? (
                       pdfLoading ? (
                         <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-                          <div className="h-8 w-8 animate-spin rounded-full border-2 border-[var(--primary)] border-t-transparent" />
+                          <TriSpinLoader
+                            size={28}
+                            label="Ouverture du PDF intégré"
+                            className="text-[var(--primary)]"
+                          />
                           <p className="text-sm font-semibold text-[var(--ink)]">
                             Ouverture du PDF intégré…
                           </p>

@@ -1,20 +1,19 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { CourseModule, Lesson } from '../types';
+import type { AvatarPresetId } from '../lib/avatars';
 
 export interface PersonalPreferencesState {
   moduleOrder: string[];
   lessonOrderByModule: Record<string, string[]>;
-  favoriteModuleIds: string[];
-  favoriteLessonIds: string[];
   reorderHintSeen: boolean;
+  avatarId: AvatarPresetId;
 }
 
 const EMPTY_PREFS: PersonalPreferencesState = {
   moduleOrder: [],
   lessonOrderByModule: {},
-  favoriteModuleIds: [],
-  favoriteLessonIds: [],
   reorderHintSeen: false,
+  avatarId: 'auto',
 };
 
 function storageKey(uid: string): string {
@@ -33,9 +32,8 @@ function readPrefs(uid: string): PersonalPreferencesState {
         parsed.lessonOrderByModule && typeof parsed.lessonOrderByModule === 'object'
           ? parsed.lessonOrderByModule
           : {},
-      favoriteModuleIds: Array.isArray(parsed.favoriteModuleIds) ? parsed.favoriteModuleIds : [],
-      favoriteLessonIds: Array.isArray(parsed.favoriteLessonIds) ? parsed.favoriteLessonIds : [],
       reorderHintSeen: Boolean(parsed.reorderHintSeen),
+      avatarId: typeof parsed.avatarId === 'string' && parsed.avatarId ? (parsed.avatarId as AvatarPresetId) : 'auto',
     };
   } catch {
     return EMPTY_PREFS;
@@ -68,7 +66,7 @@ export function reorderIds(ids: string[], fromIndex: number, toIndex: number): s
 }
 
 /**
- * Stores strictly personal per-student ordering, favorites, and one-time gesture hint state
+ * Stores strictly personal per-student ordering, selected avatar, and one-time gesture hint state
  * on this user's profile key — never altering canonical Firestore order or other students.
  */
 export function usePersonalPreferences(uid: string) {
@@ -87,15 +85,6 @@ export function usePersonalPreferences(uid: string) {
       });
     },
     [uid]
-  );
-
-  const favoriteModuleSet = useMemo(
-    () => new Set(prefs.favoriteModuleIds),
-    [prefs.favoriteModuleIds]
-  );
-  const favoriteLessonSet = useMemo(
-    () => new Set(prefs.favoriteLessonIds),
-    [prefs.favoriteLessonIds]
   );
 
   const applyModuleOrder = useCallback(
@@ -211,32 +200,17 @@ export function usePersonalPreferences(uid: string) {
     [updateAndSave]
   );
 
-  const toggleFavoriteModule = useCallback(
-    (moduleId: string) => {
-      updateAndSave((prev) => {
-        const exists = prev.favoriteModuleIds.includes(moduleId);
-        return {
-          ...prev,
-          favoriteModuleIds: exists
-            ? prev.favoriteModuleIds.filter((id) => id !== moduleId)
-            : [...prev.favoriteModuleIds, moduleId],
-        };
-      });
-    },
-    [updateAndSave]
-  );
+  const resetAllOrders = useCallback(() => {
+    updateAndSave((prev) => ({
+      ...prev,
+      moduleOrder: [],
+      lessonOrderByModule: {},
+    }));
+  }, [updateAndSave]);
 
-  const toggleFavoriteLesson = useCallback(
-    (lessonId: string) => {
-      updateAndSave((prev) => {
-        const exists = prev.favoriteLessonIds.includes(lessonId);
-        return {
-          ...prev,
-          favoriteLessonIds: exists
-            ? prev.favoriteLessonIds.filter((id) => id !== lessonId)
-            : [...prev.favoriteLessonIds, lessonId],
-        };
-      });
+  const setAvatarId = useCallback(
+    (avatarId: AvatarPresetId) => {
+      updateAndSave((prev) => ({ ...prev, avatarId }));
     },
     [updateAndSave]
   );
@@ -245,11 +219,13 @@ export function usePersonalPreferences(uid: string) {
     updateAndSave((prev) => (prev.reorderHintSeen ? prev : { ...prev, reorderHintSeen: true }));
   }, [updateAndSave]);
 
+  const hasCustomLessonOrder = Object.keys(prefs.lessonOrderByModule).length > 0;
+
   return {
     prefs,
-    favoriteModuleSet,
-    favoriteLessonSet,
+    avatarId: prefs.avatarId,
     hasCustomModuleOrder: prefs.moduleOrder.length > 0,
+    hasAnyCustomOrder: prefs.moduleOrder.length > 0 || hasCustomLessonOrder,
     hasCustomLessonOrderForModule: (moduleId: string) =>
       Boolean(moduleId && prefs.lessonOrderByModule[moduleId]?.length),
     applyModuleOrder,
@@ -260,8 +236,8 @@ export function usePersonalPreferences(uid: string) {
     moveLessonByStep,
     resetModuleOrder,
     resetLessonsOrderForModule,
-    toggleFavoriteModule,
-    toggleFavoriteLesson,
+    resetAllOrders,
+    setAvatarId,
     dismissReorderHint,
   };
 }

@@ -25,6 +25,7 @@ import {
   type MatchSource,
 } from '../../lib/smartClassifier';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { TriSpinLoader } from '../MicroMotions';
 
 interface AdminImporterTabProps {
   adminUid: string;
@@ -442,11 +443,7 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
           className="mt-4 flex min-h-[56px] w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[var(--primary)]/45 bg-[var(--primary-soft)]/50 px-5 text-sm font-bold text-[var(--primary)] transition hover:bg-[var(--primary-soft)] disabled:opacity-60"
         >
           {analyzing ? (
-            <span className="mc-elastic-dots" aria-hidden="true">
-              <span />
-              <span />
-              <span />
-            </span>
+            <TriSpinLoader size={17} />
           ) : (
             <Upload className="h-4.5 w-4.5" />
           )}
@@ -759,11 +756,7 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
               className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[var(--primary)] px-4 text-sm font-bold text-[var(--on-primary)] transition active:scale-[0.99] disabled:opacity-55"
             >
               {busy ? (
-                <span className="mc-elastic-dots" aria-hidden="true">
-                  <span />
-                  <span />
-                  <span />
-                </span>
+                <TriSpinLoader size={17} />
               ) : (
                 <Upload className="h-4 w-4" />
               )}

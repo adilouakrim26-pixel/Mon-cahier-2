@@ -5,9 +5,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
-  Download,
   Eye,
-  FileText,
   Minus,
   Printer,
   Share2,
@@ -23,6 +21,12 @@ import {
 } from '../lib/polycopPdfBuilder';
 import { useBackHandler } from '../hooks/useBackHandler';
 import { PdfReader } from './PdfReader';
+import {
+  InstallMotionIcon,
+  StepsDots,
+  TriSpinLoader,
+  VerifyCheckIcon,
+} from './MicroMotions';
 
 interface PolycopA4BuilderProps {
   modules: CourseModule[];
@@ -78,6 +82,7 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
   const [progress, setProgress] = useState<PolycopBuildProgress | null>(null);
   const [buildError, setBuildError] = useState<string | null>(null);
   const [builtResult, setBuiltResult] = useState<PolycopBuildResult | null>(null);
+  const [justBuilt, setJustBuilt] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [printing, setPrinting] = useState(false);
 
@@ -170,6 +175,8 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
         setBuiltResult(null);
       } else {
         setBuiltResult(res);
+        setJustBuilt(true);
+        window.setTimeout(() => setJustBuilt(false), 1400);
       }
     } catch (err) {
       setBuildError(
@@ -247,6 +254,16 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
     }
     handleDownload(res);
   };
+
+  const stageIndex = !progress
+    ? 0
+    : progress.stage === 'loading'
+    ? 0
+    : progress.stage === 'toc'
+    ? 1
+    : progress.stage === 'cover'
+    ? 2
+    : 3;
 
   const progressText = (() => {
     if (!progress) return 'Générer Polycop A4 (PDF)';
@@ -472,7 +489,14 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
         {/* Action Summary & Generate CTA */}
         <div className="mt-4 flex flex-col gap-3 rounded-2xl border border-[var(--outline-soft)] bg-[var(--bg)]/70 p-3.5 sm:flex-row sm:items-center sm:justify-between">
           <div className="text-xs font-semibold text-[var(--ink)] tabular-nums">
-            {selectedLessonsList.length > 0 ? (
+            {building && progress ? (
+              <div className="flex items-center gap-2.5">
+                <StepsDots total={4} current={stageIndex} className="text-[var(--primary)]" />
+                <span className="text-[11px] font-semibold text-[var(--subtle)]">
+                  Étape {stageIndex + 1}/4
+                </span>
+              </div>
+            ) : selectedLessonsList.length > 0 ? (
               <span>
                 <strong className="text-[var(--primary)]">{selectedModulesCount} module(s)</strong> ·{' '}
                 <strong className="text-[var(--primary)]">
@@ -494,11 +518,7 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
             className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-2 rounded-2xl bg-[var(--primary)] px-5 text-sm font-bold text-[var(--on-primary)] shadow-sm transition active:scale-[0.98] disabled:opacity-50"
           >
             {building ? (
-              <span className="mc-elastic-dots" aria-hidden="true">
-                <span />
-                <span />
-                <span />
-              </span>
+              <TriSpinLoader size={18} />
             ) : (
               <Sparkles className="h-4 w-4 shrink-0 text-[#F2D79A]" />
             )}
@@ -518,7 +538,12 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="flex items-start gap-2.5">
                 <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--primary)] text-[#F2D79A]">
-                  <FileText className="h-4.5 w-4.5" />
+                  <VerifyCheckIcon
+                    size={20}
+                    done
+                    animate={justBuilt}
+                    className="!text-[#F2D79A]"
+                  />
                 </div>
                 <div>
                   <p className="text-sm font-bold text-[var(--ink)]">
@@ -560,7 +585,7 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
                 onClick={() => handleDownload(builtResult)}
                 className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[var(--outline)] bg-[var(--surface)] px-3 text-xs font-bold text-[var(--ink)] transition hover:border-[var(--primary)]"
               >
-                <Download className="h-4 w-4 shrink-0 text-[var(--primary)]" />
+                <InstallMotionIcon size={16} status="idle" className="text-[var(--primary)]" />
                 <span>Enregistrer PDF</span>
               </button>
 

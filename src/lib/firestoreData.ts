@@ -439,6 +439,27 @@ export async function toggleLessonCompletion(
   }
 }
 
+export async function updateUserProfileDetails(
+  uid: string,
+  updates: { displayName: string; track: string; email?: string }
+): Promise<{ displayName: string; initials: string; track: string }> {
+  const cleanName = safeText(updates.displayName, 'Étudiant UM6SS').slice(0, 60);
+  const cleanTrack = safeText(updates.track, 'IPS1').slice(0, 24);
+  const initials = computeInitials(cleanName, updates.email);
+  const path = `users/${uid}`;
+  try {
+    await updateDoc(doc(db, 'users', uid), {
+      displayName: cleanName,
+      initials,
+      track: cleanTrack,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+  return { displayName: cleanName, initials, track: cleanTrack };
+}
+
 export async function fetchUserAttempts(uid: string): Promise<AttemptRecord[]> {
   try {
     const snap = await getDocs(

@@ -22,6 +22,7 @@ import { AdminImporterTab } from './admin/AdminImporterTab';
 import { AdminPolycopTab } from './admin/AdminPolycopTab';
 import { AdminExamsTab } from './admin/AdminExamsTab';
 import { AdminManageTab } from './admin/AdminManageTab';
+import { TriSpinLoader } from './MicroMotions';
 
 type AdminSubTab = 'importer' | 'polycop' | 'examens' | 'ia' | 'gerer';
 
@@ -350,11 +351,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
             >
               {aiRunning ? (
                 <>
-                  <span className="mc-elastic-dots" aria-hidden="true">
-                    <span />
-                    <span />
-                    <span />
-                  </span>
+                  <TriSpinLoader size={17} />
                   <span>Génération de 20 QCU en cours…</span>
                 </>
               ) : (

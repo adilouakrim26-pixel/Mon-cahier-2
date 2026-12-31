@@ -3,7 +3,6 @@ import {
   ArrowDown,
   ArrowLeft,
   Check,
-  CheckCircle2,
   Clock,
   MinusCircle,
   RotateCcw,
@@ -15,6 +14,7 @@ import { parseExplanation } from '../lib/explanations';
 import { formatCountdown, formatMoroccanGrade, indexToLetter } from '../lib/sanitize';
 import { ConfirmDialog } from './ConfirmDialog';
 import { useKeyboardOpen } from '../hooks/useKeyboardOpen';
+import { LevelUpChevrons, VerifyCheckIcon } from './MicroMotions';
 import {
   clearQuizDraftAnswers,
   readQuizDraftAnswers,
@@ -66,6 +66,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
     return filtered;
   });
   const [submitted, setSubmitted] = useState(false);
+  const [justSubmitted, setJustSubmitted] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [activeCardIdx, setActiveCardIdx] = useState(0);
@@ -174,6 +175,8 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
     if (submittedRef.current) return;
     submittedRef.current = true;
     setSubmitted(true);
+    setJustSubmitted(true);
+    window.setTimeout(() => setJustSubmitted(false), 1400);
     setSaving(true);
     setSaveNotice(null);
 
@@ -427,8 +430,15 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
                   <p className="text-xs font-semibold tracking-wide text-white/80">
                     Bilan de la session
                   </p>
-                  <h2 className="mt-1 font-display text-2xl sm:text-3xl font-bold text-white">
-                    {tier.label}
+                  <h2 className="mt-1 flex items-center justify-center gap-2 font-display text-2xl sm:justify-start sm:text-3xl font-bold text-white">
+                    {percentScore >= 60 && (
+                      <LevelUpChevrons
+                        size={24}
+                        animate={justSubmitted}
+                        className="text-[#F5D892]"
+                      />
+                    )}
+                    <span>{tier.label}</span>
                   </h2>
                   <p className="mt-1 max-w-sm text-sm text-white/85">{tier.caption}</p>
                   <p className="mt-2 font-mono-num text-xl font-bold text-[#F5D892] tabular-nums">
@@ -497,7 +507,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
             </div>
 
             {saveNotice && (
-              <p className="mt-4 text-center text-xs text-white/80">
+              <p role="status" aria-live="polite" className="mt-4 text-center text-xs text-white/80">
                 {saving ? 'Enregistrement en cours…' : saveNotice}
               </p>
             )}
@@ -589,8 +599,13 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
                       </span>
                     )
                   ) : outcome === 'exact' ? (
-                    <span className="inline-flex items-center gap-1 rounded-lg bg-[var(--success-soft)] px-2.5 py-1 text-xs font-bold text-[var(--success)]">
-                      <CheckCircle2 className="h-3.5 w-3.5" />
+                    <span className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--success-soft)] px-2.5 py-1 text-xs font-bold text-[var(--success)]">
+                      <VerifyCheckIcon
+                        size={14}
+                        done
+                        animate={justSubmitted}
+                        withTicks={justSubmitted && percentScore >= 85}
+                      />
                       Exact
                     </span>
                   ) : outcome === 'wrong' ? (

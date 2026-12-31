@@ -12,6 +12,7 @@ import { uploadCourseLesson } from '../../lib/adminOps';
 import { formatFriendlyFirestoreError } from '../../lib/firebase';
 import { sanitizeExternalUrl } from '../../lib/sanitize';
 import { exportLessonsAsZip, unpackAndClassifyFiles } from '../../lib/smartClassifier';
+import { TriSpinLoader } from '../MicroMotions';
 
 interface AdminPolycopTabProps {
   adminUid: string;
@@ -168,11 +169,7 @@ export const AdminPolycopTab: React.FC<AdminPolycopTabProps> = ({
           className="mt-3.5 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-[var(--primary)] px-5 text-sm font-bold text-[var(--on-primary)] transition hover:opacity-92 disabled:opacity-60"
         >
           {uploading ? (
-            <span className="mc-elastic-dots" aria-hidden="true">
-              <span />
-              <span />
-              <span />
-            </span>
+            <TriSpinLoader size={17} />
           ) : (
             <Upload className="h-4 w-4" />
           )}
@@ -225,11 +222,7 @@ export const AdminPolycopTab: React.FC<AdminPolycopTabProps> = ({
         >
           {zipping ? (
             <>
-              <span className="mc-elastic-dots" aria-hidden="true">
-                <span />
-                <span />
-                <span />
-              </span>
+              <TriSpinLoader size={17} />
               <span>
                 Préparation {zipProgress ? `${zipProgress.done}/${zipProgress.total}` : '…'}
               </span>

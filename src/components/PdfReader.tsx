@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom';
 import {
   AlertCircle,
-  Download,
   ExternalLink,
   RotateCcw,
   X,
@@ -13,6 +12,7 @@ import * as pdfjsLib from 'pdfjs-dist';
 import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { sanitizeExternalUrl } from '../lib/sanitize';
 import { useBackHandler } from '../hooks/useBackHandler';
+import { InstallMotionIcon, TriSpinLoader } from './MicroMotions';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerSrc;
 
@@ -612,7 +612,7 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
           >
             {loading ? (
               <div className="flex h-full min-h-[300px] flex-col items-center justify-center gap-3">
-                <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#D4AF6A] border-t-transparent" />
+                <TriSpinLoader size={28} className="text-[#D4AF6A]" />
                 <p className="text-xs font-medium text-white/75">Ouverture du cours…</p>
               </div>
             ) : errorText ? (
@@ -680,7 +680,7 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
         >
           {loading ? (
             <div className="flex h-full min-h-[300px] flex-col items-center justify-center gap-3 p-6">
-              <div className="h-7 w-7 animate-spin rounded-full border-2 border-[var(--primary)] border-t-transparent" />
+              <TriSpinLoader size={26} className="text-[var(--primary)]" />
               <p className="text-xs font-medium text-[var(--subtle)]">
                 Chargement haute définition du cours…
               </p>
@@ -783,7 +783,7 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
                 aria-label="Télécharger le PDF"
                 className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--gold-soft)] text-[var(--gold-ink)] active:scale-95"
               >
-                <Download className="h-3.5 w-3.5" />
+                <InstallMotionIcon size={15} status="idle" />
               </button>
             </>
           ) : safeUrl ? (

@@ -32,6 +32,7 @@ import {
   saveAttemptAndProgress,
   saveDraftQuizProgress,
   toggleLessonCompletion,
+  updateUserProfileDetails,
 } from './lib/firestoreData';
 import {
   clearQuotaBackoff,
@@ -82,6 +83,8 @@ import { PolycopsView } from './components/PolycopsView';
 import { QcmHubView } from './components/QcmHubView';
 import { QuizPlayer } from './components/QuizPlayer';
 import { AdminView } from './components/AdminView';
+import { TriSpinLoader, VerifyCheckIcon } from './components/MicroMotions';
+import type { AvatarPresetId } from './lib/avatars';
 
 const METADATA_TTL_MS = 6 * 60 * 60 * 1000; // 6h silent refresh when version unchanged
 const FALLBACK_FULL_TTL_MS = 24 * 60 * 60 * 1000; // 24h fallback if app_config/sync absent
@@ -142,6 +145,8 @@ function MonCahierApp() {
   const [studentCount, setStudentCount] = useState<number | null>(null);
   const [dataLoading, setDataLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [syncConfirmed, setSyncConfirmed] = useState(false);
+  const syncConfirmedTimerRef = useRef<number | null>(null);
   const [loadErrors, setLoadErrors] = useState<string[]>([]);
   const [toast, setToast] = useState<{
     message: string;
@@ -531,6 +536,13 @@ function MonCahierApp() {
         if (countRes.status === 'fulfilled') setStudentCount(countRes.value);
 
         if (isManualSync) {
+          if (publicData.errors.length === 0) {
+            setSyncConfirmed(true);
+            if (syncConfirmedTimerRef.current) window.clearTimeout(syncConfirmedTimerRef.current);
+            syncConfirmedTimerRef.current = window.setTimeout(() => {
+              setSyncConfirmed(false);
+            }, 1800);
+          }
           showToast(
             publicData.errors.length > 0
               ? 'Synchronisation partielle — certaines collections ont échoué.'
@@ -729,6 +741,59 @@ function MonCahierApp() {
     }
   };
 
+  const handleUpdateProfile = useCallback(
+    async (updates: { displayName: string; track: string; avatarId: AvatarPresetId }) => {
+      if (!user || !profile) return;
+      personalPrefs.setAvatarId(updates.avatarId);
+
+      const cleanName = updates.displayName.trim().slice(0, 60) || profile.displayName;
+      const cleanTrack = updates.track.trim().slice(0, 24) || 'IPS1';
+      const nextLocal: UserProfile = {
+        ...profile,
+        displayName: cleanName,
+        track: cleanTrack,
+        initials: cleanName
+          .split(/\s+/)
+          .filter(Boolean)
+          .slice(0, 2)
+          .map((w) => w[0]?.toUpperCase() || '')
+          .join('') || profile.initials,
+      };
+      setProfile(nextLocal);
+      void writeCachedProfile(nextLocal);
+
+      if (!navigator.onLine) {
+        showToast('Profil mis à jour localement (synchronisation en attente).');
+        return;
+      }
+
+      try {
+        const saved = await updateUserProfileDetails(user.uid, {
+          displayName: cleanName,
+          track: cleanTrack,
+          email: profile.email || user.email || undefined,
+        });
+        const merged: UserProfile = {
+          ...nextLocal,
+          displayName: saved.displayName,
+          initials: saved.initials,
+          track: saved.track,
+        };
+        setProfile(merged);
+        void writeCachedProfile(merged);
+        showToast('Profil mis à jour.');
+      } catch (err) {
+        showToast(formatFriendlyFirestoreError(err));
+      }
+    },
+    [personalPrefs, profile, showToast, user]
+  );
+
+  const handleResetAllOrders = useCallback(() => {
+    personalPrefs.resetAllOrders();
+    showToast('Ordre personnalisé réinitialisé.');
+  }, [personalPrefs, showToast]);
+
   const openQuizBuilder = useCallback((opts?: { moduleId?: string; lessonId?: string }) => {
     setBuilderModuleId(opts?.moduleId);
     setBuilderLessonId(opts?.lessonId);
@@ -771,7 +836,7 @@ function MonCahierApp() {
       <div className="flex min-h-dvh items-center justify-center bg-[var(--bg)]">
         <div className="flex flex-col items-center gap-4">
           <img src="/icon.svg" alt="Mon Cahier" className="h-14 w-14 rounded-2xl shadow-md" />
-          <div className="h-6 w-6 animate-spin rounded-full border-2 border-[var(--primary)] border-t-transparent" />
+          <TriSpinLoader size={26} className="text-[var(--primary)]" />
         </div>
       </div>
     );
@@ -836,10 +901,12 @@ function MonCahierApp() {
         isAdmin={adminAccess}
         isOnline={isOnline}
         syncing={syncing}
+        syncConfirmed={syncConfirmed}
         onSync={() => void loadStudyData(user, true)}
         onOpenSettings={() => setSettingsOpen(true)}
         profile={profile}
         photoURL={user.photoURL}
+        avatarId={personalPrefs.avatarId}
         pwa={pwa}
       >
         {loadErrors.length > 0 && (
@@ -876,13 +943,9 @@ function MonCahierApp() {
             lastLesson={lastLesson}
             isAdmin={adminAccess}
             lessonQuestionCounts={lessonQuestionCounts}
-            favoriteModuleIds={personalPrefs.favoriteModuleSet}
-            favoriteLessonIds={personalPrefs.favoriteLessonSet}
             hasCustomModuleOrder={personalPrefs.hasCustomModuleOrder}
             hasCustomLessonOrderForModule={personalPrefs.hasCustomLessonOrderForModule}
             reorderHintSeen={personalPrefs.prefs.reorderHintSeen}
-            onToggleFavoriteModule={personalPrefs.toggleFavoriteModule}
-            onToggleFavoriteLesson={personalPrefs.toggleFavoriteLesson}
             onToggleLessonComplete={handleToggleLessonComplete}
             onCommitModuleOrder={(orderedIds) => personalPrefs.commitModuleOrder(orderedIds, true)}
             onMoveModuleByStep={personalPrefs.moveModuleByStep}
@@ -921,7 +984,6 @@ function MonCahierApp() {
             openReaderOnMount={openReaderOnJump}
             directBuilderTrigger={polycopDirectTick}
             lessonQuestionCounts={lessonQuestionCounts}
-            favoriteLessonIds={personalPrefs.favoriteLessonSet}
             reorderHintSeen={personalPrefs.prefs.reorderHintSeen}
             hasCustomLessonOrderForModule={personalPrefs.hasCustomLessonOrderForModule}
             applyLessonOrder={personalPrefs.applyLessonOrder}
@@ -930,7 +992,6 @@ function MonCahierApp() {
             }
             onMoveLessonByStep={personalPrefs.moveLessonByStep}
             onResetLessonsOrderForModule={personalPrefs.resetLessonsOrderForModule}
-            onToggleFavoriteLesson={personalPrefs.toggleFavoriteLesson}
             onDismissReorderHint={personalPrefs.dismissReorderHint}
             onConsumeInitialLesson={() => {
               setPendingLessonId(null);
@@ -985,6 +1046,7 @@ function MonCahierApp() {
         onClose={() => setSettingsOpen(false)}
         profile={profile}
         photoURL={user.photoURL}
+        avatarId={personalPrefs.avatarId}
         isAdmin={adminAccess}
         completedCount={completedLessonIds.size}
         totalLessons={lessons.length}
@@ -997,8 +1059,12 @@ function MonCahierApp() {
         onToggleLargeText={() => setLargeText((prev) => !prev)}
         motionEnabled={motionEnabled}
         onToggleMotion={() => setMotionEnabled((prev) => !prev)}
+        hasCustomOrder={personalPrefs.hasAnyCustomOrder}
+        onResetAllOrders={handleResetAllOrders}
         syncing={syncing}
+        syncConfirmed={syncConfirmed}
         onSync={() => void loadStudyData(user, true)}
+        onUpdateProfile={handleUpdateProfile}
         onSignOut={() => void handleSignOut()}
         pwa={pwa}
       />
@@ -1006,8 +1072,10 @@ function MonCahierApp() {
       {toast && (
         <div
           role="status"
-          className="fixed bottom-24 left-1/2 z-50 flex max-w-[calc(100vw-32px)] -translate-x-1/2 items-center gap-3 rounded-2xl border border-[#D4AF6A]/45 bg-[#063226] px-4 py-3 text-sm font-medium text-[#FFFEFA] shadow-xl sm:bottom-6"
+          aria-live="polite"
+          className="fixed bottom-24 left-1/2 z-50 flex max-w-[calc(100vw-32px)] -translate-x-1/2 items-center gap-2.5 rounded-2xl border border-[#D4AF6A]/45 bg-[#063226] px-4 py-3 text-sm font-medium text-[#FFFEFA] shadow-xl sm:bottom-6"
         >
+          <VerifyCheckIcon size={17} done animate className="!text-[#4BE38D]" />
           <span>{toast.message}</span>
           {toast.onUndo && (
             <button

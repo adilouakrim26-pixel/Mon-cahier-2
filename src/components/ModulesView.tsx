@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowDown,
@@ -10,7 +10,6 @@ import {
   Edit3,
   RotateCcw,
   Search,
-  Star,
   Trash2,
   X,
 } from 'lucide-react';
@@ -22,6 +21,7 @@ import { ActionPopoverMenu, type PopoverMenuItem } from './ActionPopoverMenu';
 import { ConfirmDialog } from './ConfirmDialog';
 import { RenameDialog } from './AdminQuickModals';
 import { ModuleArtwork } from './ModuleArtwork';
+import { GoalRing, MilestoneFlagIcon, VerifyCheckIcon } from './MicroMotions';
 
 interface ModulesViewProps {
   modules: CourseModule[];
@@ -30,13 +30,9 @@ interface ModulesViewProps {
   lastLesson: Lesson | null;
   isAdmin?: boolean;
   lessonQuestionCounts: Map<string, number>;
-  favoriteModuleIds: Set<string>;
-  favoriteLessonIds: Set<string>;
   hasCustomModuleOrder: boolean;
   hasCustomLessonOrderForModule: (moduleId: string) => boolean;
   reorderHintSeen: boolean;
-  onToggleFavoriteModule: (moduleId: string) => void;
-  onToggleFavoriteLesson: (lessonId: string) => void;
   onToggleLessonComplete: (lessonId: string, markDone: boolean) => Promise<void>;
   onCommitModuleOrder: (orderedIds: string[]) => void;
   onMoveModuleByStep: (orderedModules: CourseModule[], moduleId: string, action: 'top' | 'up' | 'down') => void;
@@ -58,13 +54,9 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
   lastLesson,
   isAdmin = false,
   lessonQuestionCounts,
-  favoriteModuleIds,
-  favoriteLessonIds,
   hasCustomModuleOrder,
   hasCustomLessonOrderForModule,
   reorderHintSeen,
-  onToggleFavoriteModule,
-  onToggleFavoriteLesson,
   onToggleLessonComplete,
   onCommitModuleOrder,
   onMoveModuleByStep,
@@ -79,7 +71,9 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
   onNotify,
 }) => {
   const [query, setQuery] = useState('');
-  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [justToggledLessonId, setJustToggledLessonId] = useState<string | null>(null);
+  const [justCompletedModuleId, setJustCompletedModuleId] = useState<string | null>(null);
+  const prevModuleCompleteRef = useRef<Map<string, boolean> | null>(null);
 
   // Admin modal state (only triggered if isAdmin is true)
   const [moduleToRename, setModuleToRename] = useState<CourseModule | null>(null);
@@ -97,6 +91,29 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
     return map;
   }, [lessons, completedLessonIds]);
 
+  // Detect real transition to 100% module completion (never replays when revisiting screen)
+  useEffect(() => {
+    const nextMap = new Map<string, boolean>();
+    let newlyCompleted: string | null = null;
+    for (const mod of modules) {
+      const c = lessonCounts.get(mod.id);
+      const isComplete = Boolean(c && c.total > 0 && c.done === c.total);
+      nextMap.set(mod.id, isComplete);
+      if (prevModuleCompleteRef.current !== null) {
+        const wasComplete = prevModuleCompleteRef.current.get(mod.id) ?? false;
+        if (!wasComplete && isComplete) {
+          newlyCompleted = mod.id;
+        }
+      }
+    }
+    prevModuleCompleteRef.current = nextMap;
+    if (newlyCompleted) {
+      setJustCompletedModuleId(newlyCompleted);
+      const t = window.setTimeout(() => setJustCompletedModuleId(null), 1100);
+      return () => window.clearTimeout(t);
+    }
+  }, [modules, lessonCounts]);
+
   const totalCompleted = useMemo(
     () => lessons.filter((l) => completedLessonIds.has(l.id)).length,
     [lessons, completedLessonIds]
@@ -106,41 +123,31 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
     lessons.length > 0 ? Math.round((totalCompleted / lessons.length) * 100) : 0;
 
   const trimmedQuery = query.trim().toLowerCase();
-  const filterActive = Boolean(trimmedQuery) || favoritesOnly;
-  const totalFavoritesCount = favoriteModuleIds.size + favoriteLessonIds.size;
+  const filterActive = Boolean(trimmedQuery);
 
   const filteredModules = useMemo(() => {
-    let list = modules;
-    if (favoritesOnly) {
-      list = list.filter((m) => favoriteModuleIds.has(m.id));
-    }
-    if (!trimmedQuery) return list;
-    return list.filter((m) => {
+    if (!trimmedQuery) return modules;
+    return modules.filter((m) => {
       const haystack = [m.code, m.title, m.shortTitle, m.subtitle, ...m.keywords]
         .filter(Boolean)
         .join(' ')
         .toLowerCase();
       return haystack.includes(trimmedQuery);
     });
-  }, [modules, trimmedQuery, favoritesOnly, favoriteModuleIds]);
+  }, [modules, trimmedQuery]);
 
   const matchedLessons = useMemo(() => {
-    if (!trimmedQuery && !favoritesOnly) return [];
-    let list = lessons;
-    if (favoritesOnly) {
-      list = list.filter((l) => favoriteLessonIds.has(l.id));
-    }
-    if (trimmedQuery) {
-      list = list.filter((l) => {
+    if (!trimmedQuery) return [];
+    return lessons
+      .filter((l) => {
         const haystack = [l.title, l.moduleTitle, l.fileName, ...l.keywords]
           .filter(Boolean)
           .join(' ')
           .toLowerCase();
         return haystack.includes(trimmedQuery);
-      });
-    }
-    return list.slice(0, favoritesOnly && !trimmedQuery ? 24 : 8);
-  }, [lessons, trimmedQuery, favoritesOnly, favoriteLessonIds]);
+      })
+      .slice(0, 8);
+  }, [lessons, trimmedQuery]);
 
   // 400ms long-press drag reorder (strictly disabled during search or favorites filter)
   const {
@@ -195,7 +202,6 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
       modLessons.find((l) => !completedLessonIds.has(l.id)) ||
       modLessons[0] ||
       null;
-    const isFav = favoriteModuleIds.has(mod.id);
     const hasCustomLessons = hasCustomLessonOrderForModule(mod.id);
 
     const studentItems: PopoverMenuItem[] = [
@@ -210,13 +216,6 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
         label: 'Voir les exercices',
         icon: ClipboardCheck,
         onSelect: () => onPracticeModule(mod.id),
-      },
-      {
-        id: 'fav',
-        label: isFav ? 'Retirer des favoris' : 'Ajouter aux favoris',
-        icon: Star,
-        active: isFav,
-        onSelect: () => onToggleFavoriteModule(mod.id),
       },
     ];
 
@@ -291,9 +290,16 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
     return items;
   };
 
+  const handleLessonToggleFromMatch = async (lessonId: string, currentlyDone: boolean) => {
+    setJustToggledLessonId(lessonId);
+    window.setTimeout(() => {
+      setJustToggledLessonId((prev) => (prev === lessonId ? null : prev));
+    }, 900);
+    await onToggleLessonComplete(lessonId, !currentlyDone);
+  };
+
   const buildLessonMatchMenuItems = (lesson: Lesson): PopoverMenuItem[] => {
     const done = completedLessonIds.has(lesson.id);
-    const isFav = favoriteLessonIds.has(lesson.id);
     const qCount = lessonQuestionCounts.get(lesson.id) || 0;
 
     const items: PopoverMenuItem[] = [];
@@ -305,22 +311,13 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
         onSelect: () => onPracticeLesson(lesson),
       });
     }
-    items.push(
-      {
-        id: 'complete',
-        label: done ? 'Marquer comme non terminé' : 'Marquer comme terminé',
-        icon: CheckCircle2,
-        active: done,
-        onSelect: () => void onToggleLessonComplete(lesson.id, !done),
-      },
-      {
-        id: 'fav',
-        label: isFav ? 'Retirer des favoris' : 'Ajouter aux favoris',
-        icon: Star,
-        active: isFav,
-        onSelect: () => onToggleFavoriteLesson(lesson.id),
-      }
-    );
+    items.push({
+      id: 'complete',
+      label: done ? 'Marquer comme non terminé' : 'Marquer comme terminé',
+      icon: CheckCircle2,
+      active: done,
+      onSelect: () => void handleLessonToggleFromMatch(lesson.id, done),
+    });
     return items.slice(0, 7);
   };
 
@@ -357,11 +354,19 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
             <span aria-hidden="true" className="opacity-50">
               ·
             </span>
-            <span>
-              <strong className="font-mono-num text-sm font-bold text-[#F2D79A]">
-                {totalCompleted}
-              </strong>{' '}
-              lus ({overallPercent}%)
+            <span className="inline-flex items-center gap-1.5">
+              <GoalRing
+                size={20}
+                percent={overallPercent}
+                className="text-[#F2D79A]"
+                trackClassName="opacity-25"
+              />
+              <span>
+                <strong className="font-mono-num text-sm font-bold text-[#F2D79A]">
+                  {totalCompleted}
+                </strong>{' '}
+                lus ({overallPercent}%)
+              </span>
             </span>
           </div>
         </div>
@@ -409,52 +414,30 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
         </section>
       )}
 
-      {/* Search Bar + Favorites Filter Toggle */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="relative min-w-[200px] flex-1 max-w-md">
-          <Search
-            className="pointer-events-none absolute top-1/2 start-3.5 h-4 w-4 -translate-y-1/2 text-[var(--subtle)]"
-            aria-hidden="true"
-          />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Chercher un module ou un cours…"
-            aria-label="Chercher un module ou un cours"
-            className="min-h-[48px] w-full rounded-2xl border border-[var(--outline)] bg-[var(--surface)] pe-10 ps-10 text-sm text-[var(--ink)] placeholder:text-[var(--subtle)] outline-none transition focus:border-[var(--primary)] focus:ring-2 focus:ring-[var(--primary)]/15"
-          />
-          {query && (
-            <button
-              type="button"
-              onClick={() => setQuery('')}
-              aria-label="Effacer la recherche"
-              className="absolute top-1/2 end-2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-xl text-[var(--subtle)] hover:bg-[var(--surface-variant)] hover:text-[var(--ink)]"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          )}
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setFavoritesOnly((prev) => !prev)}
-          aria-pressed={favoritesOnly}
-          className={`inline-flex min-h-[48px] shrink-0 items-center gap-2 rounded-2xl border px-3.5 text-xs font-bold transition whitespace-nowrap ${
-            favoritesOnly
-              ? 'border-[var(--gold)] bg-[var(--gold-soft)] text-[var(--gold-ink)]'
-              : 'border-[var(--outline)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--primary)]/50 hover:text-[var(--ink)]'
-          }`}
-        >
-          <Star
-            className={`h-4 w-4 shrink-0 ${
-              favoritesOnly ? 'fill-current text-[var(--gold)]' : 'text-[var(--gold)]'
-            }`}
-          />
-          <span className="tabular-nums">
-            Favoris{totalFavoritesCount > 0 ? ` (${totalFavoritesCount})` : ''}
-          </span>
-        </button>
+      {/* Search Bar */}
+      <div className="relative max-w-md">
+        <Search
+          className="pointer-events-none absolute top-1/2 start-3.5 h-4 w-4 -translate-y-1/2 text-[var(--subtle)]"
+          aria-hidden="true"
+        />
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Chercher un module ou un cours…"
+          aria-label="Chercher un module ou un cours"
+          className="min-h-[48px] w-full rounded-2xl border border-[var(--outline)] bg-[var(--surface)] pe-10 ps-10 text-sm text-[var(--ink)] placeholder:text-[var(--subtle)] outline-none transition focus:border-[var(--primary)] focus:ring-2 focus:ring-[var(--primary)]/15"
+        />
+        {query && (
+          <button
+            type="button"
+            onClick={() => setQuery('')}
+            aria-label="Effacer la recherche"
+            className="absolute top-1/2 end-2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-xl text-[var(--subtle)] hover:bg-[var(--surface-variant)] hover:text-[var(--ink)]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        )}
       </div>
 
       {/* First-time discreet gesture hint (auto-vanishes permanently after use or dismiss) */}
@@ -472,18 +455,15 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
         </div>
       )}
 
-      {/* Direct Lesson Matches (shown while searching or viewing Favorites) */}
-      {(trimmedQuery || favoritesOnly) && matchedLessons.length > 0 && (
+      {/* Direct Lesson Matches while searching */}
+      {trimmedQuery && matchedLessons.length > 0 && (
         <section className="space-y-2.5">
           <h2 className="text-xs font-bold tracking-wide text-[var(--subtle)]">
-            {favoritesOnly && !trimmedQuery
-              ? `Cours favoris (${matchedLessons.length})`
-              : `Cours correspondants (${matchedLessons.length})`}
+            Cours correspondants ({matchedLessons.length})
           </h2>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {matchedLessons.map((lesson) => {
               const isDone = completedLessonIds.has(lesson.id);
-              const isFav = favoriteLessonIds.has(lesson.id);
               return (
                 <div
                   key={lesson.id}
@@ -496,15 +476,10 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                   >
                     <div className="flex items-center gap-1.5">
                       {isDone && (
-                        <CheckCircle2
-                          className="h-4 w-4 shrink-0 text-[var(--success)]"
-                          aria-label="Terminé"
-                        />
-                      )}
-                      {isFav && (
-                        <Star
-                          className="h-3.5 w-3.5 shrink-0 fill-[var(--gold)] text-[var(--gold)]"
-                          aria-label="Favori"
+                        <VerifyCheckIcon
+                          size={16}
+                          done
+                          animate={justToggledLessonId === lesson.id}
                         />
                       )}
                       <p className="truncate text-sm font-semibold text-[var(--ink)]">
@@ -531,16 +506,10 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
       {filteredModules.length === 0 && matchedLessons.length === 0 ? (
         <div className="mc-card rounded-3xl p-10 text-center">
           <p className="font-display text-base font-semibold text-[var(--ink)]">
-            {favoritesOnly
-              ? 'Aucun favori enregistré'
-              : modules.length === 0
-              ? 'Aucun module publié'
-              : 'Aucun résultat trouvé'}
+            {modules.length === 0 ? 'Aucun module publié' : 'Aucun résultat trouvé'}
           </p>
           <p className="mt-1.5 text-sm text-[var(--subtle)]">
-            {favoritesOnly
-              ? 'Ouvrez le menu trois points (⋮) sur un module ou un cours pour l’ajouter aux favoris.'
-              : modules.length === 0
+            {modules.length === 0
               ? 'Synchronisez pour récupérer le contenu public depuis Firestore.'
               : 'Essayez avec un autre mot-clé.'}
           </p>
@@ -551,7 +520,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
             const counts = lessonCounts.get(mod.id) || { total: 0, done: 0 };
             const pct = counts.total > 0 ? Math.round((counts.done / counts.total) * 100) : 0;
             const isModuleComplete = counts.total > 0 && counts.done === counts.total;
-            const isFav = favoriteModuleIds.has(mod.id);
+            const animateMilestone = justCompletedModuleId === mod.id;
             const dragProps = getItemProps(mod.id, idx);
 
             return (
@@ -596,15 +565,9 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                             </>
                           )}
                           {isModuleComplete && (
-                            <CheckCircle2
-                              className="h-3.5 w-3.5 shrink-0 text-[var(--success)]"
-                              aria-label="Module terminé"
-                            />
-                          )}
-                          {isFav && (
-                            <Star
-                              className="h-3.5 w-3.5 shrink-0 fill-[var(--gold)] text-[var(--gold)]"
-                              aria-label="Module favori"
+                            <MilestoneFlagIcon
+                              size={15}
+                              animate={animateMilestone}
                             />
                           )}
                         </div>
@@ -614,7 +577,9 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                         {counts.total > 0 && (
                           <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-variant)]">
                             <div
-                              className="h-full rounded-full bg-[var(--primary)] transition-all duration-300"
+                              className={`h-full rounded-full transition-all duration-300 ${
+                                isModuleComplete ? 'bg-[var(--success)]' : 'bg-[var(--primary)]'
+                              }`}
                               style={{ width: `${pct}%` }}
                             />
                           </div>

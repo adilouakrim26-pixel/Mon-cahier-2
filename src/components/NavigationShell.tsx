@@ -2,17 +2,18 @@ import React, { useState } from 'react';
 import {
   BookOpen,
   ClipboardCheck,
-  Download,
   FileText,
-  RefreshCw,
   ShieldCheck,
   Smartphone,
   WifiOff,
 } from 'lucide-react';
 import type { NavTab, UserProfile } from '../types';
+import type { AvatarPresetId } from '../lib/avatars';
 import { useScrollDirection } from '../hooks/useScrollDirection';
 import { useKeyboardOpen } from '../hooks/useKeyboardOpen';
 import { IOSInstallHint } from './IOSInstallHint';
+import { UserAvatar } from './UserAvatar';
+import { InstallMotionIcon, SyncMotionIcon } from './MicroMotions';
 
 interface NavigationShellProps {
   activeTab: NavTab;
@@ -20,10 +21,12 @@ interface NavigationShellProps {
   isAdmin: boolean;
   isOnline: boolean;
   syncing: boolean;
+  syncConfirmed?: boolean;
   onSync: () => void;
   onOpenSettings: () => void;
   profile: UserProfile | null;
   photoURL?: string | null;
+  avatarId?: AvatarPresetId;
   pwa: {
     isInstallable: boolean;
     isInstalled: boolean;
@@ -39,10 +42,12 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
   isAdmin,
   isOnline,
   syncing,
+  syncConfirmed = false,
   onSync,
   onOpenSettings,
   profile,
   photoURL,
+  avatarId = 'auto',
   pwa,
   children,
 }) => {
@@ -129,7 +134,7 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
                 className="flex min-h-[48px] w-full items-center gap-3 rounded-2xl border border-[var(--gold)]/50 bg-[var(--gold-soft)] px-3.5 text-sm font-semibold text-[var(--gold-ink)] transition hover:opacity-92 whitespace-nowrap"
               >
                 {pwa.isInstallable ? (
-                  <Download className="h-[18px] w-[18px] shrink-0" />
+                  <InstallMotionIcon size={18} status="idle" />
                 ) : (
                   <Smartphone className="h-[18px] w-[18px] shrink-0" />
                 )}
@@ -143,11 +148,7 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
               disabled={syncing}
               className="flex min-h-[48px] w-full items-center gap-3 rounded-2xl border border-[var(--outline-soft)] bg-[var(--bg)] px-3.5 text-sm font-medium text-[var(--muted)] transition hover:border-[var(--primary)]/40 hover:text-[var(--ink)] disabled:opacity-60 whitespace-nowrap"
             >
-              <RefreshCw
-                className={`h-[18px] w-[18px] shrink-0 ${
-                  syncing ? 'animate-spin text-[var(--primary)]' : ''
-                }`}
-              />
+              <SyncMotionIcon size={18} syncing={syncing} confirmed={syncConfirmed} />
               <span>{syncing ? 'Synchronisation…' : 'Synchroniser'}</span>
             </button>
 
@@ -156,18 +157,14 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
               onClick={onOpenSettings}
               className="mt-2 flex min-h-[58px] w-full items-center gap-3 rounded-2xl border border-[var(--outline-soft)] bg-[var(--bg)] px-3 py-2 text-left transition hover:border-[var(--gold)]"
             >
-              {photoURL ? (
-                <img
-                  src={photoURL}
-                  alt={profile?.displayName || 'Profil'}
-                  referrerPolicy="no-referrer"
-                  className="h-9 w-9 shrink-0 rounded-xl object-cover"
-                />
-              ) : (
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#063226] text-xs font-bold text-[#F2D79A]">
-                  {profile?.initials || 'MC'}
-                </div>
-              )}
+              <UserAvatar
+                avatarId={avatarId}
+                photoURL={photoURL}
+                displayName={profile?.displayName}
+                initials={profile?.initials}
+                sizeClass="h-9 w-9"
+                roundedClass="rounded-xl"
+              />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-semibold text-[var(--ink)]">
                   {profile?.displayName || 'Profil'}
@@ -221,18 +218,14 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
             aria-label="Ouvrir les paramètres"
             className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl transition hover:opacity-90"
           >
-            {photoURL ? (
-              <img
-                src={photoURL}
-                alt={profile?.displayName || 'Profil'}
-                referrerPolicy="no-referrer"
-                className="h-9 w-9 rounded-xl border border-[var(--gold)]/45 object-cover"
-              />
-            ) : (
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#063226] text-xs font-bold text-[#F2D79A]">
-                {profile?.initials || 'MC'}
-              </div>
-            )}
+            <UserAvatar
+              avatarId={avatarId}
+              photoURL={photoURL}
+              displayName={profile?.displayName}
+              initials={profile?.initials}
+              sizeClass="h-9 w-9"
+              roundedClass="rounded-xl"
+            />
           </button>
         </div>
       </header>
@@ -275,9 +268,7 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
               aria-label="Synchroniser"
               className="flex h-10 w-10 items-center justify-center rounded-xl text-[var(--muted)] transition active:scale-95 disabled:opacity-50"
             >
-              <RefreshCw
-                className={`h-[18px] w-[18px] ${syncing ? 'animate-spin text-[var(--primary)]' : ''}`}
-              />
+              <SyncMotionIcon size={18} syncing={syncing} confirmed={syncConfirmed} />
             </button>
 
             <button
@@ -286,18 +277,14 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
               aria-label="Ouvrir les paramètres et le profil"
               className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition active:scale-95"
             >
-              {photoURL ? (
-                <img
-                  src={photoURL}
-                  alt={profile?.displayName || 'Profil'}
-                  referrerPolicy="no-referrer"
-                  className="h-8 w-8 rounded-lg border border-[var(--gold)]/45 object-cover"
-                />
-              ) : (
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#063226] text-[11px] font-bold text-[#F2D79A]">
-                  {profile?.initials || 'MC'}
-                </div>
-              )}
+              <UserAvatar
+                avatarId={avatarId}
+                photoURL={photoURL}
+                displayName={profile?.displayName}
+                initials={profile?.initials}
+                sizeClass="h-8 w-8"
+                roundedClass="rounded-lg"
+              />
             </button>
           </div>
         </div>

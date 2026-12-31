@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { BookOpen, CheckCircle2, Download, ShieldCheck, Smartphone, WifiOff } from 'lucide-react';
+import { BookOpen, CheckCircle2, ShieldCheck, Smartphone, WifiOff } from 'lucide-react';
 import { IOSInstallHint } from './IOSInstallHint';
+import { InstallMotionIcon, TriSpinLoader } from './MicroMotions';
 
 interface AuthGateProps {
   onSignIn: () => Promise<void>;
@@ -122,7 +123,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               className="mt-4 flex min-h-[56px] w-full items-center justify-center gap-3 rounded-2xl border border-[var(--outline)] bg-[var(--surface)] px-5 py-3.5 text-[15px] font-bold text-[var(--ink)] shadow-md transition duration-150 hover:border-[var(--gold)] hover:shadow-lg active:scale-[0.98] disabled:opacity-60 sm:mt-6"
             >
               {loading ? (
-                <span className="h-5 w-5 animate-spin rounded-full border-2 border-[var(--primary)] border-t-transparent" />
+                <TriSpinLoader size={20} className="text-[var(--primary)]" />
               ) : (
                 <svg className="h-5 w-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                   <path
@@ -155,7 +156,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                 className="mb-2 flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl border border-[var(--gold)]/55 bg-[var(--gold-soft)] px-4 py-2 text-xs font-semibold text-[var(--gold-ink)] transition active:scale-[0.98] hover:opacity-92 sm:text-sm"
               >
                 {pwa.isInstallable ? (
-                  <Download className="h-4 w-4" />
+                  <InstallMotionIcon size={16} status="idle" />
                 ) : (
                   <Smartphone className="h-4 w-4" />
                 )}
