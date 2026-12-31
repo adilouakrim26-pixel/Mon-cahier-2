@@ -1,5 +1,13 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import {
+  browserLocalPersistence,
+  browserPopupRedirectResolver,
+  getAuth,
+  GoogleAuthProvider,
+  indexedDBLocalPersistence,
+  initializeAuth,
+  type Auth,
+} from 'firebase/auth';
 import {
   initializeFirestore,
   getFirestore,
@@ -20,6 +28,17 @@ export const DATABASE_ID = firebaseConfig.firestoreDatabaseId;
 
 const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 
+function createAuthInstance(): Auth {
+  try {
+    return initializeAuth(app, {
+      persistence: [indexedDBLocalPersistence, browserLocalPersistence],
+      popupRedirectResolver: browserPopupRedirectResolver,
+    });
+  } catch {
+    return getAuth(app);
+  }
+}
+
 function createFirestoreInstance(): Firestore {
   try {
     return initializeFirestore(
@@ -37,7 +56,8 @@ function createFirestoreInstance(): Firestore {
 }
 
 export const db = createFirestoreInstance();
-export const auth = getAuth(app);
+export const auth = createAuthInstance();
+export { browserPopupRedirectResolver };
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
@@ -102,6 +122,26 @@ export function isAdminUser(
     (ADMIN_EMAILS as readonly string[]).includes(normalized) &&
     user.emailVerified === true
   );
+}
+
+export function formatFriendlyAuthError(err: unknown): string {
+  const code = (err as { code?: string })?.code || '';
+  const host = typeof window !== 'undefined' ? window.location.hostname : '';
+  if (code === 'auth/unauthorized-domain') {
+    return `Domaine non autorisé (${host}). Ajoutez-le dans Firebase → Authentication → Settings → Authorized domains.`;
+  }
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    return 'Fenêtre de connexion fermée avant la fin.';
+  }
+  if (code === 'auth/network-request-failed') {
+    return 'Erreur réseau. Vérifiez votre connexion internet et réessayez.';
+  }
+  if (code === 'auth/web-storage-unsupported') {
+    return 'Stockage du navigateur bloqué. Ouvrez le site dans Chrome ou Safari.';
+  }
+  return code
+    ? `Erreur de connexion (${code}). Réessayez.`
+    : 'Impossible de vous connecter avec Google. Réessayez.';
 }
 
 export function formatFriendlyFirestoreError(err: unknown): string {

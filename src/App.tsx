@@ -14,6 +14,8 @@ import {
 } from 'firebase/auth';
 import {
   auth,
+  browserPopupRedirectResolver,
+  formatFriendlyAuthError,
   formatFriendlyFirestoreError,
   googleProvider,
   isAdminUser,
@@ -185,30 +187,55 @@ function MonCahierApp() {
     }
   }, [motionEnabled]);
 
-  // Listen to Firebase Auth state & resolve redirect fallback
+  // Listen to Firebase Auth state & resolve redirect fallback cleanly
   useEffect(() => {
     void testFirestoreConnection();
-    getRedirectResult(auth).catch((err) => {
-      console.warn('Redirect sign-in check:', err);
-    });
+
+    let active = true;
+    const redirectPromise = getRedirectResult(auth, browserPopupRedirectResolver)
+      .then((res) => {
+        if (res?.user && active) {
+          setUser(res.user);
+        }
+      })
+      .catch((err) => {
+        console.warn('Redirect sign-in error:', err);
+        if (active) {
+          setAuthError(formatFriendlyAuthError(err));
+        }
+      });
 
     const unsub = onAuthStateChanged(auth, (nextUser) => {
-      setUser(nextUser);
-      setAuthReady(true);
-      if (!nextUser) {
-        setProfile(null);
-        setModules([]);
-        setLessons([]);
-        setQuestions([]);
-        setQuizzes([]);
-        setExams([]);
-        setAttempts([]);
-        setActiveSession(null);
-        setBuilderOpen(false);
-        if (activeTab === 'admin') setActiveTab('modules');
+      if (!active) return;
+      if (nextUser) {
+        setUser(nextUser);
+        setAuthError(null);
+        setAuthReady(true);
+      } else {
+        void redirectPromise.finally(() => {
+          if (!active) return;
+          setUser(auth.currentUser);
+          setAuthReady(true);
+          if (!auth.currentUser) {
+            setProfile(null);
+            setModules([]);
+            setLessons([]);
+            setQuestions([]);
+            setQuizzes([]);
+            setExams([]);
+            setAttempts([]);
+            setActiveSession(null);
+            setBuilderOpen(false);
+            if (activeTab === 'admin') setActiveTab('modules');
+          }
+        });
       }
     });
-    return () => unsub();
+
+    return () => {
+      active = false;
+      unsub();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -251,12 +278,15 @@ function MonCahierApp() {
     void loadStudyData(user, false);
   }, [authReady, user, loadStudyData]);
 
-  // Google Sign-In (signInWithPopup with signInWithRedirect fallback)
+  // Google Sign-In (signInWithPopup with explicit resolver + signInWithRedirect fallback)
   const handleSignIn = async () => {
     setAuthLoading(true);
     setAuthError(null);
     try {
-      await signInWithPopup(auth, googleProvider);
+      const cred = await signInWithPopup(auth, googleProvider, browserPopupRedirectResolver);
+      if (cred.user) {
+        setUser(cred.user);
+      }
     } catch (err: unknown) {
       const code = (err as { code?: string })?.code || '';
       if (
@@ -264,15 +294,13 @@ function MonCahierApp() {
         code === 'auth/operation-not-supported-in-this-environment'
       ) {
         try {
-          await signInWithRedirect(auth, googleProvider);
+          await signInWithRedirect(auth, googleProvider, browserPopupRedirectResolver);
           return;
         } catch (redirectErr) {
-          setAuthError(formatFriendlyFirestoreError(redirectErr));
+          setAuthError(formatFriendlyAuthError(redirectErr));
         }
-      } else if (code === 'auth/popup-closed-by-user') {
-        setAuthError('Fenêtre de connexion fermée avant la fin.');
       } else {
-        setAuthError('Impossible de vous connecter avec Google. Réessayez.');
+        setAuthError(formatFriendlyAuthError(err));
       }
     } finally {
       setAuthLoading(false);
