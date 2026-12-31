@@ -1,0 +1,43 @@
+name: Nightly QCU Generator (22h00–06h00 Africa/Casablanca)
+
+on:
+  schedule:
+    # UTC covers Africa/Casablanca reliably (UTC+0 and UTC+1 DST);
+    # the script itself verifies the exact Africa/Casablanca 22:00–06:00 window.
+    - cron: '*/30 21-23,0-6 * * *'
+  workflow_dispatch:
+    inputs:
+      force_run:
+        description: 'Exécuter même hors fenêtre 22h00–06h00'
+        required: false
+        default: 'true'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mon-cahier-nightly-qcu
+  cancel-in-progress: false
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Generate 20 strict QCU batch
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          FORCE_RUN: ${{ github.event.inputs.force_run || 'false' }}
+        run: npm run generate

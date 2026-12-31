@@ -49,6 +49,16 @@ import {
 } from './lib/localCache';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
+import { useBackHandler } from './hooks/useBackHandler';
+import {
+  readAiGeneratorState,
+  runAiQcuBatch,
+  shouldRunAppOpenTrigger,
+  shouldRunNightlyTrigger,
+  writeAiGeneratorState,
+  type AiGeneratorState,
+  type AiTriggerKind,
+} from './lib/aiGenerator';
 import type {
   ActiveQuizSession,
   AppConfigSync,
@@ -150,8 +160,23 @@ function MonCahierApp() {
   const [builderLessonId, setBuilderLessonId] = useState<string | undefined>(undefined);
   const [builderModuleId, setBuilderModuleId] = useState<string | undefined>(undefined);
   const [activeSession, setActiveSession] = useState<ActiveQuizSession | null>(null);
+  const [aiState, setAiState] = useState<AiGeneratorState>(() => readAiGeneratorState());
+  const [aiRunning, setAiRunning] = useState(false);
+  const aiStateRef = useRef<AiGeneratorState>(aiState);
+  const aiRunningRef = useRef(false);
+  const appOpenCheckedRef = useRef(false);
+  aiStateRef.current = aiState;
 
   const adminAccess = useMemo(() => isAdminUser(user), [user]);
+
+  // Hardware/gesture Back button stack so pressing Back navigates cleanly inside the app
+  useBackHandler(activeTab !== 'modules', 'tab_nav', () => {
+    setActiveTab('modules');
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  });
+  useBackHandler(Boolean(activeSession), 'quiz_session', () => setActiveSession(null));
+  useBackHandler(builderOpen, 'quiz_builder', () => setBuilderOpen(false));
+  useBackHandler(settingsOpen, 'settings_sheet', () => setSettingsOpen(false));
 
   const completedLessonIds = useMemo(
     () => new Set(profile?.completedLessonIds || []),
@@ -502,6 +527,74 @@ function MonCahierApp() {
     void loadStudyData(user, false);
   }, [authReady, user, loadStudyData]);
 
+  // Autonomous AI QCU runner (Admin only)
+  const triggerAiBatch = useCallback(
+    async (trigger: AiTriggerKind) => {
+      if (!user || !adminAccess || aiRunningRef.current || lessons.length === 0) return;
+      aiRunningRef.current = true;
+      setAiRunning(true);
+      try {
+        await runAiQcuBatch({
+          trigger,
+          user,
+          modules,
+          lessons,
+          questions,
+          prevState: aiStateRef.current,
+          onStateChange: (next) => {
+            aiStateRef.current = next;
+            setAiState(next);
+          },
+          onBatchSaved: async (savedCount) => {
+            await loadStudyData(user, true);
+            showToast(`+${savedCount} nouveaux QCU générés et publiés.`);
+          },
+        });
+      } finally {
+        aiRunningRef.current = false;
+        setAiRunning(false);
+      }
+    },
+    [user, adminAccess, modules, lessons, questions, loadStudyData, showToast]
+  );
+
+  const handleToggleAiSetting = useCallback((key: 'nightlyEnabled' | 'appOpenEnabled') => {
+    setAiState((prev) => {
+      const next: AiGeneratorState = { ...prev, [key]: !prev[key] };
+      aiStateRef.current = next;
+      writeAiGeneratorState(next);
+      return next;
+    });
+  }, []);
+
+  // Trigger 1: App-Open check (Admin only, online-first, 10m cooldown / 1h after 429)
+  useEffect(() => {
+    if (!authReady || !user || !adminAccess || lessons.length === 0) return;
+    if (appOpenCheckedRef.current) return;
+    if (!navigator.onLine) return; // Never consume check while offline
+    appOpenCheckedRef.current = true;
+
+    const timer = window.setTimeout(() => {
+      if (!navigator.onLine || aiRunningRef.current) return;
+      if (shouldRunAppOpenTrigger(aiStateRef.current)) {
+        void triggerAiBatch('open');
+      }
+    }, 3500);
+    return () => window.clearTimeout(timer);
+  }, [authReady, user, adminAccess, lessons.length, isOnline, triggerAiBatch]);
+
+  // Trigger 2: Nightly auto-run (22:00–06:00 local time, every 30 min while online)
+  useEffect(() => {
+    if (!authReady || !user || !adminAccess || lessons.length === 0) return;
+    const interval = window.setInterval(() => {
+      if (!navigator.onLine || aiRunningRef.current) return;
+      if (shouldRunNightlyTrigger(aiStateRef.current)) {
+        void triggerAiBatch('nightly');
+      }
+    }, 60_000);
+    return () => window.clearInterval(interval);
+  }, [authReady, user, adminAccess, lessons.length, triggerAiBatch]);
+
   // Google Sign-In (signInWithPopup with explicit resolver + signInWithRedirect fallback)
   const handleSignIn = async () => {
     setAuthLoading(true);
@@ -784,6 +877,11 @@ function MonCahierApp() {
             exams={exams}
             studentCount={studentCount}
             questionsVersion={syncConfig?.questionsVersion}
+            isOnline={isOnline}
+            aiState={aiState}
+            aiRunning={aiRunning}
+            onToggleAiSetting={handleToggleAiSetting}
+            onRunManualAi={() => void triggerAiBatch('manual')}
             onImportSuccess={() => loadStudyData(user, true)}
           />
         ) : null}

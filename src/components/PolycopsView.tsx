@@ -6,12 +6,14 @@ import {
   Circle,
   ClipboardCheck,
   FileText,
+  Maximize2,
   Search,
 } from 'lucide-react';
 import type { CourseModule, Lesson } from '../types';
 import { lessonMatchesModule } from '../lib/firestoreData';
 import { loadLessonPdfFromChunks } from '../lib/pdfChunks';
 import { sanitizeExternalUrl } from '../lib/sanitize';
+import { useBackHandler } from '../hooks/useBackHandler';
 import { SafeMarkdown } from './SafeMarkdown';
 import { PdfReader } from './PdfReader';
 
@@ -46,15 +48,35 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
 }) => {
   const [search, setSearch] = useState('');
   const [activeLessonId, setActiveLessonId] = useState<string | null>(initialLessonId || null);
-  const [mobileShowReader, setMobileShowReader] = useState(Boolean(openReaderOnMount && initialLessonId));
+  const [mobileShowReader, setMobileShowReader] = useState(
+    Boolean(openReaderOnMount && initialLessonId)
+  );
   const [readerTab, setReaderTab] = useState<'summary' | 'pdf'>('pdf');
   const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [focusFullscreen, setFocusFullscreen] = useState(false);
 
   // Chunked Firestore PDF state (cached in IndexedDB for instant offline reads)
   const [pdfBytes, setPdfBytes] = useState<Uint8Array | null>(null);
   const [pdfLoading, setPdfLoading] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [pdfDebug, setPdfDebug] = useState<string | undefined>(undefined);
+
+  // Phone hardware Back button exits mobile lesson reader back to the lesson list (NOT out of the app!)
+  useBackHandler(mobileShowReader && !focusFullscreen, 'lesson_reader', () => {
+    setMobileShowReader(false);
+  });
+
+  // Lock background scroll on mobile when full-height lesson reader is open
+  useEffect(() => {
+    if (!mobileShowReader) return;
+    const isMobile = window.matchMedia('(max-width: 1023px)').matches;
+    if (!isMobile) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [mobileShowReader]);
 
   // Sync direct jump-to-lesson request from ModulesView
   useEffect(() => {
@@ -160,8 +182,8 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
   const handleSelectLesson = (lessonId: string) => {
     setActiveLessonId(lessonId);
     setMobileShowReader(true);
+    setFocusFullscreen(false);
     onLessonOpen?.(lessonId);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleToggle = async (lessonId: string, currentlyDone: boolean) => {
@@ -174,16 +196,41 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
     }
   };
 
+  // Bottom action footer placed INSIDE the scrollable PDF/summary flow at the end of the lesson
+  const lessonEndFooter = activeLesson ? (
+    <div className="flex flex-col gap-2.5 rounded-2xl border border-[var(--outline-soft)] bg-[var(--surface)] p-3.5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+      <button
+        type="button"
+        onClick={() => onPracticeLesson(activeLesson)}
+        className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl bg-[var(--primary)] px-4 text-sm font-bold text-[var(--on-primary)] transition active:scale-[0.98]"
+      >
+        <ClipboardCheck className="h-4 w-4 shrink-0" />
+        <span>Faire des exercices sur ce cours</span>
+      </button>
+
+      {nextLesson && (
+        <button
+          type="button"
+          onClick={() => handleSelectLesson(nextLesson.id)}
+          className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl border border-[var(--outline)] bg-[var(--bg)] px-4 text-sm font-semibold text-[var(--ink)] transition hover:border-[var(--primary)]"
+        >
+          <span className="max-w-[190px] truncate">Suivant : {nextLesson.title}</span>
+          <ArrowRight className="h-4 w-4 shrink-0 text-[var(--primary)]" />
+        </button>
+      )}
+    </div>
+  ) : null;
+
   return (
-    <div className="space-y-4 mc-animate-in">
+    <div className={mobileShowReader ? 'space-y-4' : 'space-y-4 mc-animate-in'}>
       {/* Header & Module Filter */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="font-editorial text-[26px] sm:text-3xl font-bold tracking-tight text-[var(--ink)]">
+          <h1 className="font-editorial text-[26px] font-bold tracking-tight text-[var(--ink)] sm:text-3xl">
             Polycops & Résumés
           </h1>
           <p className="mt-0.5 text-sm text-[var(--muted)]">
-            Ouvrez un cours, lisez le PDF ici, puis passez directement aux exercices.
+            Touchez un cours pour l’ouvrir en plein écran de lecture.
           </p>
         </div>
 
@@ -215,8 +262,8 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
         </div>
       </div>
 
-      {/* Split View: Framed lesson cards on left + embedded PDF/Summary reader on right */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[350px_minmax(0,1fr)] items-start">
+      {/* Split View on Desktop; Full-Viewport Immersive Reader on Mobile */}
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[320px_minmax(0,1fr)]">
         {/* Left Framed Lesson Cards */}
         <section className={`space-y-3 ${mobileShowReader ? 'hidden lg:block' : 'block'}`}>
           <div className="relative">
@@ -234,7 +281,7 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
             />
           </div>
 
-          <div className="max-h-[68dvh] space-y-2.5 overflow-y-auto pr-0.5 lg:max-h-[calc(100dvh-220px)]">
+          <div className="max-h-[68dvh] space-y-2.5 overflow-y-auto pr-0.5 lg:max-h-[calc(100dvh-215px)]">
             {filteredLessons.length === 0 ? (
               <div className="mc-card rounded-2xl p-6 text-center text-sm text-[var(--subtle)]">
                 <p>
@@ -267,7 +314,7 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
                 return (
                   <div
                     key={lesson.id}
-                    className={`flex min-h-[70px] w-full items-start gap-2.5 rounded-2xl border p-3 transition-colors ${
+                    className={`flex min-h-[68px] w-full items-start gap-2.5 rounded-2xl border p-3 transition-colors ${
                       selected
                         ? 'border-[var(--primary)] bg-[var(--primary-soft)] shadow-sm'
                         : 'border-[var(--outline)]/60 bg-[var(--surface)] shadow-[0_1px_6px_rgba(6,50,38,0.03)] hover:border-[var(--gold)]'
@@ -303,7 +350,7 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
                           {String(idx + 1).padStart(2, '0')}
                         </span>
                         <span aria-hidden="true">·</span>
-                        <span className="truncate max-w-[165px]">
+                        <span className="max-w-[165px] truncate">
                           {lesson.moduleTitle || 'Module'}
                         </span>
                         {lessonHasPdf && (
@@ -329,14 +376,21 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
           </div>
         </section>
 
-        {/* Right Reading Pane (Embedded Chunked/URL HiDPI PDF Reader + Summary) */}
+        {/*
+          Reading Pane:
+          - On MOBILE when open: takes FULL VIEWPORT (fixed inset-0 z-50 h-dvh w-screen)
+            so the lesson itself gets ~90% of the screen with internal scroll & zero distraction!
+          - On DESKTOP: docked split-pane taking full viewport height right next to lesson list.
+        */}
         <section
-          className={`mc-card min-h-[420px] rounded-[26px] p-4 sm:p-6 ${
-            mobileShowReader ? 'block' : 'hidden lg:block'
-          }`}
+          className={
+            mobileShowReader
+              ? 'fixed inset-0 z-[70] flex h-dvh w-screen flex-col bg-[var(--bg)] lg:static lg:z-auto lg:h-[calc(100dvh-150px)] lg:min-h-[600px] lg:w-auto lg:overflow-hidden lg:rounded-[22px] lg:border lg:border-[var(--outline-soft)] lg:bg-[var(--surface)] lg:shadow-sm'
+              : 'hidden lg:flex lg:h-[calc(100dvh-150px)] lg:min-h-[600px] lg:flex-col lg:overflow-hidden lg:rounded-[22px] lg:border lg:border-[var(--outline-soft)] lg:bg-[var(--surface)] lg:shadow-sm'
+          }
         >
           {!activeLesson ? (
-            <div className="flex min-h-[320px] flex-col items-center justify-center text-center">
+            <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
               <FileText className="h-10 w-10 text-[var(--outline)]" />
               <p className="mt-3 font-display text-base font-semibold text-[var(--ink)]">
                 Sélectionnez un cours
@@ -346,69 +400,79 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
               </p>
             </div>
           ) : (
-            <div className="mx-auto max-w-[820px]">
-              {/* Mobile back button */}
-              <button
-                type="button"
-                onClick={() => setMobileShowReader(false)}
-                className="mb-3 inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[var(--surface-variant)]/65 px-3 text-sm font-semibold text-[var(--primary)] transition active:scale-[0.98] lg:hidden"
+            <>
+              {/* Ultra-Slim Single-Line Reader Top Bar (gives maximum room to the lesson!) */}
+              <div
+                style={{ paddingTop: mobileShowReader ? 'max(6px, env(safe-area-inset-top))' : undefined }}
+                className="flex shrink-0 items-center gap-2 border-b border-[var(--outline-soft)] bg-[var(--surface)] px-2.5 py-2 sm:px-3.5"
               >
-                <ArrowLeft className="h-4 w-4" />
-                <span>Liste des cours</span>
-              </button>
+                {/* Explicit Back Button (returns to lessons list) */}
+                <button
+                  type="button"
+                  onClick={() => setMobileShowReader(false)}
+                  aria-label="Retour à la liste des cours"
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--surface-variant)]/80 text-[var(--primary)] transition active:scale-95 lg:hidden"
+                >
+                  <ArrowLeft className="h-5 w-5" />
+                </button>
 
-              {/* Lesson Title & Meta */}
-              <div className="text-xs font-medium text-[var(--subtle)]">
-                <span>{activeLesson.moduleTitle || 'Module IPS1'}</span>
-                <span aria-hidden="true"> · </span>
-                <span className="uppercase">{activeLesson.contentType}</span>
-                {activeLesson.pageCount ? (
-                  <>
-                    <span aria-hidden="true"> · </span>
-                    <span className="tabular-nums">{activeLesson.pageCount} pages</span>
-                  </>
-                ) : null}
-              </div>
+                <div className="min-w-0 flex-1 px-0.5">
+                  <h2 className="truncate text-[14px] font-bold leading-tight text-[var(--ink)] sm:text-[15px]">
+                    {activeLesson.title}
+                  </h2>
+                  <p className="truncate text-[11px] font-medium text-[var(--subtle)]">
+                    {activeLesson.moduleTitle || 'IPS1'}
+                    {activeLesson.pageCount ? ` · ${activeLesson.pageCount} p.` : ''}
+                  </p>
+                </div>
 
-              <h2 className="mt-1 font-display text-xl sm:text-[26px] font-bold leading-tight tracking-tight text-[var(--ink)]">
-                {activeLesson.title}
-              </h2>
-
-              {/* Primary Quick Actions */}
-              <div className="mt-4 flex flex-wrap items-center gap-2 border-b border-[var(--outline-soft)] pb-4">
+                {/* Quick Read Toggle Icon */}
                 <button
                   type="button"
                   onClick={() => void handleToggle(activeLesson.id, activeIsDone)}
                   disabled={togglingId === activeLesson.id}
-                  className={`inline-flex min-h-[44px] items-center gap-2 rounded-xl px-3.5 text-sm font-semibold transition whitespace-nowrap ${
+                  aria-label={activeIsDone ? 'Marquer comme non lue' : 'Marquer comme lue'}
+                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition active:scale-95 ${
                     activeIsDone
-                      ? 'border border-[var(--success)]/45 bg-[var(--success-soft)] text-[var(--success)]'
-                      : 'border border-[var(--outline)] bg-[var(--bg)] text-[var(--ink)] hover:border-[var(--primary)]'
+                      ? 'border-[var(--success)]/45 bg-[var(--success-soft)] text-[var(--success)]'
+                      : 'border-[var(--outline)]/70 bg-[var(--bg)] text-[var(--muted)]'
                   }`}
                 >
-                  <CheckCircle2 className="h-4 w-4 shrink-0" />
-                  <span>{activeIsDone ? 'Lue' : 'Marquer lue'}</span>
+                  <CheckCircle2 className="h-4.5 w-4.5" />
                 </button>
 
+                {/* Quick QCM Action */}
                 <button
                   type="button"
                   onClick={() => onPracticeLesson(activeLesson)}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[var(--primary)] px-4 text-sm font-bold text-[var(--on-primary)] transition active:scale-[0.98] hover:opacity-93 whitespace-nowrap"
+                  className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-[var(--primary)] px-2.5 text-xs font-bold text-[var(--on-primary)] transition active:scale-95 whitespace-nowrap sm:px-3"
                 >
                   <ClipboardCheck className="h-4 w-4 shrink-0" />
-                  <span>S’entraîner</span>
+                  <span>QCM</span>
                 </button>
+
+                {/* Focus Full-Screen Button */}
+                {readerTab === 'pdf' && hasPdfAvailable && (
+                  <button
+                    type="button"
+                    onClick={() => setFocusFullscreen(true)}
+                    aria-label="Ouvrir en mode plein écran Focus"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--outline)]/70 bg-[var(--bg)] text-[var(--ink)] transition active:scale-95"
+                  >
+                    <Maximize2 className="h-4 w-4" />
+                  </button>
+                )}
               </div>
 
-              {/* Switcher only when BOTH PDF and text summary exist */}
+              {/* Optional compact switcher ONLY when BOTH PDF and text summary exist */}
               {hasPdfAvailable && hasSummary && (
-                <div className="mt-4 inline-flex rounded-xl border border-[var(--outline-soft)] bg-[var(--surface-variant)]/75 p-1">
+                <div className="flex shrink-0 items-center gap-1 border-b border-[var(--outline-soft)] bg-[var(--surface)] px-3 py-1.5">
                   <button
                     type="button"
                     onClick={() => setReaderTab('pdf')}
-                    className={`min-h-[38px] rounded-lg px-4 text-xs font-bold transition ${
+                    className={`min-h-[32px] rounded-lg px-3 text-xs font-bold transition ${
                       readerTab === 'pdf'
-                        ? 'bg-[var(--surface)] text-[var(--primary)] shadow-sm'
+                        ? 'bg-[var(--primary-soft)] text-[var(--primary)]'
                         : 'text-[var(--subtle)] hover:text-[var(--ink)]'
                     }`}
                   >
@@ -417,9 +481,9 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setReaderTab('summary')}
-                    className={`min-h-[38px] rounded-lg px-4 text-xs font-bold transition ${
+                    className={`min-h-[32px] rounded-lg px-3 text-xs font-bold transition ${
                       readerTab === 'summary'
-                        ? 'bg-[var(--surface)] text-[var(--primary)] shadow-sm'
+                        ? 'bg-[var(--primary-soft)] text-[var(--primary)]'
                         : 'text-[var(--subtle)] hover:text-[var(--ink)]'
                     }`}
                   >
@@ -428,18 +492,21 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
                 </div>
               )}
 
-              {/* Reading Content */}
-              <div className="pt-4">
+              {/* Edge-to-Edge Scrollable Lesson Reading Area (takes ALL remaining space!) */}
+              <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
                 {readerTab === 'pdf' && hasPdfAvailable ? (
                   safeDriveUrl ? (
                     <PdfReader
                       url={safeDriveUrl}
                       title={activeLesson.title}
                       fileName={activeLesson.fileName}
+                      fullscreen={focusFullscreen}
+                      onFullscreenChange={setFocusFullscreen}
+                      footerSlot={lessonEndFooter}
                     />
                   ) : pdfLoading ? (
-                    <div className="flex min-h-[300px] flex-col items-center justify-center gap-3 rounded-2xl border border-[var(--outline-soft)] bg-[var(--bg)] p-6 text-center">
-                      <div className="h-7 w-7 animate-spin rounded-full border-2 border-[var(--primary)] border-t-transparent" />
+                    <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+                      <div className="h-8 w-8 animate-spin rounded-full border-2 border-[var(--primary)] border-t-transparent" />
                       <p className="text-sm font-semibold text-[var(--ink)]">
                         Ouverture du PDF intégré…
                       </p>
@@ -452,58 +519,48 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
                       data={pdfBytes}
                       title={activeLesson.title}
                       fileName={activeLesson.fileName}
+                      fullscreen={focusFullscreen}
+                      onFullscreenChange={setFocusFullscreen}
+                      footerSlot={lessonEndFooter}
                     />
                   ) : (
-                    <div className="rounded-2xl border border-[var(--outline-soft)] bg-[var(--bg)] p-5 text-center">
-                      <FileText className="mx-auto h-8 w-8 text-[var(--outline)]" />
+                    <div className="flex flex-1 flex-col items-center justify-center p-6 text-center">
+                      <FileText className="h-9 w-9 text-[var(--outline)]" />
                       <p className="mt-2.5 text-sm font-semibold text-[var(--ink)]">
                         {pdfError || 'PDF indisponible pour ce cours.'}
                       </p>
                       {isAdmin && pdfDebug && (
-                        <p className="mt-3 rounded-xl bg-[var(--surface-variant)]/70 px-3 py-2 font-mono-num text-[11px] text-[var(--muted)] break-words">
+                        <p className="mt-3 max-w-md break-words rounded-xl bg-[var(--surface-variant)]/70 px-3 py-2 font-mono-num text-[11px] text-[var(--muted)]">
                           Info Admin : {pdfDebug}
                         </p>
                       )}
+                      {lessonEndFooter && <div className="mt-5 w-full max-w-md">{lessonEndFooter}</div>}
                     </div>
                   )
                 ) : hasSummary ? (
-                  <SafeMarkdown text={activeLesson.summaryText} />
+                  <div
+                    className="flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6"
+                    style={{ WebkitOverflowScrolling: 'touch' }}
+                  >
+                    <div className="mx-auto max-w-[760px] space-y-6 pb-8">
+                      <SafeMarkdown text={activeLesson.summaryText} />
+                      {lessonEndFooter}
+                    </div>
+                  </div>
                 ) : (
-                  <div className="rounded-2xl border border-[var(--outline-soft)] bg-[var(--bg)] p-5 text-center">
-                    <FileText className="mx-auto h-8 w-8 text-[var(--outline)]" />
+                  <div className="flex flex-1 flex-col items-center justify-center p-6 text-center">
+                    <FileText className="h-9 w-9 text-[var(--outline)]" />
                     <p className="mt-2.5 text-sm font-semibold text-[var(--ink)]">
                       Contenu indisponible pour ce cours
                     </p>
                     <p className="mt-1 text-xs text-[var(--subtle)]">
                       Vous pouvez tout de même vous entraîner avec les exercices QCM.
                     </p>
+                    {lessonEndFooter && <div className="mt-5 w-full max-w-md">{lessonEndFooter}</div>}
                   </div>
                 )}
               </div>
-
-              {/* Bottom Flow Footer: Practice QCM or Jump to Next Lesson */}
-              <div className="mt-6 flex flex-col gap-2.5 border-t border-[var(--outline-soft)] pt-5 sm:flex-row sm:items-center sm:justify-between">
-                <button
-                  type="button"
-                  onClick={() => onPracticeLesson(activeLesson)}
-                  className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl bg-[var(--primary)] px-5 text-sm font-bold text-[var(--on-primary)] transition active:scale-[0.98]"
-                >
-                  <ClipboardCheck className="h-4 w-4 shrink-0" />
-                  <span>Faire des exercices sur ce cours</span>
-                </button>
-
-                {nextLesson && (
-                  <button
-                    type="button"
-                    onClick={() => handleSelectLesson(nextLesson.id)}
-                    className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl border border-[var(--outline)] bg-[var(--bg)] px-4 text-sm font-semibold text-[var(--ink)] transition hover:border-[var(--primary)]"
-                  >
-                    <span className="truncate max-w-[190px]">Suivant : {nextLesson.title}</span>
-                    <ArrowRight className="h-4 w-4 shrink-0 text-[var(--primary)]" />
-                  </button>
-                )}
-              </div>
-            </div>
+            </>
           )}
         </section>
       </div>

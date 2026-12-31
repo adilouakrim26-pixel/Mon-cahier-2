@@ -298,8 +298,17 @@ export function validateAndDedupeQuestions(params: {
   lessons: Lesson[];
   fallbackModule?: CourseModule;
   fallbackLesson?: Lesson;
+  source?: QuestionSource;
 }): ValidationBatchResult {
-  const { rawItems, existingQuestions, modules, lessons, fallbackModule, fallbackLesson } = params;
+  const {
+    rawItems,
+    existingQuestions,
+    modules,
+    lessons,
+    fallbackModule,
+    fallbackLesson,
+    source = 'json',
+  } = params;
 
   const accepted: ValidatedImportQuestion[] = [];
   const errors: string[] = [];
@@ -471,7 +480,7 @@ export function validateAndDedupeQuestions(params: {
       options: rawOptions,
       correctIndices,
       explanation,
-      source: 'json',
+      source,
     });
   });
 

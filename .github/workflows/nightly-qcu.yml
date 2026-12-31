@@ -1,37 +1,62 @@
-name: Nightly QCU Generator (Optional)
+name: Nightly QCU Generator (22h00–06h00 Africa/Casablanca)
 
 on:
   schedule:
-    # Runs every 30 minutes overnight (22:00 - 06:00 Africa/Casablanca / UTC+1)
-    - cron: '*/30 21-23,0-5 * * *'
+    # UTC covers Africa/Casablanca reliably (UTC+0 and UTC+1 DST);
+    # the script itself verifies the exact Africa/Casablanca 22:00–06:00 window.
+    - cron: '*/30 21-23,0-6 * * *'
   workflow_dispatch:
+    inputs:
+      force_run:
+        description: 'Exécuter même hors fenêtre 22h00–06h00'
+        required: false
+        default: 'true'
 
 permissions:
   contents: read
 
+concurrency:
+  group: mon-cahier-nightly-qcu
+  cancel-in-progress: false
+
 jobs:
-  generate-qcu:
+  generate:
     runs-on: ubuntu-latest
-    if: ${{ secrets.GEMINI_API_KEY != '' && secrets.FIREBASE_SERVICE_ACCOUNT_JSON != '' }}
-    env:
-      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-      FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
-      FIREBASE_PROJECT_ID: gen-lang-client-0908229091
-      FIRESTORE_DATABASE_ID: ai-studio-android-conceptv-47902a8a-f5f1-4661-a132-f61b07b673d8
-      ADMIN_EMAIL: siiirawdiii@gmail.com
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: github_nightly_qcu
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
+      - name: Check secrets configured
+        id: check_secrets
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -n "$GEMINI_API_KEY" ] && [ -n "$FIREBASE_SERVICE_ACCOUNT_JSON" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping nightly run: add GEMINI_API_KEY and FIREBASE_SERVICE_ACCOUNT_JSON in repo Secrets."
+          fi
+
+      - name: Setup Node.js 22
+        if: steps.check_secrets.outputs.ready == 'true'
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
 
-      - name: Run optional nightly generator script
-        run: |
-          if [ -f "scripts/nightly-generate.mjs" ]; then
-            node scripts/nightly-generate.mjs
-          else
-            echo "Add scripts/nightly-generate.mjs to activate unattended nightly QCU batches."
-          fi
+      - name: Install dependencies
+        if: steps.check_secrets.outputs.ready == 'true'
+        run: npm install --no-audit --no-fund
+
+      - name: Generate 20 strict QCU batch
+        if: steps.check_secrets.outputs.ready == 'true'
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          FORCE_RUN: ${{ github.event.inputs.force_run || 'false' }}
+        run: npm run generate

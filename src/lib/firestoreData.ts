@@ -121,6 +121,7 @@ function mapLesson(id: string, data: Record<string, unknown>): Lesson {
     sourceType: safeText(data.sourceType) || undefined,
     keywords: safeStringArray(data.keywords),
     visibility: safeText(data.visibility, 'public'),
+    createdAt: data.createdAt,
     debugFieldKeys: Object.keys(data).sort(),
   };
 }

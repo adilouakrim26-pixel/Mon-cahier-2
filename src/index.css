@@ -378,7 +378,7 @@ html.theme-transitioning *::after {
 }
 
 .mc-animate-in {
-  animation: mcFadeSlideUp 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: mcFadeSlideUp 280ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 html.reduce-motion *,
