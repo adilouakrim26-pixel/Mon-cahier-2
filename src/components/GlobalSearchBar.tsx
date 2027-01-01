@@ -134,16 +134,20 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
   };
 
   return (
-    <div className={`relative z-30 ${expanded ? 'w-full' : 'inline-flex'}`}>
+    <div
+      className={`relative z-30 ${
+        expanded ? 'w-full basis-full animate-[mcFadeSlideUp_160ms_cubic-bezier(0.22,1,0.36,1)_both]' : 'inline-flex shrink-0'
+      }`}
+    >
       {!expanded ? (
         <button
           type="button"
           onClick={openAndFocusSearch}
-          aria-label="Ouvrir la recherche"
-          className="inline-flex h-10 items-center gap-2 rounded-full border border-[var(--outline)] bg-[var(--surface)] px-3.5 text-xs font-bold text-[var(--ink)] shadow-xs transition hover:border-[var(--primary)] hover:bg-[var(--surface-warm)] active:scale-[0.97]"
+          aria-label="Rechercher"
+          title="Rechercher"
+          className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-[var(--outline)] bg-[var(--surface)] text-[var(--primary)] shadow-xs transition duration-150 hover:border-[var(--primary)] hover:bg-[var(--surface-warm)] active:scale-95"
         >
-          <Search className="h-4 w-4 shrink-0 text-[var(--primary)]" strokeWidth={2.1} aria-hidden="true" />
-          <span>Rechercher</span>
+          <Search className="h-[19px] w-[19px]" strokeWidth={2.1} aria-hidden="true" />
         </button>
       ) : (
         <div className="relative w-full">
@@ -180,7 +184,7 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
               }, 180);
             }}
             placeholder={placeholder}
-            aria-label="Recherche globale intelligente"
+            aria-label="Recherche globale"
             className="min-h-[48px] w-full rounded-[16px] border-2 border-[var(--primary)]/50 bg-[var(--surface)] pe-10 ps-10 text-sm font-medium text-[var(--ink)] placeholder:text-[var(--muted)] shadow-[var(--shadow-float)] outline-none transition-all focus:border-[var(--primary)]"
           />
           <button

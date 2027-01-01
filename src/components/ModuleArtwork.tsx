@@ -25,6 +25,8 @@ interface ModuleArtworkProps {
 export interface ModuleTone {
   accent: string;
   soft: string;
+  border: string;
+  tint: string;
   deep: string;
 }
 
@@ -35,27 +37,75 @@ export function getModuleTone(artworkKey = '', code = '', title = ''): ModuleTon
     .replace(/[\u0300-\u036f]/g, '');
 
   if (key.includes('hemato') || key.includes('immuno') || key.includes('sang') || key.includes('cardio') || key.includes('urg') || key.includes('reanim')) {
-    return { accent: '#B91C3B', soft: 'rgba(185, 28, 59, 0.12)', deep: '#4C0D1B' };
+    return {
+      accent: '#B0233C',
+      soft: 'rgba(176, 35, 60, 0.11)',
+      border: 'rgba(176, 35, 60, 0.34)',
+      tint: 'rgba(176, 35, 60, 0.035)',
+      deep: '#4C0D1B',
+    };
   }
   if (key.includes('anat') || key.includes('semio') || key.includes('clin')) {
-    return { accent: '#9B1B30', soft: 'rgba(155, 27, 48, 0.12)', deep: '#3E0B15' };
+    return {
+      accent: '#9B1B30',
+      soft: 'rgba(155, 27, 48, 0.11)',
+      border: 'rgba(155, 27, 48, 0.34)',
+      tint: 'rgba(155, 27, 48, 0.035)',
+      deep: '#3E0B15',
+    };
   }
   if (key.includes('genet') || key.includes('embryo') || key.includes('micro') || key.includes('bio') || key.includes('parasit')) {
-    return { accent: '#1D4ED8', soft: 'rgba(29, 78, 216, 0.12)', deep: '#172554' };
+    return {
+      accent: '#2E4A7D',
+      soft: 'rgba(46, 74, 125, 0.11)',
+      border: 'rgba(46, 74, 125, 0.34)',
+      tint: 'rgba(46, 74, 125, 0.035)',
+      deep: '#1D3156',
+    };
   }
   if (key.includes('pharm') || key.includes('chim') || key.includes('tox') || key.includes('inj') || key.includes('vacc')) {
-    return { accent: '#B45309', soft: 'rgba(180, 83, 9, 0.12)', deep: '#451A03' };
+    return {
+      accent: '#A15C27',
+      soft: 'rgba(161, 92, 39, 0.11)',
+      border: 'rgba(161, 92, 39, 0.34)',
+      tint: 'rgba(161, 92, 39, 0.035)',
+      deep: '#5C3111',
+    };
   }
   if (key.includes('psych') || key.includes('neuro') || key.includes('comm')) {
-    return { accent: '#6D28D9', soft: 'rgba(109, 40, 217, 0.12)', deep: '#2E1065' };
+    return {
+      accent: '#6B3468',
+      soft: 'rgba(107, 52, 104, 0.11)',
+      border: 'rgba(107, 52, 104, 0.34)',
+      tint: 'rgba(107, 52, 104, 0.035)',
+      deep: '#3F1C3D',
+    };
   }
   if (key.includes('hyg') || key.includes('prevent') || key.includes('sante') || key.includes('soin') || key.includes('nurs')) {
-    return { accent: '#0F766E', soft: 'rgba(15, 118, 110, 0.12)', deep: '#083330' };
+    return {
+      accent: '#1F6B55',
+      soft: 'rgba(31, 107, 85, 0.11)',
+      border: 'rgba(31, 107, 85, 0.34)',
+      tint: 'rgba(31, 107, 85, 0.035)',
+      deep: '#113C30',
+    };
   }
   if (key.includes('socio') || key.includes('ethiq') || key.includes('droit')) {
-    return { accent: '#0369A1', soft: 'rgba(3, 105, 161, 0.12)', deep: '#0C2D48' };
+    return {
+      accent: '#2D5F7E',
+      soft: 'rgba(45, 95, 126, 0.11)',
+      border: 'rgba(45, 95, 126, 0.34)',
+      tint: 'rgba(45, 95, 126, 0.035)',
+      deep: '#17374B',
+    };
   }
-  return { accent: '#9B1B30', soft: 'rgba(155, 27, 48, 0.12)', deep: '#3E0B15' };
+  return {
+    accent: '#9B1B30',
+    soft: 'rgba(155, 27, 48, 0.11)',
+    border: 'rgba(155, 27, 48, 0.34)',
+    tint: 'rgba(155, 27, 48, 0.035)',
+    deep: '#3E0B15',
+  };
 }
 
 /**

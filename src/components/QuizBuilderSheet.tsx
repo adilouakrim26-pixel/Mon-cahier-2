@@ -44,24 +44,22 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
 }) => {
   const [selectedModuleId, setSelectedModuleId] = useState<string>('all');
   const [selectedLessonId, setSelectedLessonId] = useState<string>('all');
-  const [lessonPickerOpen, setLessonPickerOpen] = useState(false);
+  const [lessonPickerOpen, setLessonPickerOpen] = useState(true);
   const [lessonSearch, setLessonSearch] = useState('');
   const [countRaw, setCountRaw] = useState<string>('20');
   const [format, setFormat] = useState<FormatChoice>('Mixte');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
-  // Sync initial module & lesson cleanly when sheet opens, prefilling saved exercise defaults
   useEffect(() => {
     if (!open) {
-      setLessonPickerOpen(false);
+      setLessonPickerOpen(true);
       setLessonSearch('');
       return;
     }
     const savedPrefs = readExercisePrefs(uid);
     setErrorMsg(null);
     setFormat(savedPrefs.format);
-    setLessonPickerOpen(false);
     setLessonSearch('');
 
     const initLesson = initialLessonId
@@ -71,15 +69,18 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
     if (initLesson) {
       setSelectedModuleId(initLesson.moduleId || initialModuleId || 'all');
       setSelectedLessonId(initLesson.id);
+      setLessonPickerOpen(false);
     } else if (initialModuleId && initialModuleId !== 'all') {
       setSelectedModuleId(initialModuleId);
       setSelectedLessonId('all');
+      // Open lesson chooser immediately at top when tapping a module
+      setLessonPickerOpen(true);
     } else {
       setSelectedModuleId('all');
       setSelectedLessonId('all');
+      setLessonPickerOpen(true);
     }
 
-    // Clamp preferred count to available pool size for this scope so student doesn't hit an error immediately
     const matchingCount = questions.filter((q) => {
       if (initLesson && q.lessonId !== initLesson.id) return false;
       if (!initLesson && initialModuleId && initialModuleId !== 'all') {
@@ -105,7 +106,6 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
     [modules, selectedModuleId]
   );
 
-  // Lessons strictly belonging to the chosen module
   const moduleFilteredLessons = useMemo(() => {
     if (selectedModuleId === 'all') return lessons;
     return lessons.filter(
@@ -120,7 +120,6 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
     [moduleFilteredLessons]
   );
 
-  // Per-lesson valid question counts for the currently chosen format (QCU/QCM/Mixte)
   const lessonCountsForFormat = useMemo(() => {
     const map = new Map<string, number>();
     for (const q of questions) {
@@ -132,7 +131,6 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
     return map;
   }, [questions, format]);
 
-  // Group lessons under clear, non-selectable module dividers with live search filtering
   const groupedLessons: GroupedLessonSection[] = useMemo(() => {
     const q = lessonSearch.trim().toLowerCase();
     const matchesSearch = (l: Lesson) => {
@@ -205,16 +203,11 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
     return Math.min(Math.max(1, parsedCount || 0), availableQuestions.length);
   }, [availableQuestions.length, parsedCount]);
 
-  const liveScopeLabel = selectedLessonObj
-    ? selectedLessonObj.title
-    : selectedModule
-    ? `${selectedModule.code ? `${selectedModule.code} · ` : ''}${selectedModule.shortTitle || selectedModule.title}`
-    : `Tout le programme (${modules.length} modules)`;
-
   const handleModuleChange = (nextModId: string) => {
     setSelectedModuleId(nextModId);
     setSelectedLessonId('all');
     setLessonSearch('');
+    setLessonPickerOpen(true);
     setErrorMsg(null);
   };
 
@@ -243,9 +236,9 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
     const num = Number.parseInt(digitsOnly, 10);
     if (availableQuestions.length > 0 && !Number.isNaN(num) && num > availableQuestions.length) {
       setErrorMsg(
-        `Nombre supérieur au disponible (${availableQuestions.length} question${
+        `Maximum disponible : ${availableQuestions.length} question${
           availableQuestions.length > 1 ? 's' : ''
-        } maximum pour cette sélection).`
+        }.`
       );
     } else {
       setErrorMsg(null);
@@ -313,85 +306,39 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
     <GlassSheet
       open={open}
       onClose={onClose}
-      title="Compose Ta Séance"
-      subtitle="Ajustez le module, le cours, le nombre et le format en direct."
+      title={selectedModule ? selectedModule.shortTitle || selectedModule.title : 'Nouvelle séance'}
+      subtitle="Choisissez le cours en haut, puis le nombre et le format."
       maxWidthClass="max-w-[460px]"
       footer={
-        <button
-          type="button"
-          onClick={handleGenerate}
-          disabled={availableQuestions.length === 0 || exceedsAvailable || parsedCount < 1}
-          className="flex min-h-[52px] w-full items-center justify-center rounded-[14px] bg-[var(--exercices)] px-6 text-[15px] font-bold text-white transition active:scale-[0.98] hover:opacity-92 disabled:opacity-45 dark:text-[#140F11]"
-        >
-          Commencer ({Math.min(Math.max(0, parsedCount), availableQuestions.length)} question
-          {Math.min(Math.max(0, parsedCount), availableQuestions.length) > 1 ? 's' : ''})
-        </button>
+        <div className="space-y-2">
+          <div className="flex items-center justify-between px-1 text-xs font-medium text-[var(--muted)] tabular-nums">
+            <span className="truncate font-semibold text-[var(--ink)]">
+              {selectedLessonObj ? selectedLessonObj.title : 'Tous les cours du module'}
+            </span>
+            <span className="shrink-0 font-mono-num font-bold text-[var(--exercices)]">
+              {livePlannedCount} q. · {format}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={handleGenerate}
+            disabled={availableQuestions.length === 0 || exceedsAvailable || parsedCount < 1}
+            className="flex min-h-[50px] w-full items-center justify-center rounded-[14px] bg-[var(--exercices)] px-6 text-[15px] font-bold text-white transition active:scale-[0.98] hover:opacity-92 disabled:opacity-45 dark:text-[#140F11]"
+          >
+            Commencer ({livePlannedCount} q.)
+          </button>
+        </div>
       }
     >
-      <div className="space-y-3.5 pt-1 pb-2">
-        {/* Live Interactive "Ma Séance" Preview Card (updates instantly with every tap) */}
-        <div className="mc-stage-dark relative overflow-hidden rounded-[20px] p-4">
-          <div className="pointer-events-none absolute -end-8 -top-8 h-28 w-28 rounded-full bg-[#60A5FA]/20 blur-2xl" />
-          <div className="relative flex items-center justify-between gap-3">
-            <div className="min-w-0 flex-1 space-y-1">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="font-condensed text-[11px] font-bold tracking-[0.14em] text-[#E6BC73] uppercase">
-                  Ma séance en direct
-                </span>
-                <span className="rounded-md border border-white/15 bg-white/10 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-[#FAF5EC]">
-                  {format}
-                </span>
-              </div>
-              <p className="line-clamp-2 font-editorial text-[16px] font-bold leading-snug text-[#FAF5EC]">
-                {liveScopeLabel}
-              </p>
-              <p className="text-[11px] font-medium text-[#FAF5EC]/75 tabular-nums">
-                {availableQuestions.length > 0
-                  ? `${availableQuestions.length} question${availableQuestions.length > 1 ? 's' : ''} disponible${availableQuestions.length > 1 ? 's' : ''} dans cette sélection`
-                  : 'Aucune question disponible pour cette combinaison'}
-              </p>
-            </div>
-
-            <div className="flex shrink-0 flex-col items-center justify-center rounded-[14px] border border-white/15 bg-white/10 px-3.5 py-2 text-center">
-              <span className="font-condensed text-[30px] font-extrabold leading-none text-[#FAF5EC] tabular-nums">
-                {livePlannedCount}
-              </span>
-              <span className="mt-0.5 font-condensed text-[10px] font-bold tracking-[0.12em] text-[#E6BC73] uppercase">
-                Ques.
-              </span>
-            </div>
-          </div>
-        </div>
-        {/* 1. Module Selector */}
-        <div className="rounded-[16px] border border-[var(--outline)] bg-[var(--surface)] p-3.5">
-          <label
-            htmlFor="qb-module-select"
-            className="mb-1.5 block text-xs font-semibold text-[var(--subtle)]"
-          >
-            Module
-          </label>
-          <select
-            id="qb-module-select"
-            value={selectedModuleId}
-            onChange={(e) => handleModuleChange(e.target.value)}
-            className="min-h-[46px] w-full rounded-[12px] border border-[var(--outline)] bg-[var(--bg)] px-3.5 text-sm font-medium text-[var(--ink)] outline-none transition focus:border-[var(--exercices)]"
-          >
-            <option value="all">Tous les modules ({modules.length})</option>
-            {modules.map((mod) => (
-              <option key={mod.id} value={mod.id}>
-                {mod.code} — {mod.title}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {/* 2. Searchable Lesson Picker (same app font, non-selectable module dividers, 0-question disabled) */}
-        <div className="rounded-[16px] border border-[var(--outline)] bg-[var(--surface)] p-3.5">
-          <div className="mb-1.5 flex items-center justify-between gap-2">
-            <span className="block text-xs font-semibold text-[var(--subtle)]">Cours</span>
-            <span className="font-mono-num text-[11px] font-semibold text-[var(--exercices)] tabular-nums">
-              {availableQuestions.length} question{availableQuestions.length > 1 ? 's' : ''} disponible
-              {availableQuestions.length > 1 ? 's' : ''}
+      <div className="space-y-3 pt-1 pb-2">
+        {/* Step 1 (TOP): Exact Lesson Chooser */}
+        <section className="rounded-[16px] border border-[var(--outline)] bg-[var(--surface)] p-3.5">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="font-condensed text-xs font-bold tracking-[0.1em] text-[var(--exercices)] uppercase">
+              1. Choisir un cours
+            </span>
+            <span className="font-mono-num text-[11px] font-bold text-[var(--muted)] tabular-nums">
+              {availableQuestions.length} q. dispo
             </span>
           </div>
 
@@ -399,7 +346,7 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
             type="button"
             onClick={() => setLessonPickerOpen((prev) => !prev)}
             aria-expanded={lessonPickerOpen}
-            className="flex min-h-[46px] w-full items-center justify-between gap-2 rounded-[12px] border border-[var(--outline)] bg-[var(--bg)] px-3.5 py-2 text-start text-sm font-medium text-[var(--ink)] transition hover:border-[var(--exercices)]"
+            className="flex min-h-[46px] w-full items-center justify-between gap-2 rounded-[12px] border border-[var(--exercices)]/35 bg-[var(--exercices-soft)]/55 px-3.5 py-2 text-start text-sm font-semibold text-[var(--ink)] transition hover:border-[var(--exercices)]"
           >
             <span className="min-w-0 flex-1 break-words leading-snug">
               {selectedLessonObj
@@ -409,16 +356,15 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
                 : `Tous les cours du module (${moduleFilteredLessons.length})`}
             </span>
             <ChevronDown
-              className={`h-4 w-4 shrink-0 text-[var(--subtle)] transition-transform ${
+              className={`h-4 w-4 shrink-0 text-[var(--exercices)] transition-transform ${
                 lessonPickerOpen ? 'rotate-180' : ''
               }`}
-              strokeWidth={1.8}
+              strokeWidth={2}
             />
           </button>
 
           {lessonPickerOpen && (
             <div className="mt-2.5 overflow-hidden rounded-[14px] border border-[var(--outline)] bg-[var(--surface)]">
-              {/* Sticky Search Field */}
               <div className="sticky top-0 z-10 border-b border-[var(--outline)] bg-[var(--surface)] p-2">
                 <div className="relative">
                   <Search
@@ -447,8 +393,7 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
                 </div>
               </div>
 
-              <div className="max-h-[260px] overflow-y-auto overscroll-contain">
-                {/* "All lessons" selectable row */}
+              <div className="max-h-[210px] overflow-y-auto overscroll-contain">
                 <button
                   type="button"
                   onClick={() => {
@@ -458,7 +403,7 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
                   }}
                   className={`flex min-h-[44px] w-full items-center justify-between gap-2 border-b border-[var(--outline)] px-3.5 py-2 text-start text-sm transition ${
                     selectedLessonId === 'all'
-                      ? 'bg-[var(--exercices-soft)] font-semibold text-[var(--exercices)]'
+                      ? 'bg-[var(--exercices-soft)] font-bold text-[var(--exercices)]'
                       : 'font-medium text-[var(--ink)] hover:bg-[var(--surface-variant)]/55'
                   }`}
                 >
@@ -467,7 +412,7 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
                       ? `Tous les cours (${moduleFilteredLessons.length})`
                       : `Tous les cours du module (${moduleFilteredLessons.length})`}
                   </span>
-                  {selectedLessonId === 'all' && <Check className="h-4 w-4 shrink-0" strokeWidth={2} />}
+                  {selectedLessonId === 'all' && <Check className="h-4 w-4 shrink-0" strokeWidth={2.2} />}
                 </button>
 
                 {groupedLessons.length === 0 ? (
@@ -477,17 +422,17 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
                 ) : (
                   groupedLessons.map((section) => (
                     <div key={section.moduleId}>
-                      {/* Non-selectable Module Divider */}
-                      <div
-                        role="presentation"
-                        className="border-y border-[var(--outline)] bg-[var(--surface-variant)]/70 px-3.5 py-1.5 text-[11px] font-semibold tracking-wide text-[var(--muted)] uppercase select-none"
-                      >
-                        {section.label}
-                      </div>
+                      {groupedLessons.length > 1 && (
+                        <div
+                          role="presentation"
+                          className="border-y border-[var(--outline)] bg-[var(--surface-variant)]/70 px-3.5 py-1.5 text-[11px] font-bold tracking-wide text-[var(--muted)] uppercase select-none"
+                        >
+                          {section.label}
+                        </div>
+                      )}
 
-                      {/* Selectable Lesson Items */}
                       <div className="divide-y divide-[var(--outline)]">
-                        {section.lessons.map((lesson) => {
+                        {section.lessons.map((lesson, idx) => {
                           const qCount = lessonCountsForFormat.get(lesson.id) || 0;
                           const disabled = qCount === 0;
                           const active = selectedLessonId === lesson.id;
@@ -505,28 +450,29 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
                               }}
                               className={`flex min-h-[46px] w-full items-center justify-between gap-2.5 px-3.5 py-2.5 text-start text-sm transition ${
                                 disabled
-                                  ? 'cursor-not-allowed bg-[var(--surface)] text-[var(--subtle)] opacity-55'
+                                  ? 'cursor-not-allowed bg-[var(--surface)] text-[var(--subtle)] opacity-50'
                                   : active
-                                  ? 'bg-[var(--exercices-soft)] font-semibold text-[var(--exercices)]'
+                                  ? 'bg-[var(--exercices-soft)] font-bold text-[var(--exercices)]'
                                   : 'font-medium text-[var(--ink)] hover:bg-[var(--bg)]'
                               }`}
                             >
-                              <div className="min-w-0 flex-1">
-                                <p className="break-words leading-snug">{lesson.title}</p>
-                                <p
-                                  className={`mt-0.5 text-[11px] font-medium tabular-nums ${
-                                    disabled ? 'text-[var(--subtle)]' : 'text-[var(--muted)]'
-                                  }`}
-                                >
-                                  {disabled
-                                    ? format === 'Mixte'
-                                      ? '0 question disponible'
-                                      : `0 question ${format} disponible`
-                                    : `${qCount} question${qCount > 1 ? 's' : ''}`}
-                                </p>
+                              <div className="flex min-w-0 flex-1 items-baseline gap-2">
+                                <span className="font-mono-num text-[11px] font-bold text-[var(--subtle)] tabular-nums">
+                                  {String(idx + 1).padStart(2, '0')}
+                                </span>
+                                <div className="min-w-0 flex-1">
+                                  <p className="break-words leading-snug font-semibold">
+                                    {lesson.title}
+                                  </p>
+                                  <p className="mt-0.5 text-[11px] font-medium text-[var(--muted)] tabular-nums">
+                                    {disabled
+                                      ? '0 question'
+                                      : `${qCount} question${qCount > 1 ? 's' : ''}`}
+                                  </p>
+                                </div>
                               </div>
                               {active && !disabled && (
-                                <Check className="h-4 w-4 shrink-0 text-[var(--exercices)]" strokeWidth={2} />
+                                <Check className="h-4 w-4 shrink-0 text-[var(--exercices)]" strokeWidth={2.2} />
                               )}
                             </button>
                           );
@@ -538,25 +484,47 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
               </div>
             </div>
           )}
-        </div>
 
-        {/* 3. Nombre de questions + quick 1-tap presets */}
-        <div className="rounded-[16px] border border-[var(--outline)] bg-[var(--surface)] p-3.5">
+          {/* Subtle module switch link only when needed */}
+          {!initialLessonId && (
+            <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-[var(--outline)] pt-2 text-xs">
+              <label htmlFor="qb-module-select" className="text-[var(--subtle)] font-medium">
+                Module :
+              </label>
+              <select
+                id="qb-module-select"
+                value={selectedModuleId}
+                onChange={(e) => handleModuleChange(e.target.value)}
+                className="min-w-0 max-w-[240px] truncate rounded-lg border border-[var(--outline)] bg-[var(--bg)] px-2.5 py-1 text-xs font-semibold text-[var(--ink)] outline-none focus:border-[var(--exercices)]"
+              >
+                <option value="all">Tous ({modules.length})</option>
+                {modules.map((mod) => (
+                  <option key={mod.id} value={mod.id}>
+                    {mod.code ? `${mod.code} — ` : ''}
+                    {mod.shortTitle || mod.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </section>
+
+        {/* Step 2: Question Count */}
+        <section className="rounded-[16px] border border-[var(--outline)] bg-[var(--surface)] p-3.5">
           <div className="mb-2 flex items-center justify-between gap-2">
             <label
               htmlFor="qb-count-input"
-              className="block text-xs font-semibold text-[var(--subtle)]"
+              className="font-condensed text-xs font-bold tracking-[0.1em] text-[var(--exercices)] uppercase"
             >
-              Nombre de questions
+              2. Nombre de questions
             </label>
             {availableQuestions.length > 0 && (
-              <span className="font-mono-num text-[11px] font-semibold text-[var(--exercices)] tabular-nums">
+              <span className="font-mono-num text-[11px] font-bold text-[var(--muted)] tabular-nums">
                 Max : {availableQuestions.length}
               </span>
             )}
           </div>
 
-          {/* 1-tap preset chips */}
           {availableQuestions.length > 0 && (
             <div className="mb-2.5 grid grid-cols-4 gap-1.5">
               {[10, 20, 30].map((preset) => {
@@ -571,9 +539,9 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
                       setCountRaw(String(preset));
                       setErrorMsg(null);
                     }}
-                    className={`min-h-[34px] rounded-[10px] border font-mono-num text-xs font-bold tabular-nums transition active:scale-95 disabled:opacity-35 ${
+                    className={`min-h-[36px] rounded-[10px] border font-mono-num text-xs font-bold tabular-nums transition active:scale-95 disabled:opacity-35 ${
                       active
-                        ? 'border-[var(--exercices)] bg-[var(--exercices-soft)] text-[var(--exercices)]'
+                        ? 'border-[var(--exercices)] bg-[var(--exercices)] text-white dark:text-[#140F11]'
                         : 'border-[var(--outline)] bg-[var(--bg)] text-[var(--ink)] hover:border-[var(--exercices)]/60'
                     }`}
                   >
@@ -587,9 +555,9 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
                   setCountRaw(String(availableQuestions.length));
                   setErrorMsg(null);
                 }}
-                className={`min-h-[34px] rounded-[10px] border font-mono-num text-xs font-bold tabular-nums transition active:scale-95 ${
+                className={`min-h-[36px] rounded-[10px] border font-mono-num text-xs font-bold tabular-nums transition active:scale-95 ${
                   parsedCount === availableQuestions.length
-                    ? 'border-[var(--exercices)] bg-[var(--exercices-soft)] text-[var(--exercices)]'
+                    ? 'border-[var(--exercices)] bg-[var(--exercices)] text-white dark:text-[#140F11]'
                     : 'border-[var(--outline)] bg-[var(--bg)] text-[var(--exercices)] hover:border-[var(--exercices)]/60'
                 }`}
               >
@@ -598,14 +566,14 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
             </div>
           )}
 
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center justify-between gap-2.5">
             <button
               type="button"
               onClick={() => handleStep(-1)}
               aria-label="Diminuer le nombre de questions"
-              className="flex h-[50px] w-[50px] shrink-0 items-center justify-center rounded-[12px] border border-[var(--outline)] bg-[var(--bg)] text-[var(--ink)] transition active:scale-95 hover:border-[var(--exercices)]"
+              className="flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-[12px] border border-[var(--outline)] bg-[var(--bg)] text-[var(--ink)] transition active:scale-95 hover:border-[var(--exercices)]"
             >
-              <Minus className="h-5 w-5" strokeWidth={1.8} />
+              <Minus className="h-4.5 w-4.5" strokeWidth={2} />
             </button>
 
             <input
@@ -619,28 +587,25 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
               onFocus={handleInputFocus}
               placeholder="20"
               aria-label="Nombre de questions"
-              className="h-[50px] min-w-0 flex-1 rounded-[12px] border border-[var(--outline)] bg-[var(--bg)] text-center font-mono-num text-xl font-bold text-[var(--ink)] tabular-nums outline-none transition focus:border-[var(--exercices)] focus:ring-2 focus:ring-[var(--exercices)]/20"
+              className="h-[46px] min-w-0 flex-1 rounded-[12px] border border-[var(--outline)] bg-[var(--bg)] text-center font-mono-num text-lg font-bold text-[var(--ink)] tabular-nums outline-none transition focus:border-[var(--exercices)]"
             />
 
             <button
               type="button"
               onClick={() => handleStep(1)}
               aria-label="Augmenter le nombre de questions"
-              className="flex h-[50px] w-[50px] shrink-0 items-center justify-center rounded-[12px] border border-[var(--outline)] bg-[var(--bg)] text-[var(--ink)] transition active:scale-95 hover:border-[var(--exercices)]"
+              className="flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-[12px] border border-[var(--outline)] bg-[var(--bg)] text-[var(--ink)] transition active:scale-95 hover:border-[var(--exercices)]"
             >
-              <Plus className="h-5 w-5" strokeWidth={1.8} />
+              <Plus className="h-4.5 w-4.5" strokeWidth={2} />
             </button>
           </div>
-        </div>
+        </section>
 
-        {/* 4. Type de questions : QCU / QCM / Mixte (no difficulty or timer added) */}
-        <div className="rounded-[16px] border border-[var(--outline)] bg-[var(--surface)] p-3.5">
-          <span className="mb-0.5 block text-xs font-semibold text-[var(--subtle)]">
-            Type de questions
+        {/* Step 3: Question Format */}
+        <section className="rounded-[16px] border border-[var(--outline)] bg-[var(--surface)] p-3.5">
+          <span className="mb-2 block font-condensed text-xs font-bold tracking-[0.1em] text-[var(--exercices)] uppercase">
+            3. Forme des questions
           </span>
-          <p className="mb-2.5 text-[11px] text-[var(--muted)]">
-            QCU : 1 bonne réponse · QCM : plusieurs bonnes réponses
-          </p>
           <div className="grid grid-cols-3 gap-2">
             {(['QCU', 'QCM', 'Mixte'] as FormatChoice[]).map((opt) => {
               const active = format === opt;
@@ -664,21 +629,20 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
                     }
                   }}
                   aria-pressed={active}
-                  className={`flex min-h-[46px] items-center justify-center gap-1.5 rounded-[12px] border text-sm font-semibold transition active:scale-[0.98] ${
+                  className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-[12px] border text-sm font-bold transition active:scale-[0.98] ${
                     active
-                      ? 'border-[var(--exercices)] bg-[var(--exercices-soft)] text-[var(--exercices)]'
-                      : 'border-[var(--outline)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--ink)]'
+                      ? 'border-[var(--exercices)] bg-[var(--exercices)] text-white dark:text-[#140F11]'
+                      : 'border-[var(--outline)] bg-[var(--bg)] text-[var(--ink)] hover:border-[var(--exercices)]/50'
                   }`}
                 >
-                  {active && <Check className="h-3.5 w-3.5 shrink-0" strokeWidth={2.2} />}
+                  {active && <Check className="h-3.5 w-3.5 shrink-0" strokeWidth={2.5} />}
                   <span>{opt}</span>
                 </button>
               );
             })}
           </div>
-        </div>
+        </section>
 
-        {/* Clear French Validation Error */}
         {errorMsg && (
           <div
             role="alert"

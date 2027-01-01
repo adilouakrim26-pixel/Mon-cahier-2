@@ -105,6 +105,52 @@ export function formatDateFr(value: unknown): string {
   }
 }
 
+export function formatNumericDateTime(value: unknown): string {
+  try {
+    let date: Date | null = null;
+    if (
+      value &&
+      typeof value === 'object' &&
+      'toDate' in value &&
+      typeof (value as { toDate: () => Date }).toDate === 'function'
+    ) {
+      date = (value as { toDate: () => Date }).toDate();
+    } else if (
+      value &&
+      typeof value === 'object' &&
+      'toMillis' in value &&
+      typeof (value as { toMillis: () => number }).toMillis === 'function'
+    ) {
+      date = new Date((value as { toMillis: () => number }).toMillis());
+    } else if (
+      value &&
+      typeof value === 'object' &&
+      'seconds' in value &&
+      typeof (value as { seconds: number }).seconds === 'number'
+    ) {
+      date = new Date((value as { seconds: number }).seconds * 1000);
+    } else if (typeof value === 'number') {
+      date = new Date(value);
+    } else if (typeof value === 'string') {
+      const parsed = Date.parse(value);
+      if (!Number.isNaN(parsed)) date = new Date(parsed);
+    }
+    if (!date || Number.isNaN(date.getTime())) return '';
+    const d = date.toLocaleDateString('fr-FR', {
+      day: '2-digit',
+      month: '2-digit',
+      year: '2-digit',
+    });
+    const t = date.toLocaleTimeString('fr-FR', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    return `${d} · ${t}`;
+  } catch {
+    return '';
+  }
+}
+
 export function shuffleArray<T>(list: T[]): T[] {
   const copy = [...list];
   for (let i = copy.length - 1; i > 0; i--) {

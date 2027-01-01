@@ -32,39 +32,39 @@
   --hero-ink: #FAF5EC;
   --hero-muted: rgba(250, 245, 236, 0.74);
 
-  /* Contextual section accents */
+  /* Harmonized Atelier Vivant section accents */
   --cours: #9B1B30;
   --cours-deep: #6E1120;
   --cours-soft: #F9E8EB;
 
-  --exercices: #1D4ED8;
-  --exercices-deep: #1E3A8A;
-  --exercices-soft: #EAF0FF;
+  --exercices: #2E4A7D;
+  --exercices-deep: #1D3156;
+  --exercices-soft: #EAEFF8;
 
-  --polycop: #B45309;
-  --polycop-deep: #78350F;
-  --polycop-soft: #FEF3C7;
+  --polycop: #A15C27;
+  --polycop-deep: #6E3B16;
+  --polycop-soft: #F8ECE2;
 
-  --profil: #6D28D9;
-  --profil-deep: #4C1D95;
-  --profil-soft: #F3E8FF;
+  --profil: #6B3468;
+  --profil-deep: #461F44;
+  --profil-soft: #F4EAF3;
 
   --accent: var(--primary);
   --accent-soft: var(--primary-soft);
 
   /* Semantic state colors */
-  --mistake: #C81E3A;
-  --mistake-soft: #FCE7EB;
-  --success: #15803D;
-  --success-soft: #E6F5EC;
-  --warning: #B45309;
-  --warning-soft: #FEF3C7;
-  --danger: #C81E3A;
-  --danger-soft: #FCE7EB;
-  --violet: #6D28D9;
-  --violet-soft: #F3E8FF;
-  --info: #1D4ED8;
-  --info-soft: #EAF0FF;
+  --mistake: #B8203B;
+  --mistake-soft: #FCE8EC;
+  --success: #1F6B46;
+  --success-soft: #E7F3EC;
+  --warning: #9A601B;
+  --warning-soft: #F9EFE0;
+  --danger: #B8203B;
+  --danger-soft: #FCE8EC;
+  --violet: #6B3468;
+  --violet-soft: #F4EAF3;
+  --info: #2E4A7D;
+  --info-soft: #EAEFF8;
 
   /* Warm antique brass highlight */
   --gold: #B6833A;
@@ -108,33 +108,33 @@
   --cours-deep: #5B1422;
   --cours-soft: rgba(224, 75, 101, 0.16);
 
-  --exercices: #60A5FA;
-  --exercices-deep: #1E3A5F;
-  --exercices-soft: rgba(96, 165, 250, 0.15);
+  --exercices: #7AA2F7;
+  --exercices-deep: #243861;
+  --exercices-soft: rgba(122, 162, 247, 0.15);
 
-  --polycop: #F59E0B;
-  --polycop-deep: #4A2E0B;
-  --polycop-soft: rgba(245, 158, 11, 0.15);
+  --polycop: #E6A96C;
+  --polycop-deep: #4D2C12;
+  --polycop-soft: rgba(230, 169, 108, 0.16);
 
-  --profil: #C084FC;
-  --profil-deep: #3B1D5E;
-  --profil-soft: rgba(192, 132, 252, 0.15);
+  --profil: #CFA0CD;
+  --profil-deep: #3E213D;
+  --profil-soft: rgba(207, 160, 205, 0.15);
 
   --accent: var(--primary);
   --accent-soft: var(--primary-soft);
 
   --mistake: #FB7185;
   --mistake-soft: rgba(251, 113, 133, 0.16);
-  --success: #4ADE80;
-  --success-soft: rgba(74, 222, 128, 0.15);
-  --warning: #FBBF24;
-  --warning-soft: rgba(251, 191, 36, 0.15);
+  --success: #58C48B;
+  --success-soft: rgba(88, 196, 139, 0.15);
+  --warning: #E6B062;
+  --warning-soft: rgba(230, 176, 98, 0.15);
   --danger: #FB7185;
   --danger-soft: rgba(251, 113, 133, 0.16);
-  --violet: #C084FC;
-  --violet-soft: rgba(192, 132, 252, 0.15);
-  --info: #60A5FA;
-  --info-soft: rgba(96, 165, 250, 0.15);
+  --violet: #CFA0CD;
+  --violet-soft: rgba(207, 160, 205, 0.15);
+  --info: #7AA2F7;
+  --info-soft: rgba(122, 162, 247, 0.15);
 
   --gold: #E0B46A;
   --gold-soft: rgba(224, 180, 106, 0.15);
@@ -503,21 +503,21 @@
   animation: mcStampIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-/* Calm solid score tier surfaces (no flashy saturated gradients) */
+/* Calm solid score tier surfaces harmonized with Atelier Vivant */
 .tier-excellence {
-  background-color: #165B33;
+  background-color: #1F6B46;
   color: #FFFFFF;
 }
 .tier-atteint {
-  background-color: #1F7A5C;
+  background-color: #2E4A7D;
   color: #FFFFFF;
 }
 .tier-progression {
-  background-color: #93621E;
+  background-color: #9A601B;
   color: #FFFFFF;
 }
 .tier-retravailler {
-  background-color: #9E3D4A;
+  background-color: #9B1B30;
   color: #FFFFFF;
 }
 
@@ -566,6 +566,36 @@
 
 .mc-animate-in {
   animation: mcFadeSlideUp 200ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+@keyframes mcIosPush {
+  from {
+    opacity: 0;
+    transform: translate3d(26px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes mcIosPop {
+  from {
+    opacity: 0;
+    transform: translate3d(-20px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.mc-ios-push {
+  animation: mcIosPush 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.mc-ios-pop {
+  animation: mcIosPop 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 /* Subtle skeleton shimmer for loading states */

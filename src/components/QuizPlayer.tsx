@@ -877,12 +877,12 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
                       if (isChosen) {
                         cardStateClass =
                           'border-[var(--exercices)] bg-[var(--exercices-soft)]';
-                        badgeClass = 'bg-[var(--exercices)] text-white dark:text-[#0E1511]';
+                        badgeClass = 'bg-[var(--exercices)] text-white dark:text-[#140F11]';
                       }
                     } else if (isChosen && isCorrect) {
                       cardStateClass =
                         'border-[var(--success)]/70 bg-[var(--success-soft)]/70';
-                      badgeClass = 'bg-[var(--success)] text-white dark:text-[#0E1511]';
+                      badgeClass = 'bg-[var(--success)] text-white dark:text-[#140F11]';
                       rightTag = 'Exact';
                       rightTagClass = 'text-[var(--success)]';
                     } else if (!isChosen && isCorrect) {
@@ -936,7 +936,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
                           <span
                             className={`flex h-5.5 w-5.5 shrink-0 items-center justify-center rounded-[6px] border-2 transition-colors ${
                               isChosen
-                                ? 'border-[var(--exercices)] bg-[var(--exercices)] text-white dark:text-[#0E1511]'
+                                ? 'border-[var(--exercices)] bg-[var(--exercices)] text-white dark:text-[#140F11]'
                                 : 'border-[var(--outline)]'
                             }`}
                             aria-hidden="true"
@@ -947,7 +947,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
                           <span
                             className={`flex h-5.5 w-5.5 shrink-0 items-center justify-center rounded-full border-2 transition-colors ${
                               isChosen
-                                ? 'border-[var(--exercices)] bg-[var(--exercices)] text-white dark:text-[#0E1511]'
+                                ? 'border-[var(--exercices)] bg-[var(--exercices)] text-white dark:text-[#140F11]'
                                 : 'border-[var(--outline)]'
                             }`}
                             aria-hidden="true"

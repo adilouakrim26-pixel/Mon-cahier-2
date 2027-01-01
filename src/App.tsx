@@ -535,7 +535,7 @@ function MonCahierApp() {
     root.classList.toggle('dark', darkMode);
     document
       .querySelector('meta[name="theme-color"]')
-      ?.setAttribute('content', darkMode ? '#101613' : '#FAF8F3');
+      ?.setAttribute('content', darkMode ? '#100D0E' : '#F6F1E9');
     document
       .querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')
       ?.setAttribute('content', darkMode ? 'black' : 'default');
@@ -2539,9 +2539,9 @@ function MonCahierApp() {
         <div
           role="status"
           aria-live="polite"
-          className="elevation-2 fixed bottom-24 left-1/2 z-50 flex max-w-[calc(100vw-40px)] -translate-x-1/2 items-center gap-2.5 rounded-[14px] !border-[#2E3A33] !bg-[#1D2521] px-4 py-3 text-sm font-medium text-[#EEF3EF] dark:!border-white/15 dark:!bg-[#1E2721] mc-animate-in sm:bottom-6"
+          className="elevation-2 fixed bottom-24 left-1/2 z-50 flex max-w-[calc(100vw-40px)] -translate-x-1/2 items-center gap-2.5 rounded-[14px] !border-[#3A282D] !bg-[#1A1114] px-4 py-3 text-sm font-medium text-[#FAF5EC] dark:!border-white/15 dark:!bg-[#241A1D] mc-animate-in sm:bottom-6"
         >
-          <VerifyCheckIcon size={17} done animate className="!text-[#4CC876]" />
+          <VerifyCheckIcon size={17} done animate className="!text-[#E6BC73]" />
           <span>{toast.message}</span>
           {toast.onUndo && (
             <button
