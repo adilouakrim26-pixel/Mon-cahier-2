@@ -407,6 +407,24 @@ export function setPendingSync(uid: string, dirty: boolean): void {
   }
 }
 
+export function clearAllStudentLocalState(uid: string): void {
+  const keys = [
+    activeQuizKey(uid),
+    lessonPagesKey(uid),
+    mistakesKey(uid),
+    seenKey(uid),
+    recentKey(uid),
+    pinnedKey(uid),
+    dismissedKey(uid),
+    bookmarksKey(uid),
+    onboardingKey(uid),
+    dirtyKey(uid),
+  ];
+  for (const key of keys) {
+    removeKey(key);
+  }
+}
+
 /* ── 12) Smart Daily Review Suggestions (max 3 lessons) ─────────────────── */
 export interface DailyReviewSuggestion {
   lesson: Lesson;

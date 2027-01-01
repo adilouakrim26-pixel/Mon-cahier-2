@@ -33,6 +33,21 @@ export default defineConfig(() => {
     optimizeDeps: {
       include: ['react', 'react-dom', 'react-dom/client', 'lucide-react'],
     },
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id: string) {
+            if (!id.includes('node_modules')) return undefined;
+            if (id.includes('/firebase/') || id.includes('/@firebase/')) return 'firebase';
+            if (id.includes('/pdfjs-dist/')) return 'pdfjs';
+            if (id.includes('/pdf-lib/')) return 'pdflib';
+            if (id.includes('/jszip/')) return 'jszip';
+            if (id.includes('/lucide-react/')) return 'icons';
+            return undefined;
+          },
+        },
+      },
+    },
     resolve: {
       dedupe: ['react', 'react-dom'],
       alias: {

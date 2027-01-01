@@ -35,5 +35,25 @@
       "type": "image/png",
       "purpose": "maskable"
     }
+  ],
+  "shortcuts": [
+    {
+      "name": "Cours",
+      "short_name": "Cours",
+      "url": "/?tab=modules",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Exercices",
+      "short_name": "Exercices",
+      "url": "/?tab=qcm",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Polycop",
+      "short_name": "Polycop",
+      "url": "/?tab=polycops",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192" }]
+    }
   ]
 }

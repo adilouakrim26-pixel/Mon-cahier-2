@@ -1,0 +1,243 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ── Helpers ──────────────────────────────────────────────────────────────
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified()
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() in [
+          'siiirawdiii@gmail.com',
+          'adilouakrim26@gmail.com'
+        ];
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 180 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isPublished(data) {
+      return !('visibility' in data) || data.visibility == 'public';
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.userId == userId
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.track is string && data.track.size() >= 1 && data.track.size() <= 40
+        && (!('initials' in data) || (data.initials is string && data.initials.size() <= 8))
+        && (!('email' in data) || (data.email is string && data.email.size() <= 180))
+        && (!('completedLessonIds' in data) || (data.completedLessonIds is list && data.completedLessonIds.size() <= 600))
+        && data.keys().hasOnly([
+          'userId', 'displayName', 'initials', 'email', 'track',
+          'completedLessonIds', 'createdAt', 'updatedAt'
+        ]);
+    }
+
+    function isValidAttempt(data) {
+      return data.quizId is string && data.quizId.size() >= 1 && data.quizId.size() <= 180
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 240
+        && (!('moduleId' in data) || (data.moduleId is string && data.moduleId.size() <= 128))
+        && (!('lessonId' in data) || (data.lessonId is string && data.lessonId.size() <= 128))
+        && data.score is number && data.score >= 0
+        && data.total is number && data.total >= 0 && data.total <= 500
+        && data.score <= data.total
+        && data.source in ['ai', 'bank', 'exam']
+        && data.keys().hasOnly([
+          'quizId', 'title', 'moduleId', 'lessonId', 'score', 'total', 'source', 'createdAt'
+        ]);
+    }
+
+    function isValidQuizProgress(data) {
+      return data.quizId is string && data.quizId.size() >= 1 && data.quizId.size() <= 180
+        && data.userId is string && data.userId == request.auth.uid
+        && data.status in ['in_progress', 'submitted']
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 80))
+        && (!('answeredCount' in data) || (data.answeredCount is number && data.answeredCount >= 0 && data.answeredCount <= 500))
+        && (!('score' in data) || (data.score is number && data.score >= 0 && data.score <= 500))
+        && data.total is number && data.total >= 0 && data.total <= 500
+        && (!('answersJson' in data) || (data.answersJson is string && data.answersJson.size() <= 60000))
+        && data.visibility == 'private'
+        && data.keys().hasOnly([
+          'quizId', 'userId', 'displayName', 'status',
+          'answeredCount', 'score', 'total', 'answersJson', 'visibility', 'updatedAt'
+        ]);
+    }
+
+    function isValidAuditLog(data) {
+      return data.action is string && data.action.size() >= 1 && data.action.size() <= 64
+        && data.entityType is string && data.entityType.size() >= 1 && data.entityType.size() <= 64
+        && (!('entityId' in data) || (data.entityId is string && data.entityId.size() <= 180))
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 400
+        && data.actorUid == request.auth.uid
+        && data.actorEmail is string && data.actorEmail.size() <= 180
+        && data.keys().hasOnly([
+          'action', 'entityType', 'entityId', 'summary', 'actorUid', 'actorEmail', 'createdAt'
+        ]);
+    }
+
+    function isValidTrashEntry(data) {
+      return data.entityType in ['module', 'lesson', 'questions_batch']
+        && (!('originalId' in data) || (data.originalId is string && data.originalId.size() <= 180))
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 240
+        && data.itemCount is number && data.itemCount >= 1 && data.itemCount <= 3500
+        && data.payloadJson is string && data.payloadJson.size() <= 850000
+        && data.deletedByUid == request.auth.uid
+        && data.deletedByEmail is string && data.deletedByEmail.size() <= 180
+        && data.keys().hasOnly([
+          'entityType', 'originalId', 'title', 'itemCount',
+          'payloadJson', 'deletedByUid', 'deletedByEmail', 'deletedAt'
+        ]);
+    }
+
+    function isValidQuestionReport(data) {
+      return data.questionId is string && data.questionId.size() >= 1 && data.questionId.size() <= 180
+        && (!('questionPrompt' in data) || (data.questionPrompt is string && data.questionPrompt.size() <= 400))
+        && (!('moduleId' in data) || (data.moduleId is string && data.moduleId.size() <= 128))
+        && (!('lessonId' in data) || (data.lessonId is string && data.lessonId.size() <= 128))
+        && data.reason in ['wrong_answer', 'ambiguous', 'typo', 'wrong_lesson', 'other']
+        && (!('note' in data) || (data.note is string && data.note.size() <= 400))
+        && data.reporterUid == request.auth.uid
+        && (!('reporterEmail' in data) || (data.reporterEmail is string && data.reporterEmail.size() <= 180))
+        && data.status == 'open'
+        && data.keys().hasOnly([
+          'questionId', 'questionPrompt', 'moduleId', 'lessonId',
+          'reason', 'note', 'reporterUid', 'reporterEmail', 'status', 'createdAt'
+        ]);
+    }
+
+    // ── Public Academic Content (Read: signed-in published / Admin all; Write: Admin only) ──
+    match /modules/{moduleId} {
+      allow get: if isValidId(moduleId) && (isAdmin() || (isSignedIn() && isPublished(existing())));
+      allow list: if isAdmin() || (isSignedIn() && isPublished(existing()));
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /lessons/{lessonId} {
+      allow get: if isValidId(lessonId) && (isAdmin() || (isSignedIn() && isPublished(existing())));
+      allow list: if isAdmin() || (isSignedIn() && isPublished(existing()));
+      allow create, update, delete: if isAdmin();
+
+      match /chunks/{chunkId} {
+        allow get: if isValidId(lessonId) && isValidId(chunkId) && (isAdmin() || (isSignedIn() && isPublished(existing())));
+        allow list: if isValidId(lessonId) && (isAdmin() || (isSignedIn() && isPublished(existing())));
+        allow create, update, delete: if isAdmin();
+      }
+    }
+
+    match /questions/{questionId} {
+      allow get: if isValidId(questionId) && (isAdmin() || (isSignedIn() && isPublished(existing())));
+      allow list: if isAdmin() || (isSignedIn() && isPublished(existing()));
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /quizzes/{quizId} {
+      allow get: if isValidId(quizId) && (isAdmin() || (isSignedIn() && isPublished(existing())));
+      allow list: if isAdmin() || (isSignedIn() && isPublished(existing()));
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /exams/{examId} {
+      allow get: if isValidId(examId) && (isAdmin() || (isSignedIn() && isPublished(existing())));
+      allow list: if isAdmin() || (isSignedIn() && isPublished(existing()));
+      allow create, update, delete: if isAdmin();
+    }
+
+    // ── App Config (sync/update readable by signed-in; backup_meta strictly Admin) ──
+    match /app_config/{configId} {
+      allow get: if isValidId(configId) && (isAdmin() || (isSignedIn() && configId in ['sync', 'update']));
+      allow list: if isAdmin();
+      allow create, update, delete: if isAdmin();
+    }
+
+    // ── Private User Profiles & Attempts (Strictly Owner or Admin) ───────────
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isOwner(userId) && isValidUserProfile(incoming(), userId);
+      allow update: if isValidId(userId) && (
+        isAdmin() || (
+          isOwner(userId)
+          && isValidUserProfile(incoming(), userId)
+          && incoming().userId == existing().userId
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'initials', 'track', 'completedLessonIds', 'updatedAt'
+          ])
+        )
+      );
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+
+      match /attempts/{attemptId} {
+        allow get: if isValidId(userId) && isValidId(attemptId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow create: if isValidId(userId) && isValidId(attemptId) && isOwner(userId) && isValidAttempt(incoming());
+        // Submitted attempts are immutable for students
+        allow update: if isAdmin();
+        allow delete: if isValidId(userId) && isValidId(attemptId) && (isOwner(userId) || isAdmin());
+      }
+    }
+
+    // ── Private Quiz Progress (NEVER public — owner or Admin only) ───────────
+    match /quiz_progress/{progressId} {
+      allow get: if isValidId(progressId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow create: if isValidId(progressId) && isSignedIn() && isValidQuizProgress(incoming());
+      allow update: if isValidId(progressId) && isSignedIn() && isValidQuizProgress(incoming())
+        && (isAdmin() || existing().userId == request.auth.uid)
+        && incoming().userId == existing().userId;
+      allow delete: if isValidId(progressId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+    }
+
+    // ── Admin-Only Audit Log (append-only) ───────────────────────────────────
+    match /admin_audit/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) && isAdmin() && isValidAuditLog(incoming());
+      allow update, delete: if false;
+    }
+
+    // ── Admin-Only Soft-Delete Trash (for safe restore) ──────────────────────
+    match /trash/{trashId} {
+      allow get: if isValidId(trashId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(trashId) && isAdmin() && isValidTrashEntry(incoming());
+      allow update: if false;
+      allow delete: if isValidId(trashId) && isAdmin();
+    }
+
+    // ── Student Question Reports (Create: signed-in; Review/Delete: Admin) ───
+    match /question_reports/{reportId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(reportId) && isSignedIn() && isValidQuestionReport(incoming());
+      allow update: if isValidId(reportId) && isAdmin()
+        && incoming().status in ['open', 'resolved']
+        && incoming().reporterUid == existing().reporterUid
+        && incoming().questionId == existing().questionId;
+      allow delete: if isValidId(reportId) && isAdmin();
+    }
+  }
+}

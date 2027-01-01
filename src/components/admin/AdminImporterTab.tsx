@@ -106,6 +106,7 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
   const [report, setReport] = useState<ImportReport | null>(null);
   const [confirmPublishStaged, setConfirmPublishStaged] = useState(false);
+  const [importAsDraft, setImportAsDraft] = useState(false);
   const [confirmSeed, setConfirmSeed] = useState(false);
 
   const selectedModuleLessons = useMemo(
@@ -270,7 +271,9 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
       }
 
       if (allAccepted.length > 0) {
-        const uploaded = await importQuestionsBatch(allAccepted, adminUid || adminEmail);
+        const uploaded = await importQuestionsBatch(allAccepted, adminUid || adminEmail, {
+          visibility: importAsDraft ? 'draft' : 'public',
+        });
         savedQuestions = uploaded.count;
       }
 
@@ -908,19 +911,38 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
 
       <ConfirmDialog
         open={confirmPublishStaged}
-        title="Publier les contenus préparés ?"
+        title={importAsDraft ? 'Enregistrer en brouillon ?' : 'Publier les contenus préparés ?'}
         description={
-          <p>
-            Vous allez publier{' '}
-            <strong className="font-semibold text-[#1E2623] dark:text-[#F0F7F3]">
-              {stagedSummary.coursesCount} cours et {stagedSummary.validQuestionsCount} QCM/QCU
-            </strong>{' '}
-            ({stagedSummary.duplicateCount} doublon(s) seront automatiquement ignorés). Tous les
-            étudiants y auront accès immédiatement.
-          </p>
+          <div className="space-y-3">
+            <p>
+              Vous allez importer{' '}
+              <strong className="font-semibold text-[#1E2623] dark:text-[#F0F7F3]">
+                {stagedSummary.coursesCount} cours et {stagedSummary.validQuestionsCount} QCM/QCU
+              </strong>{' '}
+              ({stagedSummary.duplicateCount} doublon(s) ignorés).
+            </p>
+            {stagedSummary.validQuestionsCount > 0 && (
+              <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-[var(--outline-soft)] bg-[var(--bg)] p-2.5 text-xs">
+                <input
+                  type="checkbox"
+                  checked={importAsDraft}
+                  onChange={(e) => setImportAsDraft(e.target.checked)}
+                  className="mt-0.5 accent-[var(--primary)]"
+                />
+                <span>
+                  <strong className="font-semibold text-[var(--ink)]">
+                    Importer les questions en brouillon
+                  </strong>
+                  <span className="block text-[11px] text-[var(--subtle)]">
+                    Invisibles pour les étudiants jusqu’à validation dans Gérer → Qualité.
+                  </span>
+                </span>
+              </label>
+            )}
+          </div>
         }
         safeLabel="Vérifier encore"
-        confirmLabel="Publier maintenant"
+        confirmLabel={importAsDraft ? 'Enregistrer en brouillon' : 'Publier maintenant'}
         intent="primary"
         onCancel={() => setConfirmPublishStaged(false)}
         onConfirm={() => void executePublishStagedFiles()}

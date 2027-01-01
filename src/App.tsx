@@ -3,10 +3,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  deleteUser,
   getRedirectResult,
   onAuthStateChanged,
+  reauthenticateWithPopup,
   signInWithPopup,
   signInWithRedirect,
   signOut,
@@ -22,6 +24,7 @@ import {
   testFirestoreConnection,
 } from './lib/firebase';
 import {
+  deleteStudentFirestoreData,
   ensureUserProfile,
   fetchAllPublicData,
   fetchMetadataOnly,
@@ -29,11 +32,30 @@ import {
   fetchStudentCount,
   fetchSyncConfig,
   fetchUserAttempts,
-  saveAttemptAndProgress,
+  saveAttemptIdempotent,
   saveDraftQuizProgress,
   toggleLessonCompletion,
   updateUserProfileDetails,
 } from './lib/firestoreData';
+import {
+  clearSyncQueue,
+  enqueueSaveAttempt,
+  enqueueToggleLesson,
+  enqueueUpdateProfile,
+  flushSyncQueue,
+  getSyncQueueSummary,
+  makeAttemptDocId,
+} from './lib/syncQueue';
+import {
+  fetchAppUpdateConfig,
+  isValidHttpsUrl,
+  type AppUpdateConfig,
+} from './lib/adminOps';
+import {
+  APP_VERSION_CODE,
+  readDismissedUpdateCode,
+  saveDismissedUpdateCode,
+} from './lib/appVersion';
 import {
   clearQuotaBackoff,
   clearUserCache,
@@ -56,6 +78,7 @@ import { cacheLessonForOffline } from './lib/lessonActions';
 import { computeOfflineStats, lessonHasPdfSource } from './lib/offlineStatus';
 import {
   clearActiveQuizDraft,
+  clearAllStudentLocalState,
   computeDailyReviewSuggestions,
   dismissReviewToday,
   markOnboardingSeen,
@@ -123,11 +146,16 @@ import { CourseReaderView } from './components/CourseReaderView';
 import { PolycopsView } from './components/PolycopsView';
 import { QcmHubView } from './components/QcmHubView';
 import { QuizPlayer } from './components/QuizPlayer';
-import { AdminView } from './components/AdminView';
 import { OnboardingModal } from './components/OnboardingModal';
 import type { SearchTarget } from './components/GlobalSearchBar';
 import { TriSpinLoader, VerifyCheckIcon } from './components/MicroMotions';
 import type { AvatarPresetId } from './lib/avatars';
+import { maybeFireLocalStudyReminder } from './lib/reminders';
+
+// Lazy-load AdminView so student devices never download Admin bundles
+const AdminView = lazy(() =>
+  import('./components/AdminView').then((m) => ({ default: m.AdminView }))
+);
 
 const METADATA_TTL_MS = 6 * 60 * 60 * 1000; // 6h silent refresh when version unchanged
 const FALLBACK_FULL_TTL_MS = 24 * 60 * 60 * 1000; // 24h fallback if app_config/sync absent
@@ -201,8 +229,16 @@ function MonCahierApp() {
   } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
-  // Navigation & overlays
-  const [activeTab, setActiveTab] = useState<NavTab>('modules');
+  // Navigation & overlays (allowlisted PWA shortcut support; never 'admin' via URL)
+  const [activeTab, setActiveTab] = useState<NavTab>(() => {
+    try {
+      const t = new URLSearchParams(window.location.search).get('tab');
+      if (t === 'qcm' || t === 'polycops' || t === 'modules') return t;
+    } catch {
+      // ignore
+    }
+    return 'modules';
+  });
   const [courseSubView, setCourseSubView] = useState<'modules' | 'reader'>('modules');
   const [courseModuleId, setCourseModuleId] = useState<string>('all');
   const [pendingLessonId, setPendingLessonId] = useState<string | null>(null);
@@ -228,6 +264,10 @@ function MonCahierApp() {
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [darijaLabels, setDarijaLabels] = useState<boolean>(() => readDarijaLabelsEnabled());
   const [hasPendingSync, setHasPendingSync] = useState(false);
+  const [syncQueueCount, setSyncQueueCount] = useState(0);
+  const [syncQueueError, setSyncQueueError] = useState<string | null>(null);
+  const [updateNotice, setUpdateNotice] = useState<AppUpdateConfig | null>(null);
+  const [swUpdateReady, setSwUpdateReady] = useState(false);
   const [moduleDownloadState, setModuleDownloadState] = useState<{
     moduleId: string;
     done: number;
@@ -266,6 +306,8 @@ function MonCahierApp() {
       setDismissedToday(new Set());
       setBookmarks([]);
       setHasPendingSync(false);
+      setSyncQueueCount(0);
+      setSyncQueueError(null);
       setOnboardingOpen(false);
       return;
     }
@@ -277,7 +319,10 @@ function MonCahierApp() {
     setPinnedModuleIds(readPinnedModuleIds(uid));
     setDismissedToday(readDismissedReviewsToday(uid));
     setBookmarks(readBookmarks(uid));
-    setHasPendingSync(readPendingSync(uid));
+    const qSum = getSyncQueueSummary(uid);
+    setSyncQueueCount(qSum.count);
+    setSyncQueueError(qSum.lastError);
+    setHasPendingSync(readPendingSync(uid) || qSum.count > 0);
     setOnboardingOpen(!readOnboardingSeen(uid));
   }, [user?.uid]);
 
@@ -287,6 +332,47 @@ function MonCahierApp() {
       setActiveTab('modules');
     }
   }, [authReady, adminAccess, activeTab]);
+
+  // Optional desktop keyboard shortcuts (Alt+1 Cours, Alt+2 Exercices, Alt+3 Polycop, Alt+4 Admin)
+  useEffect(() => {
+    if (!authReady || !user || activeSession) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === '1') {
+        e.preventDefault();
+        setActiveTab('modules');
+      } else if (e.key === '2') {
+        e.preventDefault();
+        setActiveTab('qcm');
+      } else if (e.key === '3') {
+        e.preventDefault();
+        setActiveTab('polycops');
+      } else if (e.key === '4' && adminAccess) {
+        e.preventDefault();
+        setActiveTab('admin');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [authReady, user, activeSession, adminAccess]);
+
+  // Respectful opted-in local daily reminder check (no push servers)
+  useEffect(() => {
+    if (!authReady || !user) return;
+    maybeFireLocalStudyReminder();
+    const id = window.setInterval(() => maybeFireLocalStudyReminder(), 60_000 * 5);
+    return () => window.clearInterval(id);
+  }, [authReady, user]);
 
   // Hardware/gesture Back button stack so pressing Back navigates cleanly inside the app
   useBackHandler(activeTab !== 'modules', 'tab_nav', () => {
@@ -614,8 +700,10 @@ function MonCahierApp() {
             ) {
               saveLastSyncTimestamp(now);
               setLastSyncAt(now);
-              setPendingSync(currentUser.uid, false);
-              setHasPendingSync(false);
+              if (getSyncQueueSummary(currentUser.uid).count === 0) {
+                setPendingSync(currentUser.uid, false);
+                setHasPendingSync(false);
+              }
             }
             return;
           }
@@ -659,7 +747,11 @@ function MonCahierApp() {
             ) {
               saveLastSyncTimestamp(now);
               setLastSyncAt(now);
-              if (profileRes.status === 'fulfilled' && attemptsRes.status === 'fulfilled') {
+              if (
+                profileRes.status === 'fulfilled' &&
+                attemptsRes.status === 'fulfilled' &&
+                getSyncQueueSummary(currentUser.uid).count === 0
+              ) {
                 setPendingSync(currentUser.uid, false);
                 setHasPendingSync(false);
               }
@@ -760,7 +852,8 @@ function MonCahierApp() {
         if (
           publicData.errors.length === 0 &&
           profileRes.status === 'fulfilled' &&
-          attemptsRes.status === 'fulfilled'
+          attemptsRes.status === 'fulfilled' &&
+          getSyncQueueSummary(currentUser.uid).count === 0
         ) {
           setPendingSync(currentUser.uid, false);
           setHasPendingSync(false);
@@ -794,6 +887,79 @@ function MonCahierApp() {
     if (!authReady || !user) return;
     void loadStudyData(user, false);
   }, [authReady, user, loadStudyData]);
+
+  // Flush queued offline mutations automatically on reconnect / startup (exponential backoff)
+  const runQueueFlush = useCallback(
+    async (uid: string, force = false) => {
+      const res = await flushSyncQueue(uid, { force });
+      setSyncQueueCount(res.remaining);
+      setSyncQueueError(res.lastError);
+      if (res.remaining === 0) {
+        setPendingSync(uid, false);
+        setHasPendingSync(false);
+      } else {
+        setHasPendingSync(true);
+      }
+      if (res.flushed > 0) {
+        showToast(`${res.flushed} modification(s) synchronisée(s).`);
+      }
+    },
+    [showToast]
+  );
+
+  useEffect(() => {
+    if (!authReady || !user) return;
+    const uid = user.uid;
+    if (isOnline) {
+      void runQueueFlush(uid, false);
+    }
+    const onOnline = () => {
+      void runQueueFlush(uid, true);
+    };
+    window.addEventListener('online', onOnline);
+    const interval = window.setInterval(() => {
+      if (navigator.onLine && getSyncQueueSummary(uid).count > 0) {
+        void runQueueFlush(uid, false);
+      }
+    }, 30_000);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.clearInterval(interval);
+    };
+  }, [authReady, user, isOnline, runQueueFlush]);
+
+  // Non-blocking check for remote update announcement (`app_config/update`) & waiting SW
+  useEffect(() => {
+    if (!authReady || !user || !isOnline) return;
+    let active = true;
+    void fetchAppUpdateConfig().then((cfg) => {
+      if (!active) return;
+      const dismissed = readDismissedUpdateCode();
+      if (cfg.enabled && cfg.versionCode > APP_VERSION_CODE && cfg.versionCode > dismissed) {
+        setUpdateNotice(cfg);
+      } else {
+        setUpdateNotice(null);
+      }
+    });
+    if ('serviceWorker' in navigator) {
+      void navigator.serviceWorker.getRegistration().then((reg) => {
+        if (!active || !reg) return;
+        if (reg.waiting) setSwUpdateReady(true);
+        reg.addEventListener('updatefound', () => {
+          const worker = reg.installing;
+          if (!worker) return;
+          worker.addEventListener('statechange', () => {
+            if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+              setSwUpdateReady(true);
+            }
+          });
+        });
+      });
+    }
+    return () => {
+      active = false;
+    };
+  }, [authReady, user, isOnline]);
 
   // Autonomous AI QCU runner (Admin only)
   const triggerAiBatch = useCallback(
@@ -892,7 +1058,10 @@ function MonCahierApp() {
     }
   };
 
+  const [deletingAccount, setDeletingAccount] = useState(false);
+
   const handleSignOut = async () => {
+    // Keep studentState local study progress; clear only remote profile/attempts cache
     if (user) {
       void clearUserCache(user.uid);
     }
@@ -901,6 +1070,113 @@ function MonCahierApp() {
     setActiveSession(null);
     setBuilderOpen(false);
   };
+
+  const handleExportMyData = useCallback(() => {
+    if (!user) return;
+    try {
+      const payload = {
+        app: 'Mon Cahier IPS1',
+        exportedAt: new Date().toISOString(),
+        profile: profile
+          ? {
+              userId: profile.userId,
+              displayName: profile.displayName,
+              email: profile.email,
+              track: profile.track,
+              completedLessonIds: profile.completedLessonIds,
+            }
+          : null,
+        attempts: attempts.map((a) => ({
+          id: a.id,
+          quizId: a.quizId,
+          title: a.title,
+          moduleId: a.moduleId || null,
+          lessonId: a.lessonId || null,
+          score: a.score,
+          total: a.total,
+          source: a.source,
+          createdAt: a.createdAt || null,
+        })),
+        bookmarks,
+        mistakes,
+        lessonPages,
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], {
+        type: 'application/json;charset=utf-8',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `mon-cahier-mes-donnees-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+      showToast('Export JSON téléchargé.');
+    } catch {
+      showToast('Impossible d’exporter vos données pour le moment.');
+    }
+  }, [user, profile, attempts, bookmarks, mistakes, lessonPages, showToast]);
+
+  const handleDeleteAccount = useCallback(async () => {
+    if (!user || deletingAccount) return;
+    if (!navigator.onLine) {
+      showToast('Connexion Internet requise pour supprimer votre compte.');
+      return;
+    }
+    setDeletingAccount(true);
+    try {
+      const targetUid = user.uid;
+      // Ensure fresh Google session BEFORE deleting Firestore data so requires-recent-login
+      // never leaves the user with wiped remote data and an active account.
+      const lastSignInMs = user.metadata.lastSignInTime
+        ? Date.parse(user.metadata.lastSignInTime)
+        : 0;
+      const isFresh = lastSignInMs > 0 && Date.now() - lastSignInMs < 4 * 60 * 1000;
+      if (!isFresh) {
+        try {
+          await reauthenticateWithPopup(user, googleProvider, browserPopupRedirectResolver);
+        } catch (reauthErr: unknown) {
+          const code = (reauthErr as { code?: string })?.code || '';
+          if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+            showToast('Suppression annulée. Vos données sont intactes.');
+            return;
+          }
+          showToast(
+            'Sécurité Google : reconnectez-vous puis relancez la suppression. Vos données ont été conservées.'
+          );
+          return;
+        }
+      }
+
+      await deleteStudentFirestoreData(targetUid);
+      try {
+        await deleteUser(user);
+      } catch (authErr: unknown) {
+        const code = (authErr as { code?: string })?.code || '';
+        if (code === 'auth/requires-recent-login') {
+          showToast(
+            'Sécurité Google : reconnectez-vous puis relancez la suppression. Vos données locales ont été conservées.'
+          );
+          return;
+        }
+        throw authErr;
+      }
+      // Clear local cache/state ONLY after remote account deletion succeeds
+      void clearUserCache(targetUid);
+      clearSyncQueue(targetUid);
+      clearAllStudentLocalState(targetUid);
+      setSettingsOpen(false);
+      setActiveTab('modules');
+      setActiveSession(null);
+      setBuilderOpen(false);
+      showToast('Votre compte et vos données ont été supprimés.');
+    } catch (err) {
+      showToast(formatFriendlyFirestoreError(err));
+    } finally {
+      setDeletingAccount(false);
+    }
+  }, [user, deletingAccount, showToast]);
 
   const handleOpenModule = useCallback(
     (moduleId: string) => {
@@ -1337,12 +1613,15 @@ function MonCahierApp() {
     void writeCachedProfile(optimistic);
 
     if (!navigator.onLine) {
+      const q = enqueueToggleLesson(user.uid, lessonId, markDone);
+      setSyncQueueCount(q.count);
+      setSyncQueueError(q.lastError);
       setPendingSync(user.uid, true);
       setHasPendingSync(true);
       showToast(
         markDone
-          ? 'Leçon marquée lue hors ligne (synchronisation en attente).'
-          : 'Modification enregistrée hors ligne (synchronisation en attente).'
+          ? 'Leçon marquée lue hors ligne (en file de sync).'
+          : 'Modification enregistrée hors ligne (en file de sync).'
       );
       return;
     }
@@ -1363,11 +1642,15 @@ function MonCahierApp() {
         );
       }
     } catch (err) {
+      const q = enqueueToggleLesson(user.uid, lessonId, markDone);
+      setSyncQueueCount(q.count);
+      setSyncQueueError(q.lastError);
       setPendingSync(user.uid, true);
       setHasPendingSync(true);
-      showToast(formatFriendlyFirestoreError(err));
-      setProfile(prevProfile);
-      void writeCachedProfile(prevProfile);
+      showToast(
+        `${formatFriendlyFirestoreError(err)} Enregistré localement pour synchronisation.`
+      );
+      void prevProfile;
     }
   };
 
@@ -1393,9 +1676,16 @@ function MonCahierApp() {
       void writeCachedProfile(nextLocal);
 
       if (!navigator.onLine) {
+        const q = enqueueUpdateProfile(user.uid, {
+          displayName: cleanName,
+          track: cleanTrack,
+          email: profile.email || user.email || undefined,
+        });
+        setSyncQueueCount(q.count);
+        setSyncQueueError(q.lastError);
         setPendingSync(user.uid, true);
         setHasPendingSync(true);
-        showToast('Profil mis à jour localement (synchronisation en attente).');
+        showToast('Profil mis à jour localement (en file de sync).');
         return;
       }
 
@@ -1415,6 +1705,15 @@ function MonCahierApp() {
         void writeCachedProfile(merged);
         showToast('Profil mis à jour.');
       } catch (err) {
+        const q = enqueueUpdateProfile(user.uid, {
+          displayName: cleanName,
+          track: cleanTrack,
+          email: profile.email || user.email || undefined,
+        });
+        setSyncQueueCount(q.count);
+        setSyncQueueError(q.lastError);
+        setPendingSync(user.uid, true);
+        setHasPendingSync(true);
         showToast(formatFriendlyFirestoreError(err));
       }
     },
@@ -1443,10 +1742,35 @@ function MonCahierApp() {
     answersMap: Record<string, number[]>;
   }) => {
     if (!user || !activeSession) return;
-    try {
-      const saved = await saveAttemptAndProgress({
-        uid: user.uid,
-        displayName: profile?.displayName || user.displayName || 'Étudiant',
+    const attemptDocId = makeAttemptDocId(activeSession.id, activeSession.startedAtMs);
+    const createdAtMs = Date.now();
+    const displayName = profile?.displayName || user.displayName || 'Étudiant';
+    const localAttempt: AttemptRecord = {
+      id: attemptDocId,
+      quizId: activeSession.id,
+      title: activeSession.title,
+      moduleId: activeSession.moduleId,
+      lessonId: activeSession.lessonId,
+      score: result.score,
+      total: result.total,
+      source: activeSession.source,
+      createdAt: createdAtMs,
+    };
+
+    const appendAttemptLocal = (att: AttemptRecord) => {
+      setAttempts((prev) => {
+        if (prev.some((x) => x.id === att.id)) return prev;
+        const next = [att, ...prev];
+        void writeCachedAttempts(user.uid, next);
+        return next;
+      });
+    };
+
+    if (!navigator.onLine) {
+      appendAttemptLocal(localAttempt);
+      const q = enqueueSaveAttempt(user.uid, {
+        attemptDocId,
+        displayName,
         quizId: activeSession.id,
         title: activeSession.title,
         moduleId: activeSession.moduleId,
@@ -1456,20 +1780,54 @@ function MonCahierApp() {
         answeredCount: result.answeredCount,
         source: activeSession.source,
         answersMap: result.answersMap,
+        createdAtMs,
       });
-      setAttempts((prev) => {
-        const next = [saved, ...prev];
-        void writeCachedAttempts(user.uid, next);
-        return next;
-      });
-      if (!navigator.onLine) {
-        setPendingSync(user.uid, true);
-        setHasPendingSync(true);
-      }
-    } catch (err) {
+      setSyncQueueCount(q.count);
+      setSyncQueueError(q.lastError);
       setPendingSync(user.uid, true);
       setHasPendingSync(true);
-      throw err;
+      showToast('Score enregistré localement (sera synchronisé dès le retour du réseau).');
+      return;
+    }
+
+    try {
+      const saved = await saveAttemptIdempotent({
+        attemptDocId,
+        uid: user.uid,
+        displayName,
+        quizId: activeSession.id,
+        title: activeSession.title,
+        moduleId: activeSession.moduleId,
+        lessonId: activeSession.lessonId,
+        score: result.score,
+        total: result.total,
+        answeredCount: result.answeredCount,
+        source: activeSession.source,
+        answersMap: result.answersMap,
+        createdAtMs,
+      });
+      appendAttemptLocal(saved);
+    } catch {
+      appendAttemptLocal(localAttempt);
+      const q = enqueueSaveAttempt(user.uid, {
+        attemptDocId,
+        displayName,
+        quizId: activeSession.id,
+        title: activeSession.title,
+        moduleId: activeSession.moduleId,
+        lessonId: activeSession.lessonId,
+        score: result.score,
+        total: result.total,
+        answeredCount: result.answeredCount,
+        source: activeSession.source,
+        answersMap: result.answersMap,
+        createdAtMs,
+      });
+      setSyncQueueCount(q.count);
+      setSyncQueueError(q.lastError);
+      setPendingSync(user.uid, true);
+      setHasPendingSync(true);
+      showToast('Score sauvegardé localement (synchronisation en attente).');
     }
   };
 
@@ -1616,6 +1974,8 @@ function MonCahierApp() {
           });
         }}
         onSaveAttempt={handleSaveQuizAttempt}
+        reporterUid={user.uid}
+        reporterEmail={user.email || undefined}
       />
     );
   }
@@ -1655,6 +2015,57 @@ function MonCahierApp() {
         avatarId={personalPrefs.avatarId}
         pwa={pwa}
       >
+        {(updateNotice || swUpdateReady) && (
+          <div
+            role="status"
+            className="mb-4 flex flex-wrap items-center justify-between gap-2.5 rounded-[16px] border border-[var(--gold)]/40 bg-[var(--gold-soft)]/55 px-4 py-2.5 text-xs text-[var(--ink)]"
+          >
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold">
+                {updateNotice
+                  ? `Mise à jour disponible${updateNotice.versionName ? ` (v${updateNotice.versionName})` : ''}`
+                  : 'Nouvelle version de l’application prête'}
+              </p>
+              {updateNotice?.message && (
+                <p className="mt-0.5 text-[11px] text-[var(--muted)]">{updateNotice.message}</p>
+              )}
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              {updateNotice && updateNotice.url && isValidHttpsUrl(updateNotice.url) ? (
+                <a
+                  href={updateNotice.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="rounded-[10px] bg-[var(--primary)] px-3 py-1.5 text-[11px] font-bold text-[var(--on-primary)]"
+                >
+                  Voir
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => window.location.reload()}
+                  className="rounded-[10px] bg-[var(--primary)] px-3 py-1.5 text-[11px] font-bold text-[var(--on-primary)]"
+                >
+                  Actualiser
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  if (updateNotice) {
+                    saveDismissedUpdateCode(updateNotice.versionCode);
+                    setUpdateNotice(null);
+                  }
+                  setSwUpdateReady(false);
+                }}
+                className="rounded-[10px] border border-[var(--outline)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--muted)]"
+              >
+                Plus tard
+              </button>
+            </div>
+          </div>
+        )}
+
         {loadErrors.length > 0 && (
           <div
             role="alert"
@@ -1798,23 +2209,32 @@ function MonCahierApp() {
             completedLessonIds={completedLessonIds}
           />
         ) : activeTab === 'admin' && adminAccess ? (
-          <AdminView
-            adminEmail={user.email || ''}
-            adminUid={user.uid}
-            modules={modules}
-            lessons={lessons}
-            questions={questions}
-            quizzes={quizzes}
-            exams={exams}
-            studentCount={studentCount}
-            questionsVersion={syncConfig?.questionsVersion}
-            isOnline={isOnline}
-            aiState={aiState}
-            aiRunning={aiRunning}
-            onToggleAiSetting={handleToggleAiSetting}
-            onRunManualAi={() => void triggerAiBatch('manual')}
-            onImportSuccess={() => loadStudyData(user, true)}
-          />
+          <Suspense
+            fallback={
+              <div className="flex items-center justify-center gap-2 py-16 text-sm text-[var(--muted)]">
+                <TriSpinLoader size={18} className="text-[var(--primary)]" />
+                <span>Chargement Administration…</span>
+              </div>
+            }
+          >
+            <AdminView
+              adminEmail={user.email || ''}
+              adminUid={user.uid}
+              modules={modules}
+              lessons={lessons}
+              questions={questions}
+              quizzes={quizzes}
+              exams={exams}
+              studentCount={studentCount}
+              questionsVersion={syncConfig?.questionsVersion}
+              isOnline={isOnline}
+              aiState={aiState}
+              aiRunning={aiRunning}
+              onToggleAiSetting={handleToggleAiSetting}
+              onRunManualAi={() => void triggerAiBatch('manual')}
+              onImportSuccess={() => loadStudyData(user, true)}
+            />
+          </Suspense>
         ) : null}
       </NavigationShell>
 
@@ -1841,6 +2261,8 @@ function MonCahierApp() {
         isAdmin={adminAccess}
         isOnline={isOnline}
         hasPendingSync={hasPendingSync}
+        pendingSyncCount={syncQueueCount}
+        pendingSyncError={syncQueueError}
         completedCount={completedLessonIds.size}
         totalLessons={lessons.length}
         attempts={attempts}
@@ -1873,9 +2295,17 @@ function MonCahierApp() {
         onResetAllOrders={handleResetAllOrders}
         syncing={syncing}
         syncConfirmed={syncConfirmed}
-        onSync={() => void loadStudyData(user, true)}
+        onSync={() => {
+          void (async () => {
+            await runQueueFlush(user.uid, true);
+            await loadStudyData(user, true);
+          })();
+        }}
         onUpdateProfile={handleUpdateProfile}
         onSignOut={() => void handleSignOut()}
+        onExportMyData={handleExportMyData}
+        onDeleteAccount={handleDeleteAccount}
+        deletingAccount={deletingAccount}
         pwa={pwa}
       />
 

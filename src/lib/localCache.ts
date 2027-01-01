@@ -238,6 +238,98 @@ export async function listCachedPdfLessonIds(): Promise<Set<string>> {
   });
 }
 
+export function isValidPdfBytes(bytes: Uint8Array | null | undefined): boolean {
+  if (!bytes || bytes.byteLength < 100) return false;
+  // Standard PDF magic header: "%PDF-"
+  return (
+    bytes[0] === 0x25 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x44 &&
+    bytes[3] === 0x46 &&
+    bytes[4] === 0x2d
+  );
+}
+
+export async function deleteCachedPdfBytes(lessonId: string): Promise<void> {
+  await idbDelete(`pdf_bytes_${lessonId}`);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('mc-pdf-cache-updated', { detail: { lessonId } }));
+  }
+}
+
+export async function deleteCachedPdfsForLessons(lessonIds: string[]): Promise<number> {
+  const unique = Array.from(new Set(lessonIds.filter(Boolean)));
+  if (unique.length === 0) return 0;
+  await Promise.all(unique.map((id) => idbDelete(`pdf_bytes_${id}`)));
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('mc-pdf-cache-updated', { detail: { batch: unique.length } }));
+  }
+  return unique.length;
+}
+
+export interface StorageEstimateInfo {
+  supported: boolean;
+  usageBytes: number;
+  quotaBytes: number;
+}
+
+export async function estimateDeviceStorage(): Promise<StorageEstimateInfo> {
+  if (typeof navigator === 'undefined' || !navigator.storage?.estimate) {
+    return { supported: false, usageBytes: 0, quotaBytes: 0 };
+  }
+  try {
+    const est = await navigator.storage.estimate();
+    return {
+      supported: true,
+      usageBytes: typeof est.usage === 'number' ? est.usage : 0,
+      quotaBytes: typeof est.quota === 'number' ? est.quota : 0,
+    };
+  } catch {
+    return { supported: false, usageBytes: 0, quotaBytes: 0 };
+  }
+}
+
+export interface PdfIntegrityReport {
+  totalCached: number;
+  totalBytes: number;
+  validCount: number;
+  corruptLessonIds: string[];
+}
+
+export async function inspectCachedPdfsIntegrity(
+  lessonIds?: string[]
+): Promise<PdfIntegrityReport> {
+  const allIds = lessonIds ?? Array.from(await listCachedPdfLessonIds());
+  let totalBytes = 0;
+  let validCount = 0;
+  const corruptLessonIds: string[] = [];
+
+  for (const id of allIds) {
+    const bytes = await readCachedPdfBytes(id);
+    if (!bytes) continue;
+    totalBytes += bytes.byteLength;
+    if (isValidPdfBytes(bytes)) {
+      validCount += 1;
+    } else {
+      corruptLessonIds.push(id);
+    }
+  }
+
+  return {
+    totalCached: validCount + corruptLessonIds.length,
+    totalBytes,
+    validCount,
+    corruptLessonIds,
+  };
+}
+
+export function formatBytesCompact(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 Mo';
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} Ko`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} Mo`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} Go`;
+}
+
 const QUOTA_BACKOFF_KEY = 'mc_quota_backoff_until';
 
 export function isQuotaBackoffActive(): boolean {

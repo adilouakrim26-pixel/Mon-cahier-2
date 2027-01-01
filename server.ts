@@ -10,7 +10,36 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 3000);
-const ADMIN_EMAILS = new Set(['siiirawdiii@gmail.com', 'adilouakrim26@gmail.com']);
+const DEFAULT_ADMIN_EMAILS = ['siiirawdiii@gmail.com', 'adilouakrim26@gmail.com'];
+const envAdmins = (process.env.ADMIN_EMAILS || '')
+  .split(',')
+  .map((e) => e.trim().toLowerCase())
+  .filter(Boolean);
+const ADMIN_EMAILS = new Set([...DEFAULT_ADMIN_EMAILS, ...envAdmins]);
+
+// Lightweight in-memory sliding-window rate limiter (zero external deps)
+const rateBuckets = new Map<string, number[]>();
+function checkRateLimit(key: string, maxRequests: number, windowMs: number): boolean {
+  const now = Date.now();
+  const prev = rateBuckets.get(key) || [];
+  const active = prev.filter((ts) => now - ts < windowMs);
+  if (active.length >= maxRequests) {
+    rateBuckets.set(key, active);
+    return false;
+  }
+  active.push(now);
+  rateBuckets.set(key, active);
+  if (rateBuckets.size > 2000) {
+    for (const [k, vals] of rateBuckets.entries()) {
+      const kept = vals.filter((ts) => now - ts < windowMs);
+      if (kept.length === 0) rateBuckets.delete(k);
+      else rateBuckets.set(k, kept);
+    }
+  }
+  return true;
+}
+
+const PDF_FETCH_TIMEOUT_MS = 15_000;
 
 let firebaseProjectId = 'gen-lang-client-0908229091';
 try {
@@ -199,12 +228,23 @@ function isQuotaError(err: unknown): boolean {
 
 async function createServer() {
   const app = express();
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    next();
+  });
   app.use(express.json({ limit: '512kb' }));
 
   app.get('/api/fetch-pdf', async (req: Request, res: Response) => {
     const user = await verifyFirebaseUserToken(req);
     if (!user) {
       res.status(401).json({ error: 'Authentification requise.' });
+      return;
+    }
+
+    if (!checkRateLimit(`pdf:${user.uid}`, 30, 60_000)) {
+      res.status(429).json({ error: 'Trop de requêtes PDF. Réessayez dans une minute.' });
       return;
     }
 
@@ -235,6 +275,7 @@ async function createServer() {
         const upstream = await fetch(targetUrl, {
           redirect: 'follow',
           headers: { 'User-Agent': 'Mozilla/5.0 MonCahierPDF/1.0' },
+          signal: AbortSignal.timeout(PDF_FETCH_TIMEOUT_MS),
         });
         if (!upstream.ok) continue;
 
@@ -276,6 +317,7 @@ async function createServer() {
             const retry = await fetch(confirmUrl.toString(), {
               redirect: 'follow',
               headers: { 'User-Agent': 'Mozilla/5.0 MonCahierPDF/1.0' },
+              signal: AbortSignal.timeout(PDF_FETCH_TIMEOUT_MS),
             });
             if (retry.ok) {
               const retryBuf = Buffer.from(await retry.arrayBuffer());
@@ -307,6 +349,14 @@ async function createServer() {
     if (!admin) {
       res.status(403).json({
         error: 'Accès réservé aux administrateurs vérifiés.',
+      });
+      return;
+    }
+
+    if (!checkRateLimit(`ai:${admin.uid}`, 8, 60_000)) {
+      res.status(429).json({
+        error: 'Limite de génération atteinte temporairement. Patientez une minute.',
+        isQuota: true,
       });
       return;
     }

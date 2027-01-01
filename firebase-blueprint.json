@@ -1,0 +1,203 @@
+{
+  "entities": {
+    "Module": {
+      "title": "Course Module",
+      "description": "Published academic module shown in Cours, Exercices, and Polycop.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "maxLength": 40 },
+        "title": { "type": "string", "maxLength": 240 },
+        "shortTitle": { "type": "string", "maxLength": 80 },
+        "subtitle": { "type": "string", "maxLength": 260 },
+        "keywords": { "type": "array" },
+        "sortOrder": { "type": "number" },
+        "visibility": { "type": "string", "enum": ["public", "draft"] }
+      },
+      "required": ["code", "title", "visibility"]
+    },
+    "Lesson": {
+      "title": "Lesson",
+      "description": "Published course lesson with summary text, PDF chunks, or Drive URL.",
+      "type": "object",
+      "properties": {
+        "moduleId": { "type": "string", "maxLength": 128 },
+        "moduleTitle": { "type": "string", "maxLength": 240 },
+        "title": { "type": "string", "maxLength": 240 },
+        "fileName": { "type": "string", "maxLength": 240 },
+        "contentType": { "type": "string", "enum": ["pdf", "summary", "markdown"] },
+        "summaryText": { "type": "string", "maxLength": 200000 },
+        "driveUrl": { "type": "string", "maxLength": 1000 },
+        "pageCount": { "type": "number" },
+        "chunkCount": { "type": "number" },
+        "sizeBytes": { "type": "number" },
+        "sourceType": { "type": "string", "maxLength": 32 },
+        "visibility": { "type": "string", "enum": ["public", "draft"] }
+      },
+      "required": ["moduleId", "title", "visibility"]
+    },
+    "LessonChunk": {
+      "title": "Lesson PDF Chunk",
+      "description": "Base64 PDF chunk safely below Firestore 1 MiB document size cap.",
+      "type": "object",
+      "properties": {
+        "index": { "type": "number" },
+        "data": { "type": "string", "maxLength": 700000 },
+        "visibility": { "type": "string", "enum": ["public", "draft"] }
+      },
+      "required": ["index", "data", "visibility"]
+    },
+    "Question": {
+      "title": "Question",
+      "description": "QCU or QCM question linked to a module and optionally a lesson.",
+      "type": "object",
+      "properties": {
+        "moduleId": { "type": "string", "maxLength": 128 },
+        "lessonId": { "type": "string", "maxLength": 128 },
+        "questionType": { "type": "string", "enum": ["QCU", "QCM"] },
+        "difficulty": { "type": "string", "enum": ["Facile", "Moyen", "Difficile"] },
+        "prompt": { "type": "string", "maxLength": 1500 },
+        "options": { "type": "array" },
+        "correctIndices": { "type": "array" },
+        "explanation": { "type": "string", "maxLength": 1500 },
+        "source": { "type": "string", "enum": ["json", "ai", "builtin"] },
+        "visibility": { "type": "string", "enum": ["public", "draft"] }
+      },
+      "required": ["moduleId", "questionType", "prompt", "options", "correctIndices", "visibility"]
+    },
+    "Quiz": {
+      "title": "Quiz Definition",
+      "description": "Pre-built series referencing question IDs.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 200 },
+        "moduleId": { "type": "string", "maxLength": 128 },
+        "lessonId": { "type": "string", "maxLength": 128 },
+        "questionIds": { "type": "array" },
+        "questionCount": { "type": "number" },
+        "visibility": { "type": "string", "enum": ["public", "draft"] }
+      },
+      "required": ["title", "questionIds", "visibility"]
+    },
+    "Exam": {
+      "title": "Mock Exam",
+      "description": "Published mock exam definition.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 200 },
+        "moduleId": { "type": "string", "maxLength": 128 },
+        "durationMinutes": { "type": "number" },
+        "questionCount": { "type": "number" },
+        "questionIds": { "type": "array" },
+        "status": { "type": "string", "maxLength": 40 },
+        "visibility": { "type": "string", "enum": ["public", "draft"] }
+      },
+      "required": ["title", "questionIds", "visibility"]
+    },
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Private student profile containing PII and completed lesson IDs.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 80 },
+        "initials": { "type": "string", "maxLength": 8 },
+        "email": { "type": "string", "maxLength": 180 },
+        "track": { "type": "string", "maxLength": 40 },
+        "completedLessonIds": { "type": "array" }
+      },
+      "required": ["userId", "displayName", "track"]
+    },
+    "Attempt": {
+      "title": "Quiz Attempt",
+      "description": "Immutable submitted quiz or exam attempt owned by a student.",
+      "type": "object",
+      "properties": {
+        "quizId": { "type": "string", "maxLength": 180 },
+        "title": { "type": "string", "maxLength": 220 },
+        "moduleId": { "type": "string", "maxLength": 128 },
+        "lessonId": { "type": "string", "maxLength": 128 },
+        "score": { "type": "number" },
+        "total": { "type": "number" },
+        "source": { "type": "string", "enum": ["ai", "bank", "exam"] }
+      },
+      "required": ["quizId", "title", "score", "total", "source"]
+    },
+    "QuizProgress": {
+      "title": "Private Quiz Progress",
+      "description": "Private per-user quiz progress document; never readable by other students.",
+      "type": "object",
+      "properties": {
+        "quizId": { "type": "string", "maxLength": 180 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["in_progress", "submitted"] },
+        "answeredCount": { "type": "number" },
+        "score": { "type": "number" },
+        "total": { "type": "number" },
+        "visibility": { "type": "string", "enum": ["private"] }
+      },
+      "required": ["quizId", "userId", "status", "total", "visibility"]
+    },
+    "AdminAuditLog": {
+      "title": "Admin Audit Log",
+      "description": "Append-only log of sensitive admin actions (publish, delete, restore, backup).",
+      "type": "object",
+      "properties": {
+        "action": { "type": "string", "maxLength": 64 },
+        "entityType": { "type": "string", "maxLength": 64 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "maxLength": 400 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 180 }
+      },
+      "required": ["action", "entityType", "summary", "actorUid", "actorEmail"]
+    },
+    "TrashEntry": {
+      "title": "Soft-Deleted Content Snapshot",
+      "description": "Admin-only snapshot of deleted modules, lessons, or question batches for safe recovery.",
+      "type": "object",
+      "properties": {
+        "entityType": { "type": "string", "enum": ["module", "lesson", "questions_batch"] },
+        "originalId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 240 },
+        "itemCount": { "type": "number" },
+        "payloadJson": { "type": "string", "maxLength": 850000 },
+        "deletedByUid": { "type": "string", "maxLength": 128 },
+        "deletedByEmail": { "type": "string", "maxLength": 180 }
+      },
+      "required": ["entityType", "title", "itemCount", "payloadJson", "deletedByUid", "deletedByEmail"]
+    },
+    "QuestionReport": {
+      "title": "Student Question Report",
+      "description": "Report submitted by a signed-in student when a question seems wrong or unclear; Admin-only review.",
+      "type": "object",
+      "properties": {
+        "questionId": { "type": "string", "maxLength": 180 },
+        "questionPrompt": { "type": "string", "maxLength": 400 },
+        "moduleId": { "type": "string", "maxLength": 128 },
+        "lessonId": { "type": "string", "maxLength": 128 },
+        "reason": { "type": "string", "enum": ["wrong_answer", "ambiguous", "typo", "wrong_lesson", "other"] },
+        "note": { "type": "string", "maxLength": 400 },
+        "reporterUid": { "type": "string", "maxLength": 128 },
+        "reporterEmail": { "type": "string", "maxLength": 180 },
+        "status": { "type": "string", "enum": ["open", "resolved"] }
+      },
+      "required": ["questionId", "reason", "reporterUid", "status"]
+    }
+  },
+  "firestore": {
+    "/modules/{moduleId}": { "schema": { "$ref": "#/entities/Module" }, "description": "Course modules" },
+    "/lessons/{lessonId}": { "schema": { "$ref": "#/entities/Lesson" }, "description": "Course lessons" },
+    "/lessons/{lessonId}/chunks/{chunkId}": { "schema": { "$ref": "#/entities/LessonChunk" }, "description": "PDF chunks" },
+    "/questions/{questionId}": { "schema": { "$ref": "#/entities/Question" }, "description": "Question bank" },
+    "/quizzes/{quizId}": { "schema": { "$ref": "#/entities/Quiz" }, "description": "Prebuilt quiz series" },
+    "/exams/{examId}": { "schema": { "$ref": "#/entities/Exam" }, "description": "Mock exams" },
+    "/app_config/{configId}": { "schema": "object", "description": "Sync version, update notice, and admin backup metadata" },
+    "/users/{userId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "Private student profiles" },
+    "/users/{userId}/attempts/{attemptId}": { "schema": { "$ref": "#/entities/Attempt" }, "description": "Immutable quiz attempts" },
+    "/quiz_progress/{progressId}": { "schema": { "$ref": "#/entities/QuizProgress" }, "description": "Private quiz progress" },
+    "/admin_audit/{logId}": { "schema": { "$ref": "#/entities/AdminAuditLog" }, "description": "Admin audit logs" },
+    "/trash/{trashId}": { "schema": { "$ref": "#/entities/TrashEntry" }, "description": "Admin soft-delete trash" },
+    "/question_reports/{reportId}": { "schema": { "$ref": "#/entities/QuestionReport" }, "description": "Student question issue reports (Admin review)" }
+  }
+}

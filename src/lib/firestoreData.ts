@@ -1,6 +1,7 @@
 import {
   addDoc,
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -548,7 +549,7 @@ export async function saveAttemptAndProgress(params: {
           score: params.score,
           total: params.total,
           answersJson: JSON.stringify(params.answersMap),
-          visibility: 'public',
+          visibility: 'private',
           updatedAt: serverTimestamp(),
         },
         { merge: true }
@@ -567,6 +568,82 @@ export async function saveAttemptAndProgress(params: {
       total: params.total,
       source: params.source,
       createdAt: Date.now(),
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, attemptsPath);
+  }
+}
+
+/**
+ * Idempotent variant for offline sync queue retries.
+ * Uses a deterministic document ID so retries never duplicate the same attempt.
+ */
+export async function saveAttemptIdempotent(params: {
+  attemptDocId: string;
+  uid: string;
+  displayName: string;
+  quizId: string;
+  title: string;
+  moduleId?: string;
+  lessonId?: string;
+  score: number;
+  total: number;
+  answeredCount: number;
+  source: AttemptSource;
+  answersMap: Record<string, number[]>;
+  createdAtMs: number;
+}): Promise<AttemptRecord> {
+  const safeId = params.attemptDocId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 120);
+  const attemptsPath = `users/${params.uid}/attempts/${safeId}`;
+  const attemptRef = doc(db, 'users', params.uid, 'attempts', safeId);
+
+  try {
+    const existing = await getDoc(attemptRef);
+    if (!existing.exists()) {
+      await setDoc(attemptRef, {
+        quizId: params.quizId,
+        title: params.title,
+        moduleId: params.moduleId || '',
+        lessonId: params.lessonId || '',
+        score: params.score,
+        total: params.total,
+        source: params.source,
+        createdAt: serverTimestamp(),
+      });
+    }
+
+    try {
+      const progressId = `${params.uid}_${params.quizId}`.slice(0, 120);
+      await setDoc(
+        doc(db, 'quiz_progress', progressId),
+        {
+          quizId: params.quizId,
+          userId: params.uid,
+          displayName: params.displayName,
+          status: 'submitted',
+          answeredCount: params.answeredCount,
+          score: params.score,
+          total: params.total,
+          answersJson: JSON.stringify(params.answersMap),
+          visibility: 'private',
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+    } catch {
+      // Non-critical secondary write
+    }
+
+    return {
+      id: safeId,
+      quizId: params.quizId,
+      title: params.title,
+      moduleId: params.moduleId,
+      lessonId: params.lessonId,
+      score: params.score,
+      total: params.total,
+      source: params.source,
+      createdAt: params.createdAtMs,
     };
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, attemptsPath);
@@ -608,7 +685,7 @@ export async function saveDraftQuizProgress(params: {
         answeredCount: params.answeredCount,
         total: params.total,
         answersJson: JSON.stringify(params.answersMap),
-        visibility: 'public',
+        visibility: 'private',
         updatedAt: serverTimestamp(),
       },
       { merge: true }
@@ -623,9 +700,11 @@ export async function saveDraftQuizProgress(params: {
 
 export async function importQuestionsBatch(
   items: ValidatedQuestionInput[],
-  createdByUid: string
-): Promise<{ count: number; version: number }> {
+  createdByUid: string,
+  options?: { visibility?: 'public' | 'draft' }
+): Promise<{ count: number; version: number; visibility: 'public' | 'draft' }> {
   const path = 'questions';
+  const visibility: 'public' | 'draft' = options?.visibility === 'draft' ? 'draft' : 'public';
   try {
     const CHUNK = 400;
     for (let i = 0; i < items.length; i += CHUNK) {
@@ -647,7 +726,7 @@ export async function importQuestionsBatch(
           explanation: cleanExp,
           source: item.source,
           createdBy: createdByUid,
-          visibility: 'public',
+          visibility,
           createdAt: serverTimestamp(),
         });
       }
@@ -655,20 +734,22 @@ export async function importQuestionsBatch(
     }
 
     const version = Date.now();
-    await setDoc(
-      doc(db, 'app_config', 'sync'),
-      {
-        questionsVersion: version,
-        visibility: 'public',
-        updatedAt: serverTimestamp(),
-      },
-      { merge: true }
-    );
+    if (visibility === 'public') {
+      await setDoc(
+        doc(db, 'app_config', 'sync'),
+        {
+          questionsVersion: version,
+          visibility: 'public',
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+    }
 
     // Automatically clear any previous quota-stopped flag on success
     clearQuotaBackoff();
 
-    return { count: items.length, version };
+    return { count: items.length, version, visibility };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     if (/quota|resource-exhausted/i.test(msg)) {
@@ -676,4 +757,39 @@ export async function importQuestionsBatch(
     }
     handleFirestoreError(err, OperationType.WRITE, path);
   }
+}
+
+/**
+ * Deletes a student's own remote Firestore records (attempts, private quiz_progress, profile).
+ * Called strictly on explicit user-confirmed account deletion.
+ */
+export async function deleteStudentFirestoreData(uid: string): Promise<void> {
+  // 1. Delete attempts subcollection in safe batches
+  try {
+    const attemptsSnap = await getDocs(query(collection(db, 'users', uid, 'attempts'), limit(500)));
+    if (!attemptsSnap.empty) {
+      const batch = writeBatch(db);
+      attemptsSnap.docs.forEach((d) => batch.delete(d.ref));
+      await batch.commit();
+    }
+  } catch (err) {
+    console.warn('Attempts deletion warning:', err);
+  }
+
+  // 2. Delete private quiz_progress docs owned by this student
+  try {
+    const progressSnap = await getDocs(
+      query(collection(db, 'quiz_progress'), where('userId', '==', uid), limit(300))
+    );
+    if (!progressSnap.empty) {
+      const batch = writeBatch(db);
+      progressSnap.docs.forEach((d) => batch.delete(d.ref));
+      await batch.commit();
+    }
+  } catch (err) {
+    console.warn('Quiz progress deletion warning:', err);
+  }
+
+  // 3. Delete profile document
+  await deleteDoc(doc(db, 'users', uid));
 }

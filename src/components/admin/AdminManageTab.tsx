@@ -11,8 +11,6 @@ import {
 import type { CourseModule, Lesson, Question, UserProfile } from '../../types';
 import {
   deleteAllQuestions,
-  deleteLessonWithChunks,
-  deleteQuestionsByModule,
   deleteUserProfile,
   fetchAllUsersForAdmin,
   fetchAppUpdateConfig,
@@ -21,22 +19,45 @@ import {
   updateLessonModule,
   type AppUpdateConfig,
 } from '../../lib/adminOps';
+import {
+  logAdminAction,
+  softDeleteLessonWithTrash,
+  softDeleteModuleQuestionsWithTrash,
+} from '../../lib/securityOps';
 import { formatFriendlyFirestoreError } from '../../lib/firebase';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { AdminSecurityPanel } from './AdminSecurityPanel';
+import { AdminHealthPanel } from './AdminHealthPanel';
+import { AdminQualityPanel } from './AdminQualityPanel';
 
 interface AdminManageTabProps {
+  adminUid: string;
+  adminEmail: string;
   modules: CourseModule[];
   lessons: Lesson[];
   questions: Question[];
+  questionsVersion?: number;
+  studentCount?: number | null;
+  isOnline: boolean;
   onRefreshData: () => Promise<void>;
 }
 
 export const AdminManageTab: React.FC<AdminManageTabProps> = ({
+  adminUid,
+  adminEmail,
   modules,
   lessons,
   questions,
+  questionsVersion,
+  studentCount = null,
+  isOnline,
   onRefreshData,
 }) => {
+  const actor = useMemo(
+    () => ({ uid: adminUid, email: adminEmail }),
+    [adminUid, adminEmail]
+  );
+  const [securityRefreshKey, setSecurityRefreshKey] = useState(0);
   const [selectedModuleId, setSelectedModuleId] = useState('all');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -114,6 +135,13 @@ export const AdminManageTab: React.FC<AdminManageTabProps> = ({
     setNotice(null);
     try {
       await updateLessonModule(lesson.id, targetMod.id, targetMod.title);
+      void logAdminAction(actor, {
+        action: 'move_lesson',
+        entityType: 'lesson',
+        entityId: lesson.id,
+        summary: `Cours « ${lesson.title} » déplacé vers ${targetMod.shortTitle || targetMod.title}.`,
+      });
+      setSecurityRefreshKey((k) => k + 1);
       setNotice({
         type: 'ok',
         text: `« ${lesson.title} » déplacé vers ${targetMod.shortTitle || targetMod.title}.`,
@@ -133,10 +161,14 @@ export const AdminManageTab: React.FC<AdminManageTabProps> = ({
     setBusy(true);
     setNotice(null);
     try {
-      const res = await deleteQuestionsByModule(mod.id);
+      const modLabel = mod.shortTitle || mod.title;
+      const res = await softDeleteModuleQuestionsWithTrash(mod.id, modLabel, actor);
+      setSecurityRefreshKey((k) => k + 1);
       setNotice({
         type: 'ok',
-        text: `${res.deleted} question(s) supprimée(s) de ${mod.shortTitle || mod.title}.`,
+        text: `${res.deleted} question(s) supprimée(s) de ${modLabel}${
+          res.savedToTrash ? ' (récupérable dans la corbeille).' : ' (snapshot trop volumineux).'
+        }`,
       });
       await onRefreshData();
     } catch (err) {
@@ -152,6 +184,12 @@ export const AdminManageTab: React.FC<AdminManageTabProps> = ({
     setNotice(null);
     try {
       const res = await deleteAllQuestions();
+      void logAdminAction(actor, {
+        action: 'wipe_all_questions',
+        entityType: 'questions_batch',
+        summary: `Réinitialisation totale : ${res.deleted} question(s) supprimée(s).`,
+      });
+      setSecurityRefreshKey((k) => k + 1);
       setNotice({
         type: 'ok',
         text: `${res.deleted} question(s) supprimée(s). Banque réinitialisée.`,
@@ -171,8 +209,14 @@ export const AdminManageTab: React.FC<AdminManageTabProps> = ({
     setBusy(true);
     setNotice(null);
     try {
-      await deleteLessonWithChunks(target.id);
-      setNotice({ type: 'ok', text: `Cours « ${target.title} » supprimé.` });
+      const res = await softDeleteLessonWithTrash(target.id, target.title, actor);
+      setSecurityRefreshKey((k) => k + 1);
+      setNotice({
+        type: 'ok',
+        text: res.savedToTrash
+          ? `Cours « ${target.title} » déplacé dans la corbeille (métadonnées récupérables).`
+          : `Cours « ${target.title} » supprimé.`,
+      });
       await onRefreshData();
     } catch (err) {
       setNotice({ type: 'err', text: formatFriendlyFirestoreError(err) });
@@ -189,6 +233,13 @@ export const AdminManageTab: React.FC<AdminManageTabProps> = ({
     setNotice(null);
     try {
       await deleteUserProfile(target.userId);
+      void logAdminAction(actor, {
+        action: 'delete_user',
+        entityType: 'user',
+        entityId: target.userId,
+        summary: `Compte étudiant « ${target.displayName} » (${target.email || '—'}) supprimé par Admin.`,
+      });
+      setSecurityRefreshKey((k) => k + 1);
       setUsersList((prev) => prev.filter((u) => u.userId !== target.userId));
       setNotice({ type: 'ok', text: `Compte « ${target.displayName} » supprimé.` });
     } catch (err) {
@@ -208,6 +259,15 @@ export const AdminManageTab: React.FC<AdminManageTabProps> = ({
     try {
       const next = { ...updateCfg, enabled };
       await saveAppUpdateConfig(next);
+      void logAdminAction(actor, {
+        action: enabled ? 'publish_update_notice' : 'hide_update_notice',
+        entityType: 'app_config',
+        entityId: 'update',
+        summary: enabled
+          ? `Annonce de mise à jour publiée (v${next.versionName || next.versionCode}).`
+          : 'Annonce de mise à jour masquée.',
+      });
+      setSecurityRefreshKey((k) => k + 1);
       setUpdateCfg(next);
       setNotice({
         type: 'ok',
@@ -499,6 +559,32 @@ export const AdminManageTab: React.FC<AdminManageTabProps> = ({
           </button>
         </div>
       </section>
+
+      {/* Admin-Only Content Quality Audit, Drafts & Student Reports */}
+      <AdminQualityPanel
+        actor={actor}
+        modules={modules}
+        lessons={lessons}
+        questions={questions}
+        onRefreshData={onRefreshData}
+      />
+
+      {/* Admin-Only System Health Check */}
+      <AdminHealthPanel
+        modules={modules}
+        lessons={lessons}
+        questions={questions}
+        questionsVersion={questionsVersion}
+        studentCount={studentCount}
+        isOnline={isOnline}
+      />
+
+      {/* Admin-Only Backups, Restore, Soft-Delete Trash & Audit Log */}
+      <AdminSecurityPanel
+        key={securityRefreshKey}
+        actor={actor}
+        onRefreshData={onRefreshData}
+      />
 
       {/* Confirmation Dialogs for ALL Destructive Actions */}
       <ConfirmDialog

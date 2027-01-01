@@ -6,6 +6,7 @@ import {
   BookOpen,
   Check,
   Clock,
+  Flag,
   HelpCircle,
   MinusCircle,
   RotateCcw,
@@ -14,6 +15,11 @@ import {
 } from 'lucide-react';
 import type { ActiveQuizSession, Question } from '../types';
 import { parseExplanation } from '../lib/explanations';
+import {
+  REPORT_REASON_LABELS,
+  submitQuestionReport,
+  type ReportReason,
+} from '../lib/contentAudit';
 import { formatCountdown, formatMoroccanGrade, indexToLetter } from '../lib/sanitize';
 import { ConfirmDialog } from './ConfirmDialog';
 import { useKeyboardOpen } from '../hooks/useKeyboardOpen';
@@ -23,8 +29,11 @@ import {
   readQuizDraftAnswers,
   writeQuizDraftAnswers,
 } from '../lib/localCache';
-
-type QuestionOutcome = 'exact' | 'wrong' | 'skipped' | 'idk';
+import {
+  computeQuizOutcomes,
+  evaluateQuestion,
+  type QuestionOutcome,
+} from '../lib/quizScoring';
 
 interface QuizPlayerProps {
   session: ActiveQuizSession;
@@ -51,14 +60,8 @@ interface QuizPlayerProps {
     answeredCount: number;
     answersMap: Record<string, number[]>;
   }) => Promise<void>;
-}
-
-function evaluateQuestion(q: Question, selected: number[] | undefined): QuestionOutcome {
-  if (!selected || selected.length === 0) return 'skipped';
-  const expected = [...new Set(q.correctIndices)].sort((a, b) => a - b);
-  const chosen = [...new Set(selected)].sort((a, b) => a - b);
-  if (expected.length !== chosen.length) return 'wrong';
-  return expected.every((v, i) => v === chosen[i]) ? 'exact' : 'wrong';
+  reporterUid?: string;
+  reporterEmail?: string;
 }
 
 export const QuizPlayer: React.FC<QuizPlayerProps> = ({
@@ -77,6 +80,8 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
   onReadCourse,
   onFlushDraft,
   onSaveAttempt,
+  reporterUid,
+  reporterEmail,
 }) => {
   const [answers, setAnswers] = useState<Record<string, number[]>>(() => {
     const validIds = new Set(session.questions.map((q) => q.id));
@@ -98,6 +103,50 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
   const [saving, setSaving] = useState(false);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [activeCardIdx, setActiveCardIdx] = useState(0);
+  const [reportingQId, setReportingQId] = useState<string | null>(null);
+  const [reportReason, setReportReason] = useState<ReportReason>('wrong_answer');
+  const [reportNote, setReportNote] = useState('');
+  const [reportSending, setReportSending] = useState(false);
+  const [reportedQIds, setReportedQIds] = useState<Set<string>>(() => new Set());
+  const [reportFeedback, setReportFeedback] = useState<Record<string, string>>({});
+
+  const handleSubmitReport = async (q: Question) => {
+    if (!reporterUid || reportSending) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setReportFeedback((prev) => ({
+        ...prev,
+        [q.id]: 'Connexion Internet requise pour envoyer le signalement.',
+      }));
+      return;
+    }
+    setReportSending(true);
+    try {
+      await submitQuestionReport({
+        questionId: q.id,
+        questionPrompt: q.prompt,
+        moduleId: q.moduleId,
+        lessonId: q.lessonId,
+        reason: reportReason,
+        note: reportNote,
+        reporterUid,
+        reporterEmail,
+      });
+      setReportedQIds((prev) => new Set(prev).add(q.id));
+      setReportingQId(null);
+      setReportNote('');
+      setReportFeedback((prev) => ({
+        ...prev,
+        [q.id]: 'Signalement envoyé. Merci.',
+      }));
+    } catch {
+      setReportFeedback((prev) => ({
+        ...prev,
+        [q.id]: 'Impossible d’envoyer le signalement pour le moment.',
+      }));
+    } finally {
+      setReportSending(false);
+    }
+  };
   const [highlightedQId, setHighlightedQId] = useState<string | null>(null);
   const [confirmKind, setConfirmKind] = useState<'exit' | 'submit' | 'restart' | null>(null);
   const [secondsLeft, setSecondsLeft] = useState<number>(() =>
@@ -131,26 +180,10 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
 
   const progressPct = total > 0 ? Math.round((answeredCount / total) * 100) : 0;
 
-  const outcomes = useMemo(() => {
-    const map: Record<string, QuestionOutcome> = {};
-    let exact = 0;
-    let wrong = 0;
-    let idk = 0;
-    let skipped = 0;
-    for (const q of session.questions) {
-      if (idkIds.has(q.id)) {
-        map[q.id] = 'idk';
-        idk += 1;
-      } else {
-        const outcome = evaluateQuestion(q, answers[q.id]);
-        map[q.id] = outcome;
-        if (outcome === 'exact') exact += 1;
-        else if (outcome === 'wrong') wrong += 1;
-        else skipped += 1;
-      }
-    }
-    return { map, exact, wrong, idk, skipped };
-  }, [session.questions, answers, idkIds]);
+  const outcomes = useMemo(
+    () => computeQuizOutcomes(session.questions, answers, idkIds),
+    [session.questions, answers, idkIds]
+  );
 
   const mistakeQuestions = useMemo(
     () =>
@@ -161,8 +194,8 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
     [session.questions, outcomes.map]
   );
 
-  const percentScore = total > 0 ? Math.round((outcomes.exact / total) * 100) : 0;
-  const grade20 = formatMoroccanGrade(outcomes.exact, total);
+  const percentScore = outcomes.percentScore;
+  const grade20 = outcomes.grade20;
 
   const tier = useMemo(() => {
     if (percentScore >= 85) {
@@ -254,23 +287,10 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
     setSaving(true);
     setSaveNotice(null);
 
-    const outcomeMap: Record<string, QuestionOutcome> = {};
-    let exactScore = 0;
-    for (const q of session.questions) {
-      if (idkIds.has(q.id)) {
-        outcomeMap[q.id] = 'idk';
-      } else {
-        const o = evaluateQuestion(q, answers[q.id]);
-        outcomeMap[q.id] = o;
-        if (o === 'exact') exactScore += 1;
-      }
-    }
-    const ansCount = session.questions.filter(
-      (q) => (answers[q.id]?.length || 0) > 0 || idkIds.has(q.id)
-    ).length;
+    const summary = computeQuizOutcomes(session.questions, answers, idkIds);
 
     clearQuizDraftAnswers(session.id);
-    onMistakesUpdated?.(outcomeMap);
+    onMistakesUpdated?.(summary.map);
 
     window.setTimeout(() => {
       summaryRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -278,9 +298,9 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
 
     try {
       await onSaveAttempt({
-        score: exactScore,
-        total: session.questions.length,
-        answeredCount: ansCount,
+        score: summary.exact,
+        total: summary.total,
+        answeredCount: summary.answeredCount,
         answersMap: answers,
       });
       setSaveNotice('Résultat enregistré sur votre profil.');
@@ -1027,24 +1047,92 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
                       </div>
                     )}
 
-                    {/* Honest Lesson Source Link */}
-                    {(q.lessonTitle || (onReadCourse && (q.lessonId || q.moduleId))) && (
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--outline)] pt-2.5 text-xs">
+                    {/* Honest Lesson Source Link + Quiet Student Report Button */}
+                    <div className="space-y-2 border-t border-[var(--outline)] pt-2.5 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="min-w-0 truncate text-[var(--subtle)]">
                           {q.lessonTitle ? `Source : ${q.lessonTitle}` : q.moduleTitle ? `Source : ${q.moduleTitle}` : ''}
                         </span>
-                        {onReadCourse && (q.lessonId || q.moduleId) && (
-                          <button
-                            type="button"
-                            onClick={() => onReadCourse(q.lessonId, q.moduleId)}
-                            className="inline-flex shrink-0 items-center gap-1 font-semibold text-[var(--exercices)] hover:underline"
-                          >
-                            <BookOpen className="h-3.5 w-3.5" strokeWidth={1.8} />
-                            <span>Lire le cours</span>
-                          </button>
-                        )}
+                        <div className="flex shrink-0 items-center gap-3">
+                          {onReadCourse && (q.lessonId || q.moduleId) && (
+                            <button
+                              type="button"
+                              onClick={() => onReadCourse(q.lessonId, q.moduleId)}
+                              className="inline-flex items-center gap-1 font-semibold text-[var(--exercices)] hover:underline"
+                            >
+                              <BookOpen className="h-3.5 w-3.5" strokeWidth={1.8} />
+                              <span>Lire le cours</span>
+                            </button>
+                          )}
+                          {reporterUid && !reportedQIds.has(q.id) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setReportingQId((prev) => (prev === q.id ? null : q.id));
+                                setReportReason('wrong_answer');
+                                setReportNote('');
+                              }}
+                              className="inline-flex items-center gap-1 font-medium text-[var(--subtle)] hover:text-[var(--mistake)]"
+                            >
+                              <Flag className="h-3 w-3" strokeWidth={1.8} />
+                              <span>Signaler</span>
+                            </button>
+                          )}
+                        </div>
                       </div>
-                    )}
+
+                      {reportFeedback[q.id] && (
+                        <p className="text-[11px] font-medium text-[var(--muted)]">
+                          {reportFeedback[q.id]}
+                        </p>
+                      )}
+
+                      {reportingQId === q.id && (
+                        <div className="space-y-2 rounded-[12px] border border-[var(--outline)] bg-[var(--bg)] p-2.5">
+                          <div className="flex flex-wrap gap-1.5">
+                            {(Object.keys(REPORT_REASON_LABELS) as ReportReason[]).map((reasonKey) => (
+                              <button
+                                key={reasonKey}
+                                type="button"
+                                onClick={() => setReportReason(reasonKey)}
+                                className={`rounded-[8px] px-2 py-1 text-[11px] font-semibold transition ${
+                                  reportReason === reasonKey
+                                    ? 'bg-[var(--primary)] text-[var(--on-primary)]'
+                                    : 'border border-[var(--outline)] bg-[var(--surface)] text-[var(--muted)]'
+                                }`}
+                              >
+                                {REPORT_REASON_LABELS[reasonKey]}
+                              </button>
+                            ))}
+                          </div>
+                          <input
+                            type="text"
+                            maxLength={400}
+                            value={reportNote}
+                            onChange={(e) => setReportNote(e.target.value)}
+                            placeholder="Précision courte (optionnel)"
+                            className="w-full rounded-[10px] border border-[var(--outline)] bg-[var(--surface)] px-2.5 py-1.5 text-xs text-[var(--ink)] outline-none focus:border-[var(--primary)]"
+                          />
+                          <div className="flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setReportingQId(null)}
+                              className="rounded-[8px] px-2.5 py-1 text-[11px] font-medium text-[var(--muted)]"
+                            >
+                              Annuler
+                            </button>
+                            <button
+                              type="button"
+                              disabled={reportSending}
+                              onClick={() => void handleSubmitReport(q)}
+                              className="rounded-[8px] bg-[var(--primary)] px-3 py-1 text-[11px] font-bold text-[var(--on-primary)] disabled:opacity-50"
+                            >
+                              {reportSending ? 'Envoi…' : 'Envoyer'}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>

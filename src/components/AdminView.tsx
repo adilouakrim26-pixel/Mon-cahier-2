@@ -51,6 +51,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
   lessons,
   questions,
   exams,
+  studentCount,
   questionsVersion,
   isOnline,
   aiState,
@@ -454,9 +455,14 @@ export const AdminView: React.FC<AdminViewProps> = ({
       {/* Sub-Tab 5: Gérer */}
       {adminTab === 'gerer' && (
         <AdminManageTab
+          adminUid={adminUid}
+          adminEmail={adminEmail}
           modules={modules}
           lessons={lessons}
           questions={questions}
+          questionsVersion={questionsVersion}
+          studentCount={studentCount}
+          isOnline={isOnline}
           onRefreshData={onImportSuccess}
         />
       )}
