@@ -29,6 +29,7 @@ import { ModuleArtwork } from './ModuleArtwork';
 import { ConfirmDialog } from './ConfirmDialog';
 
 interface QcmHubViewProps {
+  uid?: string;
   modules: CourseModule[];
   lessons?: Lesson[];
   questions: Question[];
@@ -104,6 +105,7 @@ function formatSeriesBreakdown(sizes: number[]): string {
 const SERIES_CHUNK_SIZE = 20;
 
 export const QcmHubView: React.FC<QcmHubViewProps> = ({
+  uid = 'anon',
   modules,
   lessons = [],
   questions,
@@ -487,8 +489,10 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
       <div className="space-y-2.5">
         {onSelectSearchTarget && (
           <GlobalSearchBar
+            uid={uid}
             modules={modules}
             lessons={lessons}
+            questions={questions}
             quizzes={quizzes}
             recentItems={recentItems}
             onSelectTarget={onSelectSearchTarget}

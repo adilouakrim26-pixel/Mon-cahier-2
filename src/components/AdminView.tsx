@@ -40,7 +40,7 @@ interface AdminViewProps {
   aiState: AiGeneratorState;
   aiRunning: boolean;
   onToggleAiSetting: (key: 'nightlyEnabled' | 'appOpenEnabled') => void;
-  onRunManualAi: () => void;
+  onRunManualAi: (targetLessonId?: string) => void;
   onImportSuccess: () => Promise<void>;
 }
 
@@ -61,6 +61,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
   onImportSuccess,
 }) => {
   const [adminTab, setAdminTab] = useState<AdminSubTab>('importer');
+  const [selectedAiLessonId, setSelectedAiLessonId] = useState<string>('');
 
   const pdfCount = useMemo(
     () =>
@@ -183,6 +184,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
           lessons={lessons}
           questions={questions}
           onRefreshData={onImportSuccess}
+          onOpenDraftReview={() => setAdminTab('gerer')}
         />
       )}
 
@@ -223,7 +225,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   Auto-génération nocturne
                 </h2>
                 <p className="text-xs text-[var(--subtle)]">
-                  22h00–06h00 · 20 QCU / 30 min
+                  22h00–06h00 · 20 QCU / 30 min · Enregistrés en brouillon
                 </p>
               </div>
             </div>
@@ -344,23 +346,55 @@ export const AdminView: React.FC<AdminViewProps> = ({
               </div>
             )}
 
+            <div className="mt-3">
+              <label
+                htmlFor="ai-target-lesson-select"
+                className="mb-1 block text-[11px] font-semibold text-[var(--subtle)]"
+              >
+                Leçon cible pour le lot manuel (optionnel)
+              </label>
+              <select
+                id="ai-target-lesson-select"
+                value={selectedAiLessonId}
+                onChange={(e) => setSelectedAiLessonId(e.target.value)}
+                className="min-h-[42px] w-full rounded-xl border border-[var(--outline)] bg-[var(--bg)] px-3 text-xs font-medium text-[var(--ink)] outline-none focus:border-[var(--primary)]"
+              >
+                <option value="">
+                  — Auto-priorité ({nextAiTarget?.lesson.title || 'moins couverte'}) —
+                </option>
+                {lessons.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.title} ({l.moduleTitle || l.moduleId})
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <button
               type="button"
-              onClick={onRunManualAi}
+              onClick={() => onRunManualAi(selectedAiLessonId || undefined)}
               disabled={aiRunning || !isOnline || lessons.length === 0}
-              className="mt-4 flex min-h-[52px] w-full items-center justify-center gap-2.5 rounded-2xl bg-[var(--primary)] px-6 text-sm font-bold text-[var(--on-primary)] transition hover:opacity-92 disabled:opacity-55"
+              className="mt-3 flex min-h-[52px] w-full items-center justify-center gap-2.5 rounded-2xl bg-[var(--primary)] px-6 text-sm font-bold text-[var(--on-primary)] transition hover:opacity-92 disabled:opacity-55"
             >
               {aiRunning ? (
                 <>
                   <TriSpinLoader size={17} />
-                  <span>Génération de 20 QCU en cours…</span>
+                  <span>Génération de 20 QCU en brouillon…</span>
                 </>
               ) : (
                 <>
                   <Play className="h-4 w-4" />
-                  <span>Lancer 1 lot maintenant (20 QCU)</span>
+                  <span>Générer 1 lot en brouillon (20 QCU)</span>
                 </>
               )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setAdminTab('gerer')}
+              className="mt-2.5 flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--outline)] bg-[var(--bg)] px-4 text-xs font-bold text-[var(--primary)] transition hover:border-[var(--primary)]"
+            >
+              <span>Relire et publier les brouillons →</span>
             </button>
 
             <div className="mt-4 flex items-start justify-between gap-3 border-t border-[var(--outline-soft)] pt-3.5 text-xs">

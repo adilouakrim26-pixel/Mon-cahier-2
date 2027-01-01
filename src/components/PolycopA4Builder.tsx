@@ -21,7 +21,12 @@ import {
   type PolycopBuildProgress,
   type PolycopBuildResult,
 } from '../lib/polycopPdfBuilder';
-import { estimateLessonBytes, formatBytesCompact } from '../lib/studentState';
+import {
+  estimateLessonBytes,
+  formatBytesCompact,
+  readPolycopPrefs,
+  savePolycopPrefs,
+} from '../lib/studentState';
 import { useBackHandler } from '../hooks/useBackHandler';
 import { ModuleArtwork } from './ModuleArtwork';
 import { PdfReader } from './PdfReader';
@@ -33,6 +38,7 @@ import {
 } from './MicroMotions';
 
 interface PolycopA4BuilderProps {
+  uid?: string;
   modules: CourseModule[];
   lessons: Lesson[];
   completedLessonIds: Set<string>;
@@ -47,6 +53,7 @@ interface ModuleGroup {
 }
 
 export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
+  uid = 'anon',
   modules,
   lessons,
   completedLessonIds,
@@ -96,8 +103,12 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
   const [previewOpen, setPreviewOpen] = useState(false);
   const [printing, setPrinting] = useState(false);
   const [cancelledNotice, setCancelledNotice] = useState(false);
-  const [ecoBw, setEcoBw] = useState(false);
+  const [ecoBw, setEcoBw] = useState<boolean>(() => readPolycopPrefs(uid).ecoBw);
   const abortControllerRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    setEcoBw(readPolycopPrefs(uid).ecoBw);
+  }, [uid]);
 
   useBackHandler(previewOpen, 'polycop_pdf_preview', () => {
     setPreviewOpen(false);
@@ -189,6 +200,16 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
     const raw = selectedLessonsList.reduce((sum, l) => sum + estimateLessonBytes(l), 0);
     return ecoBw ? Math.round(raw * 0.58) : raw;
   }, [selectedLessonsList, ecoBw]);
+
+  const unmergeableSelected = useMemo(
+    () =>
+      selectedLessonsList.filter((l) => {
+        const hasPdf = Boolean((l.chunkCount && l.chunkCount > 0) || l.contentType === 'pdf');
+        const hasSummary = Boolean(l.summaryText && l.summaryText.trim().length > 0);
+        return !hasPdf && !hasSummary;
+      }),
+    [selectedLessonsList]
+  );
 
   const isLargeExport =
     (estimatedPages !== null && estimatedPages > 80) || estimatedBytes > 15 * 1024 * 1024;
@@ -796,6 +817,11 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
               </>
             ) : (
               <div className="space-y-2">
+                {unmergeableSelected.length > 0 && (
+                  <p className="rounded-[12px] bg-[var(--warning-soft)] px-3 py-1.5 text-[11px] font-medium text-[var(--warning)]">
+                    {unmergeableSelected.length} cours sans PDF intégré ni résumé (lien Drive seul) ne seront pas fusionnés dans le A4.
+                  </p>
+                )}
                 {isLargeExport && (
                   <p className="rounded-[12px] bg-[var(--warning-soft)] px-3 py-1.5 text-[11px] font-medium text-[var(--warning)]">
                     Fichier volumineux — la version économique noir & blanc est recommandée.
@@ -825,7 +851,11 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
                       <input
                         type="checkbox"
                         checked={ecoBw}
-                        onChange={(e) => setEcoBw(e.target.checked)}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setEcoBw(checked);
+                          savePolycopPrefs(uid, { ecoBw: checked });
+                        }}
                         className="h-4 w-4 rounded border-[var(--outline)] accent-[var(--polycop)]"
                       />
                       <span>Version économique noir & blanc (économie d’encre)</span>

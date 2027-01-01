@@ -9,8 +9,10 @@ import {
   matchLessonHint,
   matchModuleHint,
   normalizeText,
+  parseAndNormalizeQuestionJson,
   validateAndDedupeQuestions,
   ZIP_LIMITS,
+  type DuplicateMatchDetail,
   type ValidatedImportQuestion,
 } from './questionQuality';
 
@@ -30,6 +32,7 @@ export interface ClassifiedCourseFile {
   contentExcerpt: string;
   matchedModule: CourseModule | null;
   matchedLesson: Lesson | null;
+  importAction: 'create' | 'update_existing';
   matchSource: MatchSource;
   matchReason: string;
 }
@@ -41,12 +44,18 @@ export interface ClassifiedJsonFile {
   rawText: string;
   matchedModule: CourseModule | null;
   matchedLesson: Lesson | null;
+  linkedStagedCourseId?: string;
+  linkedStagedCourseTitle?: string;
   matchSource: MatchSource;
   matchReason: string;
   totalQuestions: number;
   validQuestions: ValidatedImportQuestion[];
   duplicateCount: number;
+  duplicateDetails: DuplicateMatchDetail[];
   invalidCount: number;
+  repairedCount: number;
+  repairedNotes: string[];
+  answerSkewWarning?: string;
   sampleErrors: string[];
 }
 
@@ -66,10 +75,14 @@ function sanitizeZipFileName(name: string): string {
 }
 
 /**
- * Extracts text from the first 2 pages of a PDF inside the browser so classification reads
- * the actual lesson CONTENT rather than trusting only the filename!
+ * Extracts text from the first pages of a PDF inside the browser so classification
+ * and Gemini generation read the actual lesson CONTENT rather than guessing from filenames.
  */
-async function extractPdfTextSample(pdfBytes: Uint8Array): Promise<{
+export async function extractPdfTextSample(
+  pdfBytes: Uint8Array,
+  maxPages = 2,
+  maxChars = 5000
+): Promise<{
   text: string;
   pageCount: number;
   inferredHeading?: string;
@@ -77,9 +90,9 @@ async function extractPdfTextSample(pdfBytes: Uint8Array): Promise<{
   try {
     const task = pdfjsLib.getDocument({ data: pdfBytes.slice(0) });
     const doc = await task.promise;
-    const maxPages = Math.min(2, doc.numPages);
+    const pagesToRead = Math.min(maxPages, doc.numPages);
     const parts: string[] = [];
-    for (let p = 1; p <= maxPages; p++) {
+    for (let p = 1; p <= pagesToRead; p++) {
       const page = await doc.getPage(p);
       const tc = await page.getTextContent();
       const pageText = tc.items
@@ -89,7 +102,7 @@ async function extractPdfTextSample(pdfBytes: Uint8Array): Promise<{
         .trim();
       if (pageText) parts.push(pageText);
     }
-    const full = parts.join(' ').slice(0, 5000);
+    const full = parts.join(' ').slice(0, maxChars);
     const inferredHeading = full
       .split(/[.!?]|\s{3,}/)[0]
       ?.trim()
@@ -100,6 +113,29 @@ async function extractPdfTextSample(pdfBytes: Uint8Array): Promise<{
   } catch {
     return { text: '', pageCount: 0 };
   }
+}
+
+/**
+ * Matches a JSON filename / hint against newly staged courses from the same import batch
+ * so `01_Clavicule.pdf` + `01_Clavicule_QCM.json` in one ZIP link automatically.
+ */
+export function matchStagedCourseHint(
+  hint: string,
+  stagedCourses: ClassifiedCourseFile[]
+): ClassifiedCourseFile | null {
+  if (!hint.trim() || stagedCourses.length === 0) return null;
+  const asLessons: Lesson[] = stagedCourses.map((c) => ({
+    id: c.id,
+    moduleId: c.matchedModule?.id || '',
+    moduleTitle: c.matchedModule?.title,
+    title: c.title,
+    fileName: c.fileName,
+    contentType: c.contentType,
+    keywords: [],
+  }));
+  const matched = matchLessonHint(hint, asLessons);
+  if (!matched) return null;
+  return stagedCourses.find((c) => c.id === matched.id) || null;
 }
 
 /**
@@ -213,9 +249,28 @@ export function smartClassifyModule(
   return best;
 }
 
+function detectQcuSkewWarning(questions: ValidatedImportQuestion[]): string | undefined {
+  const qcus = questions.filter((q) => q.questionType === 'QCU' && q.correctIndices.length === 1);
+  if (qcus.length < 8) return undefined;
+  const counts = [0, 0, 0, 0];
+  for (const q of qcus) {
+    const idx = q.correctIndices[0];
+    if (idx >= 0 && idx < 4) counts[idx] += 1;
+  }
+  const letters = ['A', 'B', 'C', 'D'];
+  for (let i = 0; i < 4; i++) {
+    const pct = Math.round((counts[i] / qcus.length) * 100);
+    if (pct >= 55) {
+      return `${pct}% des bonnes réponses sont en position ${letters[i]} (pensez à varier A/B/C/D).`;
+    }
+  }
+  return undefined;
+}
+
 /**
- * Inspects a JSON question bank BEFORE publishing, resolving its target module/lesson
- * from BOTH hints and question prompt contents, and computing exact valid/duplicate/invalid counts.
+ * Inspects a JSON question bank BEFORE publishing, repairing minor syntax/schema quirks,
+ * resolving its target module/lesson from hints, staged courses, and prompt contents,
+ * and computing exact valid/duplicate/invalid/repaired diagnostics.
  */
 export function analyzeJsonQuestionBank(params: {
   id: string;
@@ -225,8 +280,10 @@ export function analyzeJsonQuestionBank(params: {
   existingQuestions: Question[];
   modules: CourseModule[];
   lessons: Lesson[];
+  stagedCourses?: ClassifiedCourseFile[];
   overrideModule?: CourseModule | null;
   overrideLesson?: Lesson | null;
+  overrideStagedCourse?: ClassifiedCourseFile | null;
 }): ClassifiedJsonFile {
   const {
     id,
@@ -236,14 +293,14 @@ export function analyzeJsonQuestionBank(params: {
     existingQuestions,
     modules,
     lessons,
+    stagedCourses = [],
     overrideModule,
     overrideLesson,
+    overrideStagedCourse,
   } = params;
 
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(rawText);
-  } catch (err) {
+  const parsedRes = parseAndNormalizeQuestionJson(rawText);
+  if (parsedRes.parseError) {
     return {
       id,
       fileName,
@@ -252,25 +309,19 @@ export function analyzeJsonQuestionBank(params: {
       matchedModule: overrideModule || null,
       matchedLesson: overrideLesson || null,
       matchSource: 'aucun',
-      matchReason: `JSON invalide : ${err instanceof Error ? err.message : 'syntaxe incorrecte'}`,
+      matchReason: `JSON invalide : ${parsedRes.parseError}`,
       totalQuestions: 0,
       validQuestions: [],
       duplicateCount: 0,
+      duplicateDetails: [],
       invalidCount: 1,
-      sampleErrors: [`${fileName} : syntaxe JSON invalide.`],
+      repairedCount: 0,
+      repairedNotes: parsedRes.repairedNotes,
+      sampleErrors: [`${fileName} : ${parsedRes.parseError}`],
     };
   }
 
-  const rawList = Array.isArray(parsed)
-    ? parsed
-    : parsed && typeof parsed === 'object' && Array.isArray((parsed as { questions?: unknown[] }).questions)
-    ? (parsed as { questions: unknown[] }).questions
-    : [];
-
-  const rawObjs = rawList.filter(
-    (item): item is Record<string, unknown> =>
-      Boolean(item && typeof item === 'object' && !Array.isArray(item))
-  );
+  const rawObjs = parsedRes.items;
 
   // Build combined sample text from question prompts, hints & file name for content-based matching
   const contentSample = rawObjs
@@ -283,11 +334,24 @@ export function analyzeJsonQuestionBank(params: {
       ? overrideLesson
       : matchLessonHint(fileName, lessons) || matchLessonHint(contentSample, lessons);
 
+  // If no existing lesson matched, look for a newly staged course in the same ZIP / batch
+  const detectedStagedCourse =
+    overrideStagedCourse !== undefined
+      ? overrideStagedCourse
+      : detectedLesson
+      ? null
+      : matchStagedCourseHint(fileName, stagedCourses) ||
+        matchStagedCourseHint(
+          rawObjs.map((q) => String(q.lessonHint || '')).find((h) => h.trim()) || '',
+          stagedCourses
+        );
+
   const detectedFromContent = smartClassifyWithReason(fileName, contentSample, modules);
   const detectedModule =
     overrideModule !== undefined
       ? overrideModule
       : (detectedLesson ? modules.find((m) => m.id === detectedLesson.moduleId) || null : null) ||
+        detectedStagedCourse?.matchedModule ||
         detectedFromContent.module;
 
   const res = validateAndDedupeQuestions({
@@ -303,11 +367,16 @@ export function analyzeJsonQuestionBank(params: {
   // If items matched specific lessons/modules directly inside JSON, reflect the most frequent target
   let finalModule = detectedModule;
   let finalLesson = detectedLesson;
-  if (!finalLesson && res.accepted.length > 0 && res.accepted[0].lessonId) {
+  if (!finalLesson && !detectedStagedCourse && res.accepted.length > 0 && res.accepted[0].lessonId) {
     finalLesson = lessons.find((l) => l.id === res.accepted[0].lessonId) || null;
   }
   if (!finalModule && res.accepted.length > 0 && res.accepted[0].moduleId) {
     finalModule = modules.find((m) => m.id === res.accepted[0].moduleId) || null;
+  }
+
+  const repairedNotes = [...parsedRes.repairedNotes];
+  if (res.repairedCount > 0) {
+    repairedNotes.push(`${res.repairedCount} question(s) normalisée(s) automatiquement (options/lettres).`);
   }
 
   return {
@@ -317,14 +386,27 @@ export function analyzeJsonQuestionBank(params: {
     rawText,
     matchedModule: finalModule,
     matchedLesson: finalLesson,
-    matchSource: detectedLesson || detectedFromContent.module ? detectedFromContent.source : 'aucun',
-    matchReason: detectedLesson
+    linkedStagedCourseId: detectedStagedCourse?.id,
+    linkedStagedCourseTitle: detectedStagedCourse?.title,
+    matchSource:
+      detectedLesson || detectedStagedCourse || detectedFromContent.module
+        ? detectedFromContent.source === 'aucun'
+          ? 'nom'
+          : detectedFromContent.source
+        : 'aucun',
+    matchReason: detectedStagedCourse
+      ? `Lié au cours de ce lot « ${detectedStagedCourse.title} »`
+      : detectedLesson
       ? `Lié à la leçon « ${detectedLesson.title} »`
       : detectedFromContent.reason,
     totalQuestions: rawObjs.length,
     validQuestions: res.accepted,
     duplicateCount: res.duplicateCount,
+    duplicateDetails: res.duplicateDetails,
     invalidCount: res.invalidCount,
+    repairedCount: res.repairedCount,
+    repairedNotes,
+    answerSkewWarning: detectQcuSkewWarning(res.accepted),
     sampleErrors: res.errors.slice(0, 6),
   };
 }
@@ -345,8 +427,8 @@ export function isValidGoogleDriveUrl(raw: string): boolean {
 
 /**
  * Safely unpacks selected PDF, Markdown/TXT, JSON, and ZIP files enforcing safety caps
- * (max 60 entries, 12 MB/entry, 35 MB total) AND reads inside every file (including PDFs!)
- * so the Admin gets a complete pre-publish report before publishing.
+ * (max 60 entries, 12 MB/entry, 35 MB total). Processes course files BEFORE JSON files so
+ * JSON banks automatically link to newly imported courses inside the same ZIP/batch!
  */
 export async function unpackAndClassifyFiles(
   fileList: FileList | File[],
@@ -359,117 +441,35 @@ export async function unpackAndClassifyFiles(
   const jsons: ClassifiedJsonFile[] = [];
   const warnings: string[] = [];
 
-  let entryCount = 0;
-  let totalBytes = 0;
-  const runningQuestions = [...existingQuestions];
+  type PendingEntry = {
+    fullName: string;
+    baseName: string;
+    kind: 'pdf' | 'md' | 'txt' | 'json';
+    declaredSize?: number;
+    getBytes: () => Promise<Uint8Array>;
+  };
 
-  const processSingle = async (
+  const pendingEntries: PendingEntry[] = [];
+
+  const enqueueEntry = (
     fullName: string,
     getBytes: () => Promise<Uint8Array>,
     declaredSize?: number
   ) => {
     const baseName = fullName.split('/').pop() || fullName;
     if (!baseName || baseName.startsWith('._') || fullName.includes('__MACOSX')) return;
-
     const lower = baseName.toLowerCase();
-    const isPdf = lower.endsWith('.pdf');
-    const isMd = lower.endsWith('.md') || lower.endsWith('.markdown');
-    const isTxt = lower.endsWith('.txt');
-    const isJson = lower.endsWith('.json');
-    if (!isPdf && !isMd && !isTxt && !isJson) return;
-
-    if (entryCount >= ZIP_LIMITS.maxEntries) {
-      warnings.push(`Limite de ${ZIP_LIMITS.maxEntries} fichiers atteinte — « ${baseName} » ignoré.`);
-      return;
-    }
-
-    if (declaredSize && declaredSize > ZIP_LIMITS.maxEntryBytes) {
-      warnings.push(`« ${baseName} » dépasse 12 Mo — ignoré.`);
-      return;
-    }
-
-    const bytes = await getBytes();
-    if (bytes.byteLength > ZIP_LIMITS.maxEntryBytes) {
-      warnings.push(`« ${baseName} » dépasse 12 Mo — ignoré.`);
-      return;
-    }
-    if (totalBytes + bytes.byteLength > ZIP_LIMITS.maxTotalBytes) {
-      warnings.push(`Taille totale max (35 Mo) atteinte — « ${baseName} » ignoré.`);
-      return;
-    }
-
-    entryCount += 1;
-    totalBytes += bytes.byteLength;
-    const id = `${Date.now()}_${entryCount}_${Math.random().toString(36).slice(2, 6)}`;
-
-    if (isJson) {
-      const rawText = new TextDecoder('utf-8').decode(bytes);
-      const analyzed = analyzeJsonQuestionBank({
-        id,
-        fileName: baseName,
-        sizeBytes: bytes.byteLength,
-        rawText,
-        existingQuestions: runningQuestions,
-        modules,
-        lessons,
-      });
-      for (const q of analyzed.validQuestions) {
-        runningQuestions.push({ id: `tmp_${runningQuestions.length}`, ...q });
-      }
-      jsons.push(analyzed);
-    } else if (isPdf) {
-      const pdfInfo = await extractPdfTextSample(bytes);
-      const contentMatch = smartClassifyWithReason(fullName, pdfInfo.text, modules);
-      const matchedLesson =
-        matchLessonHint(fullName, lessons) ||
-        matchLessonHint(pdfInfo.inferredHeading, lessons);
-      const resolvedModule =
-        contentMatch.module ||
-        (matchedLesson ? modules.find((m) => m.id === matchedLesson.moduleId) || null : null);
-
-      const rawNameTitle = titleFromFileName(baseName);
-      const genericName = /^(cours|doc|document|scan|pdf|file|img|telechargement)[_\-\s0-9]*$/i.test(rawNameTitle);
-      const suggestedTitle =
-        genericName && pdfInfo.inferredHeading && pdfInfo.inferredHeading.length >= 6
-          ? pdfInfo.inferredHeading
-          : rawNameTitle;
-
-      courses.push({
-        id,
-        fileName: baseName,
-        title: suggestedTitle,
-        contentType: 'pdf',
-        sizeBytes: bytes.byteLength,
-        pageCount: pdfInfo.pageCount || undefined,
-        pdfBytes: bytes,
-        contentExcerpt: pdfInfo.text.slice(0, 180),
-        matchedModule: resolvedModule,
-        matchedLesson,
-        matchSource: contentMatch.source,
-        matchReason: contentMatch.reason,
-      });
-    } else {
-      const summaryText = new TextDecoder('utf-8').decode(bytes);
-      const contentMatch = smartClassifyWithReason(fullName, summaryText, modules);
-      const matchedLesson = matchLessonHint(fullName, lessons);
-      const resolvedModule =
-        contentMatch.module ||
-        (matchedLesson ? modules.find((m) => m.id === matchedLesson.moduleId) || null : null);
-
-      courses.push({
-        id,
-        fileName: baseName,
-        title: titleFromFileName(baseName),
-        contentType: isMd ? 'markdown' : 'summary',
-        sizeBytes: bytes.byteLength,
-        summaryText,
-        contentExcerpt: summaryText.replace(/\s+/g, ' ').trim().slice(0, 180),
-        matchedModule: resolvedModule,
-        matchedLesson,
-        matchSource: contentMatch.source,
-        matchReason: contentMatch.reason,
-      });
-    }
+    const kind = lower.endsWith('.pdf')
+      ? 'pdf'
+      : lower.endsWith('.md') || lower.endsWith('.markdown')
+      ? 'md'
+      : lower.endsWith('.txt')
+      ? 'txt'
+      : lower.endsWith('.json')
+      ? 'json'
+      : null;
+    if (!kind) return;
+    pendingEntries.push({ fullName, baseName, kind, declaredSize, getBytes });
   };
 
   for (const file of files) {
@@ -482,17 +482,125 @@ export async function unpackAndClassifyFiles(
         const zip = await JSZip.loadAsync(await file.arrayBuffer());
         const entries = Object.values(zip.files).filter((entry) => !entry.dir);
         for (const entry of entries) {
-          await processSingle(entry.name, () => entry.async('uint8array'));
+          enqueueEntry(entry.name, () => entry.async('uint8array'));
         }
       } catch {
         warnings.push(`Archive ZIP invalide : « ${file.name} ».`);
       }
     } else {
-      await processSingle(
-        file.name,
-        async () => new Uint8Array(await file.arrayBuffer()),
-        file.size
-      );
+      enqueueEntry(file.name, async () => new Uint8Array(await file.arrayBuffer()), file.size);
+    }
+  }
+
+  // Sort course files BEFORE JSON files so JSON analysis can link to staged courses in the same batch
+  pendingEntries.sort((a, b) => {
+    const rank = (k: PendingEntry['kind']) => (k === 'json' ? 1 : 0);
+    return rank(a.kind) - rank(b.kind);
+  });
+
+  let entryCount = 0;
+  let totalBytes = 0;
+  const runningQuestions = [...existingQuestions];
+
+  for (const item of pendingEntries) {
+    if (entryCount >= ZIP_LIMITS.maxEntries) {
+      warnings.push(`Limite de ${ZIP_LIMITS.maxEntries} fichiers atteinte — « ${item.baseName} » ignoré.`);
+      continue;
+    }
+
+    if (item.declaredSize && item.declaredSize > ZIP_LIMITS.maxEntryBytes) {
+      warnings.push(`« ${item.baseName} » dépasse 12 Mo — ignoré.`);
+      continue;
+    }
+
+    const bytes = await item.getBytes();
+    if (bytes.byteLength > ZIP_LIMITS.maxEntryBytes) {
+      warnings.push(`« ${item.baseName} » dépasse 12 Mo — ignoré.`);
+      continue;
+    }
+    if (totalBytes + bytes.byteLength > ZIP_LIMITS.maxTotalBytes) {
+      warnings.push(`Taille totale max (35 Mo) atteinte — « ${item.baseName} » ignoré.`);
+      continue;
+    }
+
+    entryCount += 1;
+    totalBytes += bytes.byteLength;
+    const id = `${Date.now()}_${entryCount}_${Math.random().toString(36).slice(2, 6)}`;
+
+    if (item.kind === 'json') {
+      const rawText = new TextDecoder('utf-8').decode(bytes);
+      const analyzed = analyzeJsonQuestionBank({
+        id,
+        fileName: item.baseName,
+        sizeBytes: bytes.byteLength,
+        rawText,
+        existingQuestions: runningQuestions,
+        modules,
+        lessons,
+        stagedCourses: courses,
+      });
+      for (const q of analyzed.validQuestions) {
+        runningQuestions.push({ id: `tmp_${runningQuestions.length}`, ...q });
+      }
+      jsons.push(analyzed);
+    } else if (item.kind === 'pdf') {
+      const pdfInfo = await extractPdfTextSample(bytes, 2, 5000);
+      const contentMatch = smartClassifyWithReason(item.fullName, pdfInfo.text, modules);
+      const matchedLesson =
+        matchLessonHint(item.fullName, lessons) ||
+        matchLessonHint(pdfInfo.inferredHeading, lessons);
+      const resolvedModule =
+        contentMatch.module ||
+        (matchedLesson ? modules.find((m) => m.id === matchedLesson.moduleId) || null : null);
+
+      const rawNameTitle = titleFromFileName(item.baseName);
+      const genericName = /^(cours|doc|document|scan|pdf|file|img|telechargement)[_\-\s0-9]*$/i.test(rawNameTitle);
+      const suggestedTitle =
+        genericName && pdfInfo.inferredHeading && pdfInfo.inferredHeading.length >= 6
+          ? pdfInfo.inferredHeading
+          : rawNameTitle;
+
+      courses.push({
+        id,
+        fileName: item.baseName,
+        title: matchedLesson ? matchedLesson.title : suggestedTitle,
+        contentType: 'pdf',
+        sizeBytes: bytes.byteLength,
+        pageCount: pdfInfo.pageCount || undefined,
+        pdfBytes: bytes,
+        contentExcerpt: pdfInfo.text.slice(0, 180),
+        matchedModule: resolvedModule,
+        matchedLesson,
+        importAction: matchedLesson ? 'update_existing' : 'create',
+        matchSource: contentMatch.source,
+        matchReason: matchedLesson
+          ? `${contentMatch.reason} · Correspond au cours existant « ${matchedLesson.title} »`
+          : contentMatch.reason,
+      });
+    } else {
+      const summaryText = new TextDecoder('utf-8').decode(bytes);
+      const contentMatch = smartClassifyWithReason(item.fullName, summaryText, modules);
+      const matchedLesson = matchLessonHint(item.fullName, lessons);
+      const resolvedModule =
+        contentMatch.module ||
+        (matchedLesson ? modules.find((m) => m.id === matchedLesson.moduleId) || null : null);
+
+      courses.push({
+        id,
+        fileName: item.baseName,
+        title: matchedLesson ? matchedLesson.title : titleFromFileName(item.baseName),
+        contentType: item.kind === 'md' ? 'markdown' : 'summary',
+        sizeBytes: bytes.byteLength,
+        summaryText,
+        contentExcerpt: summaryText.replace(/\s+/g, ' ').trim().slice(0, 180),
+        matchedModule: resolvedModule,
+        matchedLesson,
+        importAction: matchedLesson ? 'update_existing' : 'create',
+        matchSource: contentMatch.source,
+        matchReason: matchedLesson
+          ? `${contentMatch.reason} · Correspond au cours existant « ${matchedLesson.title} »`
+          : contentMatch.reason,
+      });
     }
   }
 

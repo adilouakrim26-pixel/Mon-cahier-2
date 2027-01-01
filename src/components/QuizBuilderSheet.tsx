@@ -2,12 +2,17 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Minus, Plus, Search, X } from 'lucide-react';
 import type { ActiveQuizSession, CourseModule, Lesson, Question } from '../types';
 import { lessonMatchesModule } from '../lib/firestoreData';
-import { prioritizeQuestions } from '../lib/studentState';
+import {
+  prioritizeQuestions,
+  readExercisePrefs,
+  saveExercisePrefs,
+} from '../lib/studentState';
 import { GlassSheet } from './GlassSheet';
 
 interface QuizBuilderSheetProps {
   open: boolean;
   onClose: () => void;
+  uid?: string;
   modules: CourseModule[];
   lessons: Lesson[];
   questions: Question[];
@@ -28,6 +33,7 @@ interface GroupedLessonSection {
 export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
   open,
   onClose,
+  uid = 'anon',
   modules,
   lessons,
   questions,
@@ -45,16 +51,16 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
-  // Sync initial module & lesson cleanly when sheet opens
+  // Sync initial module & lesson cleanly when sheet opens, prefilling saved exercise defaults
   useEffect(() => {
     if (!open) {
       setLessonPickerOpen(false);
       setLessonSearch('');
       return;
     }
+    const savedPrefs = readExercisePrefs(uid);
     setErrorMsg(null);
-    setCountRaw('20');
-    setFormat('Mixte');
+    setFormat(savedPrefs.format);
     setLessonPickerOpen(false);
     setLessonSearch('');
 
@@ -72,7 +78,27 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
       setSelectedModuleId('all');
       setSelectedLessonId('all');
     }
-  }, [open, initialLessonId, initialModuleId, lessons]);
+
+    // Clamp preferred count to available pool size for this scope so student doesn't hit an error immediately
+    const matchingCount = questions.filter((q) => {
+      if (initLesson && q.lessonId !== initLesson.id) return false;
+      if (!initLesson && initialModuleId && initialModuleId !== 'all') {
+        const mod = modules.find((m) => m.id === initialModuleId);
+        const modLessonIds = new Set(
+          lessons
+            .filter((l) => l.moduleId === initialModuleId || (mod ? lessonMatchesModule(l, mod) : false))
+            .map((l) => l.id)
+        );
+        if (q.moduleId !== initialModuleId && (!q.lessonId || !modLessonIds.has(q.lessonId))) return false;
+      }
+      if (savedPrefs.format !== 'Mixte' && q.questionType !== savedPrefs.format) return false;
+      return q.options.length >= 2 && q.correctIndices.length >= 1;
+    }).length;
+
+    const clampedDefault =
+      matchingCount > 0 ? Math.min(savedPrefs.count, matchingCount) : savedPrefs.count;
+    setCountRaw(String(Math.max(1, clampedDefault)));
+  }, [open, uid, initialLessonId, initialModuleId, lessons, modules, questions]);
 
   const selectedModule = useMemo(
     () => (selectedModuleId !== 'all' ? modules.find((m) => m.id === selectedModuleId) || null : null),
@@ -253,6 +279,7 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
       selectedModule ||
       (chosenLesson ? modules.find((m) => m.id === chosenLesson.moduleId) || null : null);
 
+    saveExercisePrefs(uid, { count: requested, format });
     onClose();
     onLaunch({
       id: `bank_${chosenLesson?.id || chosenModule?.id || 'all'}_${Date.now()}`,

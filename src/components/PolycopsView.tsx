@@ -8,7 +8,7 @@ import {
   Search,
   X,
 } from 'lucide-react';
-import type { CourseModule, Lesson, QuizDef } from '../types';
+import type { CourseModule, Lesson, Question, QuizDef } from '../types';
 import type { RecentItem } from '../lib/studentState';
 import { lessonMatchesModule } from '../lib/firestoreData';
 import { loadLessonPdfBytes } from '../lib/pdfChunks';
@@ -22,8 +22,10 @@ import { ModuleArtwork } from './ModuleArtwork';
 import { TriSpinLoader } from './MicroMotions';
 
 interface PolycopsViewProps {
+  uid?: string;
   modules: CourseModule[];
   lessons: Lesson[];
+  questions?: Question[];
   quizzes?: QuizDef[];
   recentItems?: RecentItem[];
   onSelectSearchTarget?: (target: SearchTarget) => void;
@@ -36,8 +38,10 @@ interface PolycopsViewProps {
  * - Builder view ("Créer un Polycop A4"): multi-select with square checkboxes + sticky back header preserving selection.
  */
 export const PolycopsView: React.FC<PolycopsViewProps> = ({
+  uid = 'anon',
   modules,
   lessons,
+  questions = [],
   quizzes = [],
   recentItems = [],
   onSelectSearchTarget,
@@ -269,6 +273,7 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
     return (
       <div className="mc-animate-in">
         <PolycopA4Builder
+          uid={uid}
           modules={modules}
           lessons={lessons}
           completedLessonIds={completedLessonIds}
@@ -313,8 +318,10 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
       {/* Unified Search */}
       {onSelectSearchTarget && (
         <GlobalSearchBar
+          uid={uid}
           modules={modules}
           lessons={lessons}
+          questions={questions}
           quizzes={quizzes}
           recentItems={recentItems}
           onSelectTarget={onSelectSearchTarget}
@@ -461,6 +468,9 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
                     (lesson.chunkCount && lesson.chunkCount > 0) ||
                       lesson.contentType === 'pdf'
                   );
+                  const hasSummary = Boolean(lesson.summaryText && lesson.summaryText.trim().length > 0);
+                  const safeDrive = sanitizeExternalUrl(lesson.driveUrl);
+                  const driveOnly = Boolean(safeDrive && !hasPdf && !hasSummary);
                   const isBusy = busyLessonId === lesson.id;
                   const isDone = completedLessonIds.has(lesson.id);
 
@@ -475,11 +485,16 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
                         </p>
                         <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-[var(--subtle)]">
                           <span className="font-semibold text-[var(--polycop)]">
-                            {hasPdf ? 'PDF' : 'Résumé'}
+                            {hasPdf ? 'PDF' : hasSummary ? 'Résumé' : 'Lien externe'}
                           </span>
                           {lesson.pageCount ? (
                             <span className="tabular-nums font-mono-num">· {lesson.pageCount} p.</span>
                           ) : null}
+                          {driveOnly && (
+                            <span className="text-[var(--warning)]">
+                              · Non fusionnable (Drive externe)
+                            </span>
+                          )}
                           {isDone && (
                             <span className="font-medium text-[var(--success)]">· Lu</span>
                           )}

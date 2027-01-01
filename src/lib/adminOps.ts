@@ -165,12 +165,15 @@ export async function uploadCourseLesson(params: {
   driveUrl?: string;
   pageCount?: number;
   createdByUid: string;
+  visibility?: 'public' | 'draft';
+  existingLessonId?: string;
 }): Promise<string> {
+  const visibility: 'public' | 'draft' = params.visibility === 'public' ? 'public' : 'draft';
   const keywords = Array.from(extractMeaningfulTokens(`${params.title} ${params.fileName}`, 3)).slice(0, 16);
 
   let chunkCount = 0;
   let sizeBytes = 0;
-  let b64Chunks: string[] = [];
+  const b64Chunks: string[] = [];
 
   if (params.pdfBytes && params.pdfBytes.byteLength > 0) {
     sizeBytes = params.pdfBytes.byteLength;
@@ -181,6 +184,56 @@ export async function uploadCourseLesson(params: {
     chunkCount = b64Chunks.length;
   }
 
+  // Update existing lesson content cleanly without renaming or creating a duplicate
+  if (params.existingLessonId) {
+    const lessonId = params.existingLessonId;
+    const updatePayload: Record<string, unknown> = {
+      moduleId: params.moduleId,
+      moduleTitle: params.moduleTitle,
+      fileName: params.fileName.trim().slice(0, 220),
+      contentType: params.contentType,
+      updatedAt: serverTimestamp(),
+    };
+    if (params.summaryText && params.summaryText.trim()) {
+      updatePayload.summaryText = params.summaryText.trim();
+    }
+    if (params.driveUrl) {
+      updatePayload.driveUrl = params.driveUrl.trim();
+      updatePayload.sourceType = 'drive';
+    } else if (chunkCount > 0) {
+      // Remove previous chunks before writing new PDF chunks
+      try {
+        const oldChunks = await getDocs(query(collection(db, 'lessons', lessonId, 'chunks'), limit(400)));
+        if (!oldChunks.empty) {
+          const delBatch = writeBatch(db);
+          oldChunks.docs.forEach((d) => delBatch.delete(d.ref));
+          await delBatch.commit();
+        }
+      } catch {
+        // Proceed with overwrite
+      }
+      updatePayload.chunkCount = chunkCount;
+      updatePayload.sizeBytes = sizeBytes;
+      updatePayload.sourceType = 'chunks';
+      for (let i = 0; i < b64Chunks.length; i++) {
+        const chunkId = `chunk_${String(i).padStart(4, '0')}`;
+        await setDoc(doc(db, 'lessons', lessonId, 'chunks', chunkId), {
+          index: i,
+          data: b64Chunks[i],
+          visibility,
+        });
+      }
+      if (params.pdfBytes) {
+        await writeCachedPdfBytes(lessonId, params.pdfBytes);
+      }
+    }
+    if (params.pageCount && params.pageCount > 0) {
+      updatePayload.pageCount = params.pageCount;
+    }
+    await updateDoc(doc(db, 'lessons', lessonId), updatePayload);
+    return lessonId;
+  }
+
   const payload: Record<string, unknown> = {
     moduleId: params.moduleId,
     moduleTitle: params.moduleTitle,
@@ -189,7 +242,7 @@ export async function uploadCourseLesson(params: {
     contentType: params.contentType,
     summaryText: (params.summaryText || '').trim(),
     keywords,
-    visibility: 'public',
+    visibility,
     createdBy: params.createdByUid,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -212,14 +265,14 @@ export async function uploadCourseLesson(params: {
 
   const lessonRef = await addDoc(collection(db, 'lessons'), payload);
 
-  // Upload PDF chunks safely into lessons/{lessonId}/chunks
+  // Upload PDF chunks safely into lessons/{lessonId}/chunks with matching visibility
   if (b64Chunks.length > 0 && params.pdfBytes) {
     for (let i = 0; i < b64Chunks.length; i++) {
       const chunkId = `chunk_${String(i).padStart(4, '0')}`;
       await setDoc(doc(db, 'lessons', lessonRef.id, 'chunks', chunkId), {
         index: i,
         data: b64Chunks[i],
-        visibility: 'public',
+        visibility,
       });
     }
     await writeCachedPdfBytes(lessonRef.id, params.pdfBytes);

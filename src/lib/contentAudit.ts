@@ -191,12 +191,27 @@ export interface DraftQuestionItem {
   id: string;
   moduleId: string;
   moduleTitle?: string;
+  lessonId?: string;
   lessonTitle?: string;
   questionType: 'QCU' | 'QCM';
   prompt: string;
   options: string[];
   correctIndices: number[];
   explanation?: string;
+  source?: string;
+}
+
+export interface DraftLessonItem {
+  id: string;
+  moduleId: string;
+  moduleTitle?: string;
+  title: string;
+  fileName?: string;
+  contentType: 'pdf' | 'summary' | 'markdown';
+  summaryExcerpt?: string;
+  pageCount?: number;
+  chunkCount?: number;
+  driveUrl?: string;
 }
 
 export async function fetchDraftQuestions(maxDocs = 150): Promise<DraftQuestionItem[]> {
@@ -209,6 +224,7 @@ export async function fetchDraftQuestions(maxDocs = 150): Promise<DraftQuestionI
       id: d.id,
       moduleId: String(data.moduleId || ''),
       moduleTitle: typeof data.moduleTitle === 'string' ? data.moduleTitle : undefined,
+      lessonId: typeof data.lessonId === 'string' && data.lessonId ? data.lessonId : undefined,
       lessonTitle: typeof data.lessonTitle === 'string' ? data.lessonTitle : undefined,
       questionType: String(data.questionType || 'QCU').toUpperCase() === 'QCM' ? 'QCM' : 'QCU',
       prompt: String(data.prompt || ''),
@@ -217,8 +233,137 @@ export async function fetchDraftQuestions(maxDocs = 150): Promise<DraftQuestionI
         ? data.correctIndices.map(Number).filter(Number.isFinite)
         : [],
       explanation: typeof data.explanation === 'string' ? data.explanation : undefined,
+      source: typeof data.source === 'string' ? data.source : undefined,
     };
   });
+}
+
+export async function fetchDraftLessons(maxDocs = 80): Promise<DraftLessonItem[]> {
+  const snap = await getDocs(
+    query(collection(db, 'lessons'), where('visibility', '==', 'draft'), limit(maxDocs))
+  );
+  return snap.docs.map((d) => {
+    const data = d.data() as Record<string, unknown>;
+    const rawType = String(data.contentType || 'summary').toLowerCase();
+    const contentType: DraftLessonItem['contentType'] =
+      rawType.includes('pdf') ? 'pdf' : rawType === 'markdown' || rawType === 'md' ? 'markdown' : 'summary';
+    const rawSummary = typeof data.summaryText === 'string' ? data.summaryText.trim() : '';
+    return {
+      id: d.id,
+      moduleId: String(data.moduleId || ''),
+      moduleTitle: typeof data.moduleTitle === 'string' ? data.moduleTitle : undefined,
+      title: String(data.title || 'Cours sans titre'),
+      fileName: typeof data.fileName === 'string' ? data.fileName : undefined,
+      contentType,
+      summaryExcerpt: rawSummary ? rawSummary.slice(0, 220) : undefined,
+      pageCount: typeof data.pageCount === 'number' ? data.pageCount : undefined,
+      chunkCount: typeof data.chunkCount === 'number' ? data.chunkCount : undefined,
+      driveUrl: typeof data.driveUrl === 'string' ? data.driveUrl : undefined,
+    };
+  });
+}
+
+export async function updateDraftQuestion(
+  questionId: string,
+  updates: {
+    prompt: string;
+    options: string[];
+    correctIndices: number[];
+    explanation: string;
+    moduleId?: string;
+    moduleTitle?: string;
+    lessonId?: string;
+    lessonTitle?: string;
+  },
+  actor: AdminActor
+): Promise<void> {
+  const payload: Record<string, unknown> = {
+    prompt: updates.prompt.trim().slice(0, 1500),
+    options: updates.options.map((o) => o.trim()).filter(Boolean).slice(0, 8),
+    correctIndices: updates.correctIndices.slice(0, 8),
+    explanation: updates.explanation.replace(/[{}]/g, '').trim().slice(0, 1500),
+  };
+  if (updates.moduleId !== undefined) payload.moduleId = updates.moduleId;
+  if (updates.moduleTitle !== undefined) payload.moduleTitle = updates.moduleTitle;
+  if (updates.lessonId !== undefined) payload.lessonId = updates.lessonId;
+  if (updates.lessonTitle !== undefined) payload.lessonTitle = updates.lessonTitle;
+
+  await updateDoc(doc(db, 'questions', questionId), payload);
+  await logAdminAction(actor, {
+    action: 'edit_draft_question',
+    entityType: 'question',
+    entityId: questionId,
+    summary: 'Brouillon de question modifié avant publication.',
+  });
+}
+
+export async function publishDraftLessons(
+  lessonIds: string[],
+  actor: AdminActor
+): Promise<number> {
+  for (const lessonId of lessonIds) {
+    try {
+      const chunksSnap = await getDocs(query(collection(db, 'lessons', lessonId, 'chunks'), limit(400)));
+      if (!chunksSnap.empty) {
+        const batch = writeBatch(db);
+        chunksSnap.docs.forEach((d) => batch.update(d.ref, { visibility: 'public' }));
+        await batch.commit();
+      }
+    } catch {
+      // Lesson may have no chunks (summary / Drive)
+    }
+    await updateDoc(doc(db, 'lessons', lessonId), {
+      visibility: 'public',
+      updatedAt: serverTimestamp(),
+    });
+  }
+  await logAdminAction(actor, {
+    action: 'publish_draft_lessons',
+    entityType: 'lesson',
+    summary: `${lessonIds.length} cours en brouillon publié(s) pour les étudiants.`,
+  });
+  return lessonIds.length;
+}
+
+export async function deleteDraftLesson(lessonId: string, actor: AdminActor): Promise<void> {
+  try {
+    const chunksSnap = await getDocs(query(collection(db, 'lessons', lessonId, 'chunks'), limit(400)));
+    if (!chunksSnap.empty) {
+      const batch = writeBatch(db);
+      chunksSnap.docs.forEach((d) => batch.delete(d.ref));
+      await batch.commit();
+    }
+  } catch {
+    // Proceed deleting parent doc
+  }
+  await deleteDoc(doc(db, 'lessons', lessonId));
+  await logAdminAction(actor, {
+    action: 'delete_draft_lesson',
+    entityType: 'lesson',
+    entityId: lessonId,
+    summary: 'Brouillon de cours supprimé avant publication.',
+  });
+}
+
+export async function convertSingleAnswerQcmToQcu(
+  questionIds: string[],
+  actor: AdminActor
+): Promise<{ fixed: number; version: number }> {
+  const CHUNK = 400;
+  for (let i = 0; i < questionIds.length; i += CHUNK) {
+    const batch = writeBatch(db);
+    questionIds.slice(i, i + CHUNK).forEach((id) => {
+      batch.update(doc(db, 'questions', id), { questionType: 'QCU' });
+    });
+    await batch.commit();
+  }
+  const version = await bumpQuestionsVersion();
+  await logAdminAction(actor, {
+    action: 'fix_qcm_single_answer',
+    entityType: 'questions_batch',
+    summary: `${questionIds.length} QCM à réponse unique converti(s) en QCU.`,
+  });
+  return { fixed: questionIds.length, version };
 }
 
 export async function publishDraftQuestions(

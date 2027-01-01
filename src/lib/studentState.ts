@@ -10,11 +10,14 @@ export interface ActiveQuizDraft {
 export interface LessonPageProgress {
   page: number;
   numPages: number;
+  pagesViewed?: number[];
+  lastTab?: 'pdf' | 'summary';
   updatedAt: number;
 }
 
 export interface MistakeEntry {
   questionId: string;
+  conceptKey?: string;
   lessonId?: string;
   lessonTitle?: string;
   moduleId?: string;
@@ -23,6 +26,21 @@ export interface MistakeEntry {
   wrongCount: number;
   lastReason: 'wrong' | 'idk';
   updatedAt: number;
+}
+
+export interface ReaderPrefs {
+  zoom: number;
+  fitMode: 'page' | 'width';
+  nightPdf: boolean;
+}
+
+export interface ExercisePrefs {
+  count: number;
+  format: 'QCU' | 'QCM' | 'Mixte';
+}
+
+export interface PolycopPrefs {
+  ecoBw: boolean;
 }
 
 export interface RecentItem {
@@ -126,20 +144,52 @@ export function saveLessonPageProgress(
   uid: string,
   lessonId: string,
   page: number,
-  numPages: number
+  numPages: number,
+  lastTab?: 'pdf' | 'summary'
 ): Record<string, LessonPageProgress> {
   const all = readAllLessonPageProgress(uid);
+  const prev = all[lessonId];
+  const safePage = Math.max(1, page);
+  const safeTotal = Math.max(1, numPages);
+  const viewedSet = new Set<number>(Array.isArray(prev?.pagesViewed) ? prev.pagesViewed : []);
+  viewedSet.add(safePage);
+  const pagesViewed = Array.from(viewedSet)
+    .filter((n) => n >= 1 && n <= safeTotal)
+    .sort((a, b) => a - b)
+    .slice(0, 400);
+
   all[lessonId] = {
-    page: Math.max(1, page),
-    numPages: Math.max(1, numPages),
+    page: safePage,
+    numPages: safeTotal,
+    pagesViewed,
+    lastTab: lastTab || prev?.lastTab,
     updatedAt: Date.now(),
   };
   writeJson(lessonPagesKey(uid), all);
   return all;
 }
 
-/* ── 3) Mistakes Bank ("أخطائي") ────────────────────────────────────────── */
+/* ── 3) Mistakes Bank ("أخطائي") — concept-grouped & progressive softening ── */
 const mistakesKey = (uid: string) => `mc_mistakes_v1_${uidPart(uid)}`;
+
+const CONCEPT_STOP_WORDS = new Set([
+  'quel', 'quelle', 'quels', 'quelles', 'dans', 'pour', 'avec', 'sans', 'chez',
+  'etre', 'avoir', 'sont', 'est', 'une', 'des', 'les', 'qui', 'que', 'par',
+  'sur', 'sous', 'entre', 'tout', 'tous', 'plus', 'moins', 'concernant',
+]);
+
+export function computeQuestionConceptKey(q: Pick<Question, 'prompt' | 'lessonId' | 'moduleId'>): string {
+  const scope = q.lessonId || q.moduleId || 'gen';
+  const tokens = (q.prompt || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((t) => t.length >= 4 && !CONCEPT_STOP_WORDS.has(t));
+  const uniqueTwo = Array.from(new Set(tokens)).slice(0, 2);
+  return `${scope}::${uniqueTwo.join('_') || 'core'}`;
+}
 
 export function readMistakes(uid: string): Record<string, MistakeEntry> {
   return readJson<Record<string, MistakeEntry>>(mistakesKey(uid), {});
@@ -155,13 +205,16 @@ export function recordMistakeResults(
 ): Record<string, MistakeEntry> {
   const all = { ...readMistakes(uid) };
   const now = Date.now();
+  const masteredConceptKeys = new Set<string>();
 
   for (const q of params.questions) {
     const outcome = params.outcomes[q.id];
+    const conceptKey = computeQuestionConceptKey(q);
     if (outcome === 'wrong' || outcome === 'idk') {
       const prev = all[q.id];
       all[q.id] = {
         questionId: q.id,
+        conceptKey,
         lessonId: q.lessonId,
         lessonTitle: q.lessonTitle,
         moduleId: q.moduleId,
@@ -171,16 +224,35 @@ export function recordMistakeResults(
         lastReason: outcome === 'idk' ? 'idk' : 'wrong',
         updatedAt: now,
       };
-    } else if (outcome === 'exact' && params.isMistakeReview && all[q.id]) {
-      const nextStreak = all[q.id].streakCorrect + 1;
-      if (nextStreak >= 2) {
-        delete all[q.id]; // Mastered after 2 correct answers in review!
+    } else if (outcome === 'exact') {
+      if (params.isMistakeReview && all[q.id]) {
+        const nextStreak = all[q.id].streakCorrect + 1;
+        if (nextStreak >= 2) {
+          delete all[q.id]; // Mastered after 2 exact answers in review!
+        } else {
+          all[q.id] = {
+            ...all[q.id],
+            conceptKey: all[q.id].conceptKey || conceptKey,
+            streakCorrect: nextStreak,
+            updatedAt: now,
+          };
+        }
       } else {
-        all[q.id] = {
-          ...all[q.id],
-          streakCorrect: nextStreak,
-          updatedAt: now,
-        };
+        // Answering another question on the same concept right helps soften sibling mistakes
+        masteredConceptKeys.add(conceptKey);
+      }
+    }
+  }
+
+  if (masteredConceptKeys.size > 0) {
+    for (const [qId, entry] of Object.entries(all)) {
+      if (!entry.conceptKey || !masteredConceptKeys.has(entry.conceptKey)) continue;
+      if (params.questions.some((q) => q.id === qId && params.outcomes[q.id] !== 'exact')) continue;
+      const nextStreak = entry.streakCorrect + 1;
+      if (nextStreak >= 2) {
+        delete all[qId];
+      } else {
+        all[qId] = { ...entry, streakCorrect: nextStreak, updatedAt: now };
       }
     }
   }
@@ -407,6 +479,52 @@ export function setPendingSync(uid: string, dirty: boolean): void {
   }
 }
 
+/* ── 12) Persisted Reader, Exercise & Polycop Student Preferences ──────── */
+const readerPrefsKey = (uid: string) => `mc_reader_prefs_v1_${uidPart(uid)}`;
+const exercisePrefsKey = (uid: string) => `mc_exercise_prefs_v1_${uidPart(uid)}`;
+const polycopPrefsKey = (uid: string) => `mc_polycop_prefs_v1_${uidPart(uid)}`;
+
+export function readReaderPrefs(uid: string): ReaderPrefs {
+  const raw = readJson<Partial<ReaderPrefs>>(readerPrefsKey(uid), {});
+  const zoom =
+    typeof raw.zoom === 'number' && Number.isFinite(raw.zoom)
+      ? Math.max(0.75, Math.min(2.8, raw.zoom))
+      : 1;
+  const fitMode = raw.fitMode === 'width' ? 'width' : 'page';
+  const nightPdf = Boolean(raw.nightPdf);
+  return { zoom, fitMode, nightPdf };
+}
+
+export function saveReaderPrefs(uid: string, prefs: ReaderPrefs): void {
+  writeJson(readerPrefsKey(uid), prefs);
+}
+
+export function readExercisePrefs(uid: string): ExercisePrefs {
+  const raw = readJson<Partial<ExercisePrefs>>(exercisePrefsKey(uid), {});
+  const count =
+    typeof raw.count === 'number' && raw.count >= 1 && raw.count <= 100
+      ? Math.round(raw.count)
+      : 20;
+  const format =
+    raw.format === 'QCU' || raw.format === 'QCM' || raw.format === 'Mixte'
+      ? raw.format
+      : 'Mixte';
+  return { count, format };
+}
+
+export function saveExercisePrefs(uid: string, prefs: ExercisePrefs): void {
+  writeJson(exercisePrefsKey(uid), prefs);
+}
+
+export function readPolycopPrefs(uid: string): PolycopPrefs {
+  const raw = readJson<Partial<PolycopPrefs>>(polycopPrefsKey(uid), {});
+  return { ecoBw: Boolean(raw.ecoBw) };
+}
+
+export function savePolycopPrefs(uid: string, prefs: PolycopPrefs): void {
+  writeJson(polycopPrefsKey(uid), prefs);
+}
+
 export function clearAllStudentLocalState(uid: string): void {
   const keys = [
     activeQuizKey(uid),
@@ -419,6 +537,10 @@ export function clearAllStudentLocalState(uid: string): void {
     bookmarksKey(uid),
     onboardingKey(uid),
     dirtyKey(uid),
+    readerPrefsKey(uid),
+    exercisePrefsKey(uid),
+    polycopPrefsKey(uid),
+    `mc_recent_searches_v1_${uidPart(uid)}`,
   ];
   for (const key of keys) {
     removeKey(key);

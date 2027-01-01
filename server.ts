@@ -385,7 +385,7 @@ async function createServer() {
     const existingPrompts = Array.isArray(body.existingPrompts)
       ? body.existingPrompts
           .filter((p): p is string => typeof p === 'string' && p.trim().length > 0)
-          .slice(0, 35)
+          .slice(0, 60)
           .map((p) => sanitizeShortText(p, 220))
       : [];
 
@@ -403,12 +403,13 @@ async function createServer() {
     const systemInstruction = `Tu es un enseignant universitaire expert en sciences infirmières (programme IPS1 — UM6SS, Maroc).
 Génère EXACTEMENT ${count} questions QCU de haute qualité pédagogique en français, strictement conformes aux règles suivantes :
 - questionType : toujours "QCU"
-- Exactement 4 propositions distinctes, réalistes et médicalement précises (options[0..3])
+- Exactement 4 propositions distinctes, réalistes et médicalement précises (options[0..3]), sans préfixe A./B./C./D.
 - INTERDICTION d'options paresseuses : jamais "Toutes les réponses", "Aucune des réponses", "A et B", etc.
-- correctIndices : tableau contenant EXACTEMENT 1 entier entre 0 et 3 (répartis les bonnes réponses équitablement entre A/B/C/D)
+- correctIndices : tableau contenant EXACTEMENT 1 entier entre 0 et 3 (répartis les bonnes réponses équitablement entre 0, 1, 2 et 3 sur l'ensemble du lot)
 - difficulty : varie entre "Facile", "Moyen" et "Difficile" (~35% Facile, ~45% Moyen, ~20% Difficile)
+- Varie les angles testés : définitions, mécanismes, repères anatomiques/cliniques, erreurs fréquentes, conduites pratiques.
 - explanation : claire, concise, pédagogique en français + courte astuce arabe/darija optionnelle (SANS aucun caractère '{' ou '}', <= 900 caractères). Exemple de format : "• B (Vrai) : explication concise. | ملاحظة قصيرة بالعربية."
-- Évite toute répétition avec les questions déjà existantes.
+- Évite toute répétition ou paraphrase des questions déjà existantes.
 - Retourne UNIQUEMENT un tableau JSON valide correspondant au schéma.`;
 
     const promptInput = `Module : ${moduleTitle}

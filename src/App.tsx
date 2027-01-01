@@ -90,10 +90,12 @@ import {
   readBookmarks,
   readDarijaLabelsEnabled,
   readDismissedReviewsToday,
+  readExercisePrefs,
   readMistakes,
   readOnboardingSeen,
   readPendingSync,
   readPinnedModuleIds,
+  readReaderPrefs,
   readRecentItems,
   readSeenQuestionCounts,
   recordMistakeResults,
@@ -101,6 +103,7 @@ import {
   saveActiveQuizDraft,
   saveDarijaLabelsEnabled,
   saveLessonPageProgress,
+  saveReaderPrefs,
   setPendingSync,
   togglePageBookmark,
   togglePinnedModuleId,
@@ -109,6 +112,7 @@ import {
   type BookmarkEntry,
   type LessonPageProgress,
   type MistakeEntry,
+  type ReaderPrefs,
   type RecentItem,
 } from './lib/studentState';
 import { usePWAInstall } from './hooks/usePWAInstall';
@@ -252,9 +256,19 @@ function MonCahierApp() {
   const [activeDraftSeed, setActiveDraftSeed] = useState<{
     answers: Record<string, number[]>;
     idkIds: string[];
+    submitted?: boolean;
+    questionId?: string;
+  } | null>(null);
+  const [quizReturnContext, setQuizReturnContext] = useState<{
+    session: ActiveQuizSession;
+    answers: Record<string, number[]>;
+    idkIds: string[];
+    submitted: boolean;
+    questionId?: string;
   } | null>(null);
   const [activeQuizDraft, setActiveQuizDraft] = useState<ActiveQuizDraft | null>(null);
   const [lessonPages, setLessonPages] = useState<Record<string, LessonPageProgress>>({});
+  const [readerPrefs, setReaderPrefs] = useState<ReaderPrefs>(() => readReaderPrefs('anon'));
   const [mistakes, setMistakes] = useState<Record<string, MistakeEntry>>({});
   const [seenCounts, setSeenCounts] = useState<Record<string, number>>({});
   const [recentItems, setRecentItems] = useState<RecentItem[]>([]);
@@ -313,6 +327,7 @@ function MonCahierApp() {
     }
     setActiveQuizDraft(readActiveQuizDraft(uid));
     setLessonPages(readAllLessonPageProgress(uid));
+    setReaderPrefs(readReaderPrefs(uid));
     setMistakes(readMistakes(uid));
     setSeenCounts(readSeenQuestionCounts(uid));
     setRecentItems(readRecentItems(uid));
@@ -325,6 +340,23 @@ function MonCahierApp() {
     setHasPendingSync(readPendingSync(uid) || qSum.count > 0);
     setOnboardingOpen(!readOnboardingSeen(uid));
   }, [user?.uid]);
+
+  // Capture ?lesson= or ?module= deep links on first boot so they survive Google Sign-In
+  useEffect(() => {
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      const lessonParam = sp.get('lesson');
+      const moduleParam = sp.get('module');
+      if (lessonParam || moduleParam) {
+        sessionStorage.setItem(
+          'mc_pending_deeplink_v1',
+          JSON.stringify({ lessonId: lessonParam || undefined, moduleId: moduleParam || undefined })
+        );
+      }
+    } catch {
+      // ignore storage/URL errors
+    }
+  }, []);
 
   // Defensive guard: a student can NEVER stay on or start on Admin
   useEffect(() => {
@@ -961,9 +993,9 @@ function MonCahierApp() {
     };
   }, [authReady, user, isOnline]);
 
-  // Autonomous AI QCU runner (Admin only)
+  // Autonomous AI QCU runner (Admin only — always saved as draft first)
   const triggerAiBatch = useCallback(
-    async (trigger: AiTriggerKind) => {
+    async (trigger: AiTriggerKind, targetLessonId?: string) => {
       if (!user || !adminAccess || aiRunningRef.current || lessons.length === 0) return;
       aiRunningRef.current = true;
       setAiRunning(true);
@@ -974,6 +1006,7 @@ function MonCahierApp() {
           modules,
           lessons,
           questions,
+          targetLessonId,
           prevState: aiStateRef.current,
           onStateChange: (next) => {
             aiStateRef.current = next;
@@ -981,7 +1014,7 @@ function MonCahierApp() {
           },
           onBatchSaved: async (savedCount) => {
             await loadStudyData(user, true);
-            showToast(`+${savedCount} nouveaux QCU générés et publiés.`);
+            showToast(`+${savedCount} QCU générés en brouillon (Gérer → Qualité pour publier).`);
           },
         });
       } finally {
@@ -1255,8 +1288,14 @@ function MonCahierApp() {
   const handleStartSession = useCallback(
     (
       session: ActiveQuizSession,
-      seed?: { answers: Record<string, number[]>; idkIds: string[] }
+      seed?: {
+        answers: Record<string, number[]>;
+        idkIds: string[];
+        submitted?: boolean;
+        questionId?: string;
+      }
     ) => {
+      setQuizReturnContext(null);
       if (user) {
         const nextSeen = markQuestionsSeen(
           user.uid,
@@ -1280,6 +1319,28 @@ function MonCahierApp() {
     },
     [user]
   );
+
+  // Consume deep-link (?lesson= / ?module=) once authenticated and content is loaded
+  useEffect(() => {
+    if (!authReady || !user || modules.length === 0 || lessons.length === 0) return;
+    try {
+      const raw = sessionStorage.getItem('mc_pending_deeplink_v1');
+      if (!raw) return;
+      sessionStorage.removeItem('mc_pending_deeplink_v1');
+      const parsed = JSON.parse(raw) as { lessonId?: string; moduleId?: string };
+      if (parsed.lessonId) {
+        const target = lessons.find((l) => l.id === parsed.lessonId);
+        if (target) handleOpenLessonDirect(target);
+      } else if (parsed.moduleId) {
+        const mod = modules.find((m) => m.id === parsed.moduleId);
+        if (mod) handleOpenModule(mod.id);
+      }
+      const cleanUrl = `${window.location.pathname}${window.location.hash}`;
+      window.history.replaceState({}, '', cleanUrl);
+    } catch {
+      // ignore invalid deep-link state
+    }
+  }, [authReady, user, modules, lessons, handleOpenLessonDirect, handleOpenModule]);
 
   const handleResumeDraft = useCallback(() => {
     if (!activeQuizDraft) return;
@@ -1424,13 +1485,31 @@ function MonCahierApp() {
   }, []);
 
   const handleLessonPageChange = useCallback(
-    (lessonId: string, page: number, numPages: number) => {
+    (lessonId: string, page: number, numPages: number, lastTab?: 'pdf' | 'summary') => {
       if (!user) return;
       setLessonPages((prev) => {
         const cur = prev[lessonId];
-        if (cur && cur.page === page && cur.numPages === numPages) return prev;
-        return saveLessonPageProgress(user.uid, lessonId, page, numPages);
+        if (
+          cur &&
+          cur.page === page &&
+          cur.numPages === numPages &&
+          (!lastTab || cur.lastTab === lastTab) &&
+          cur.pagesViewed?.includes(page)
+        ) {
+          return prev;
+        }
+        return saveLessonPageProgress(user.uid, lessonId, page, numPages, lastTab);
       });
+    },
+    [user]
+  );
+
+  const handleReaderPrefsChange = useCallback(
+    (nextPrefs: ReaderPrefs) => {
+      setReaderPrefs(nextPrefs);
+      if (user) {
+        saveReaderPrefs(user.uid, nextPrefs);
+      }
     },
     [user]
   );
@@ -1551,16 +1630,96 @@ function MonCahierApp() {
     [cachedOfflineIds, lessons, modules, showToast]
   );
 
+  const openQuizBuilder = useCallback((opts?: { moduleId?: string; lessonId?: string }) => {
+    setBuilderModuleId(opts?.moduleId);
+    setBuilderLessonId(opts?.lessonId);
+    setBuilderOpen(true);
+  }, []);
+
+  const handleQuickPracticeLesson = useCallback(
+    (lesson: Lesson) => {
+      const uid = user?.uid || 'anon';
+      const prefs = readExercisePrefs(uid);
+      const validLessonQs = questions.filter(
+        (q) => q.lessonId === lesson.id && q.options.length >= 2 && q.correctIndices.length >= 1
+      );
+      if (validLessonQs.length === 0) {
+        openQuizBuilder({ moduleId: lesson.moduleId, lessonId: lesson.id });
+        return;
+      }
+      const formatPool =
+        prefs.format !== 'Mixte'
+          ? validLessonQs.filter((q) => q.questionType === prefs.format)
+          : validLessonQs;
+      const pool = formatPool.length > 0 ? formatPool : validLessonQs;
+      const formatUsed = formatPool.length > 0 ? prefs.format : 'Mixte';
+      const targetCount = Math.min(Math.max(1, prefs.count), pool.length);
+      const selected = prioritizeQuestions(pool, seenCounts, targetCount);
+      handleStartSession({
+        id: `quick_lesson_${lesson.id}_${Date.now()}`,
+        title: lesson.title,
+        subtitle: `${formatUsed} · ${selected.length} question${selected.length > 1 ? 's' : ''}`,
+        moduleId: lesson.moduleId,
+        lessonId: lesson.id,
+        source: 'bank',
+        isMockExam: false,
+        questions: selected,
+        startedAtMs: Date.now(),
+      });
+    },
+    [handleStartSession, openQuizBuilder, questions, seenCounts, user]
+  );
+
   const handleSelectSearchTarget = useCallback(
     (target: SearchTarget) => {
       if (target.kind === 'module') {
-        handleOpenModule(target.moduleId);
+        if (target.action === 'practice') {
+          openQuizBuilder({ moduleId: target.moduleId });
+        } else {
+          handleOpenModule(target.moduleId);
+        }
         return;
       }
       if (target.kind === 'lesson') {
         const found = lessons.find((l) => l.id === target.lessonId);
-        if (found) handleOpenLessonDirect(found);
+        if (found) {
+          if (target.action === 'practice') {
+            handleQuickPracticeLesson(found);
+          } else if (target.action === 'polycop') {
+            setActiveTab('polycops');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          } else {
+            handleOpenLessonDirect(found);
+          }
+        }
         return;
+      }
+      if (target.kind === 'question_focus') {
+        const q = questions.find((item) => item.id === target.questionId);
+        if (q) {
+          const siblings = questions.filter(
+            (item) =>
+              item.id !== q.id &&
+              item.options.length >= 2 &&
+              item.correctIndices.length >= 1 &&
+              ((q.lessonId && item.lessonId === q.lessonId) ||
+                (!q.lessonId && q.moduleId && item.moduleId === q.moduleId))
+          );
+          const extra = prioritizeQuestions(siblings, seenCounts, 9);
+          const picked = [q, ...extra];
+          handleStartSession({
+            id: `search_q_${q.id}_${Date.now()}`,
+            title: q.lessonTitle || q.moduleTitle || 'Question ciblée',
+            subtitle: `${picked.length} question${picked.length > 1 ? 's' : ''}`,
+            moduleId: q.moduleId,
+            lessonId: q.lessonId,
+            source: 'bank',
+            isMockExam: false,
+            questions: picked,
+            startedAtMs: Date.now(),
+          });
+          return;
+        }
       }
       if (target.kind === 'quiz') {
         const qDef = quizzes.find((q) => q.id === target.quizId);
@@ -1590,7 +1749,17 @@ function MonCahierApp() {
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
     },
-    [handleOpenLessonDirect, handleOpenModule, handleStartSession, lessons, questions, quizzes]
+    [
+      handleOpenLessonDirect,
+      handleOpenModule,
+      handleQuickPracticeLesson,
+      handleStartSession,
+      lessons,
+      openQuizBuilder,
+      questions,
+      quizzes,
+      seenCounts,
+    ]
   );
 
   const handleToggleLessonComplete = async (
@@ -1724,12 +1893,6 @@ function MonCahierApp() {
     personalPrefs.resetAllOrders();
     showToast('Ordre personnalisé réinitialisé.');
   }, [personalPrefs, showToast]);
-
-  const openQuizBuilder = useCallback((opts?: { moduleId?: string; lessonId?: string }) => {
-    setBuilderModuleId(opts?.moduleId);
-    setBuilderLessonId(opts?.lessonId);
-    setBuilderOpen(true);
-  }, []);
 
   const handlePracticeLesson = (lesson: Lesson) => {
     openQuizBuilder({ moduleId: lesson.moduleId, lessonId: lesson.id });
@@ -1866,6 +2029,8 @@ function MonCahierApp() {
         showArabicTips={showArabicTips}
         initialAnswers={activeDraftSeed?.answers}
         initialIdkIds={activeDraftSeed?.idkIds}
+        initialSubmitted={activeDraftSeed?.submitted}
+        initialQuestionId={activeDraftSeed?.questionId}
         bookmarkedQuestionIds={bookmarkedQuestionIds}
         onToggleQuestionBookmark={handleToggleQuestionBookmark}
         onDraftChange={(draft) => {
@@ -1946,19 +2111,29 @@ function MonCahierApp() {
           setActiveTab('modules');
           window.scrollTo({ top: 0, behavior: 'auto' });
         }}
-        onReadCourse={(lessonId, moduleId) => {
+        onReadCourse={(lessonId, moduleId, ctx) => {
+          const snapshot = {
+            session: activeSession,
+            answers: ctx?.answers || {},
+            idkIds: ctx?.idkIds || [],
+            submitted: Boolean(ctx?.submitted),
+            questionId: ctx?.questionId,
+          };
           setActiveDraftSeed(null);
           setActiveSession(null);
           if (lessonId) {
             const target = lessons.find((l) => l.id === lessonId);
             if (target) {
               handleOpenLessonDirect(target);
+              setQuizReturnContext(snapshot);
               return;
             }
           }
           if (moduleId) {
             handleOpenModule(moduleId);
+            setQuizReturnContext(snapshot);
           } else {
+            setQuizReturnContext(null);
             setCourseSubView('modules');
             setActiveTab('modules');
           }
@@ -2102,6 +2277,8 @@ function MonCahierApp() {
               seenCounts={seenCounts}
               lessonPages={lessonPages}
               onLessonPageChange={handleLessonPageChange}
+              readerPrefs={readerPrefs}
+              onReaderPrefsChange={handleReaderPrefsChange}
               isPageBookmarked={isPageBookmarked}
               onTogglePageBookmark={handleTogglePageBookmark}
               onDownloadModuleOffline={(moduleId) => void handleDownloadModuleOffline(moduleId)}
@@ -2122,17 +2299,50 @@ function MonCahierApp() {
               }}
               onLessonOpen={handleLessonOpened}
               onChangeModuleId={setCourseModuleId}
-              onBackToModules={() => setCourseSubView('modules')}
+              onBackToModules={() => {
+                setQuizReturnContext(null);
+                setCourseSubView('modules');
+              }}
               onToggleComplete={handleToggleLessonComplete}
               onPracticeLesson={handlePracticeLesson}
+              onQuickPracticeLesson={handleQuickPracticeLesson}
+              onBackToQuiz={
+                quizReturnContext
+                  ? () => {
+                      const ctx = quizReturnContext;
+                      setQuizReturnContext(null);
+                      setActiveDraftSeed({
+                        answers: ctx.answers,
+                        idkIds: ctx.idkIds,
+                        submitted: ctx.submitted,
+                        questionId: ctx.questionId,
+                      });
+                      setActiveSession(ctx.session);
+                    }
+                  : undefined
+              }
+              backToQuizLabel={
+                quizReturnContext?.questionId
+                  ? `Revenir au quiz (Q${
+                      Math.max(
+                        1,
+                        quizReturnContext.session.questions.findIndex(
+                          (q) => q.id === quizReturnContext.questionId
+                        ) + 1
+                      )
+                    })`
+                  : 'Revenir au quiz'
+              }
               onRefreshData={() => loadStudyData(user, true)}
               onNotify={(msg) => showToast(msg)}
             />
           ) : (
             <ModulesView
+              uid={user.uid}
               modules={orderedModules}
               lessons={lessons}
               quizzes={quizzes}
+              questions={questions}
               completedLessonIds={completedLessonIds}
               lastLesson={lastLesson}
               isLoading={dataLoading || !hasHydrated}
@@ -2184,6 +2394,7 @@ function MonCahierApp() {
           </div>
         ) : activeTab === 'qcm' ? (
           <QcmHubView
+            uid={user.uid}
             modules={orderedModules}
             lessons={lessons}
             questions={questions}
@@ -2201,8 +2412,10 @@ function MonCahierApp() {
           />
         ) : activeTab === 'polycops' ? (
           <PolycopsView
+            uid={user.uid}
             modules={orderedModules}
             lessons={lessons}
+            questions={questions}
             quizzes={quizzes}
             recentItems={recentItems}
             onSelectSearchTarget={handleSelectSearchTarget}
@@ -2231,7 +2444,7 @@ function MonCahierApp() {
               aiState={aiState}
               aiRunning={aiRunning}
               onToggleAiSetting={handleToggleAiSetting}
-              onRunManualAi={() => void triggerAiBatch('manual')}
+              onRunManualAi={(lessonId) => void triggerAiBatch('manual', lessonId)}
               onImportSuccess={() => loadStudyData(user, true)}
             />
           </Suspense>
@@ -2242,6 +2455,7 @@ function MonCahierApp() {
       <QuizBuilderSheet
         open={builderOpen}
         onClose={() => setBuilderOpen(false)}
+        uid={user.uid}
         modules={modules}
         lessons={lessons}
         questions={questions}

@@ -5,6 +5,7 @@ import {
   formatCleanExplanation,
   matchLessonHint,
   matchModuleHint,
+  parseAndNormalizeQuestionJson,
   validateAndDedupeQuestions,
 } from '../src/lib/questionQuality.ts';
 
@@ -102,7 +103,7 @@ describe('questionQuality — validation, matching & dedup', () => {
     assert.equal(result.errors.length, 3);
   });
 
-  it('deduplicates identical and semantically overlapping prompts within the same lesson', () => {
+  it('deduplicates identical and semantically overlapping prompts and populates duplicateDetails', () => {
     const existing: Question[] = [
       {
         id: 'q_existing',
@@ -137,11 +138,99 @@ describe('questionQuality — validation, matching & dedup', () => {
 
     assert.equal(result.accepted.length, 0);
     assert.equal(result.duplicateCount, 1);
+    assert.equal(result.duplicateDetails.length, 1);
+    assert.match(result.duplicateDetails[0].matchedPrompt, /glénoïdale/i);
   });
 
   it('resolves hints accurately and formats raw explanation safely', () => {
     assert.equal(matchLessonHint('Ostéologie membre supérieur', LESSONS)?.id, 'les_osteo');
     assert.equal(matchModuleHint('M1', MODULES)?.id, 'mod_anato');
     assert.equal(formatCleanExplanation('Texte {avec} accolades'), 'Texte avec accolades');
+  });
+
+  it('repairs BOM, markdown fences, trailing commas, and wrapper objects in parseAndNormalizeQuestionJson', () => {
+    const fencedJson = `\uFEFF\`\`\`json
+[
+  {
+    "prompt": "Quel nerf innerve le muscle deltoïde ?",
+    "options": ["Nerf axillaire", "Nerf radial", "Nerf ulnaire", "Nerf médian"],
+    "correctIndices": [0],
+    "explanation": "Le nerf axillaire innerve le deltoïde et le petit rond.",
+  },
+]
+\`\`\``;
+    const parsedFenced = parseAndNormalizeQuestionJson(fencedJson);
+    assert.equal(parsedFenced.parseError, undefined);
+    assert.equal(parsedFenced.items.length, 1);
+    assert.ok(parsedFenced.repairedNotes.length >= 2);
+
+    const wrappedProse = `Voici les questions générées :
+    [{"prompt": "Quel os forme le squelette du bras ?", "options": ["Humérus", "Radius", "Ulna", "Fémur"], "correctIndices": [0], "explanation": "L'humérus est l'os unique du bras."}]
+    Fin du lot.`;
+    const parsedProse = parseAndNormalizeQuestionJson(wrappedProse);
+    assert.equal(parsedProse.parseError, undefined);
+    assert.equal(parsedProse.items.length, 1);
+
+    const singleObject = JSON.stringify({
+      prompt: 'Quelle veine chemine dans le sillon delto-pectoral ?',
+      options: ['Veine céphalique', 'Veine basilique', 'Veine médiane', 'Veine axillaire'],
+      correctAnswer: 'A',
+      explanation: 'La veine céphalique parcourt le sillon delto-pectoral.',
+    });
+    const parsedSingle = parseAndNormalizeQuestionJson(singleObject);
+    assert.equal(parsedSingle.parseError, undefined);
+    assert.equal(parsedSingle.items.length, 1);
+  });
+
+  it('auto-normalizes option maps, A)/B. prefixes, and letter answers during validation', () => {
+    const result = validateAndDedupeQuestions({
+      rawItems: [
+        {
+          questionType: 'QCU',
+          moduleId: 'mod_anato',
+          lessonId: 'les_osteo',
+          prompt: 'Quel muscle s’insère sur le tubercule mineur de l’humérus ?',
+          options: {
+            A: 'A) Muscle supra-épineux',
+            B: 'B) Muscle subscapulaire',
+            C: 'C) Muscle infra-épineux',
+            D: 'D) Muscle petit rond',
+          },
+          correctAnswer: 'B',
+          explanation: 'Le muscle subscapulaire s’insère sur le tubercule mineur (trochin).',
+        },
+        {
+          questionType: 'QCU',
+          moduleId: 'mod_anato',
+          lessonId: 'les_osteo',
+          prompt: 'Quel muscle est abducteur du bras jusqu’à 15 degrés ?',
+          options: [
+            'A. Muscle deltoïde',
+            'B. Muscle grand dorsal',
+            'C. Muscle supra-épineux',
+            'D. Muscle coraco-brachial',
+          ],
+          bonneReponse: 'C',
+          explanation: 'Le supra-épineux initie les premiers 15 degrés d’abduction.',
+        },
+      ],
+      existingQuestions: [],
+      modules: MODULES,
+      lessons: LESSONS,
+      source: 'json',
+    });
+
+    assert.equal(result.accepted.length, 2);
+    assert.equal(result.repairedCount, 2);
+    assert.equal(result.invalidCount, 0);
+    assert.deepEqual(result.accepted[0].options, [
+      'Muscle supra-épineux',
+      'Muscle subscapulaire',
+      'Muscle infra-épineux',
+      'Muscle petit rond',
+    ]);
+    assert.deepEqual(result.accepted[0].correctIndices, [1]);
+    assert.deepEqual(result.accepted[1].correctIndices, [2]);
+    assert.equal(result.accepted[1].options[2], 'Muscle supra-épineux');
   });
 });

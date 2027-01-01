@@ -259,12 +259,187 @@ export interface ValidatedImportQuestion {
   source: QuestionSource;
 }
 
+export interface DuplicateMatchDetail {
+  prompt: string;
+  matchedPrompt: string;
+}
+
 export interface ValidationBatchResult {
   accepted: ValidatedImportQuestion[];
   errors: string[];
   duplicateCount: number;
+  duplicateDetails: DuplicateMatchDetail[];
   invalidCount: number;
+  repairedCount: number;
   matchedByHintCount: number;
+}
+
+export interface ParsedQuestionJsonResult {
+  items: Record<string, unknown>[];
+  repairedNotes: string[];
+  parseError?: string;
+}
+
+/**
+ * Strips UTF-8 BOM, Markdown ```json fences, and trailing commas before ] or }
+ * so Admin-pasted or AI-exported JSONs parse reliably on the first try.
+ */
+export function parseAndNormalizeQuestionJson(rawText: string): ParsedQuestionJsonResult {
+  const repairedNotes: string[] = [];
+  let cleaned = rawText.replace(/^\uFEFF/, '').trim();
+
+  if (!cleaned) {
+    return { items: [], repairedNotes, parseError: 'Contenu JSON vide.' };
+  }
+
+  // Strip surrounding ```json ... ``` or ``` ... ``` fences
+  const fenceMatch = cleaned.match(/^```(?:json|javascript|js)?\s*([\s\S]*?)\s*```$/i);
+  if (fenceMatch?.[1]) {
+    cleaned = fenceMatch[1].trim();
+    repairedNotes.push('Balises Markdown ``` retirées automatiquement.');
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(cleaned);
+  } catch {
+    // Try stripping trailing commas before ] or }
+    const noTrailingCommas = cleaned.replace(/,\s*([}\]])/g, '$1');
+    try {
+      parsed = JSON.parse(noTrailingCommas);
+      repairedNotes.push('Virgules finales superflues corrigées automatiquement.');
+    } catch {
+      // Last attempt: extract outermost [...] array if wrapped in prose
+      const start = noTrailingCommas.indexOf('[');
+      const end = noTrailingCommas.lastIndexOf(']');
+      if (start >= 0 && end > start) {
+        try {
+          parsed = JSON.parse(noTrailingCommas.slice(start, end + 1));
+          repairedNotes.push('Tableau JSON extrait automatiquement du texte.');
+        } catch (err2) {
+          return {
+            items: [],
+            repairedNotes,
+            parseError: err2 instanceof Error ? err2.message : 'Syntaxe JSON invalide.',
+          };
+        }
+      } else {
+        return { items: [], repairedNotes, parseError: 'Syntaxe JSON invalide.' };
+      }
+    }
+  }
+
+  let rawList: unknown[] = [];
+  if (Array.isArray(parsed)) {
+    rawList = parsed;
+  } else if (parsed && typeof parsed === 'object') {
+    const obj = parsed as Record<string, unknown>;
+    if (Array.isArray(obj.questions)) rawList = obj.questions;
+    else if (Array.isArray(obj.items)) rawList = obj.items;
+    else if (Array.isArray(obj.qcm)) rawList = obj.qcm;
+    else if (typeof obj.prompt === 'string' || typeof obj.question === 'string') {
+      rawList = [obj];
+      repairedNotes.push('Question unique convertie en liste.');
+    }
+  }
+
+  const items = rawList.filter(
+    (item): item is Record<string, unknown> =>
+      Boolean(item && typeof item === 'object' && !Array.isArray(item))
+  );
+
+  return { items, repairedNotes };
+}
+
+function letterOrDigitToIndex(raw: unknown): number | null {
+  if (typeof raw === 'number' && Number.isInteger(raw)) {
+    return raw;
+  }
+  if (typeof raw === 'string') {
+    const s = raw.trim().toUpperCase();
+    if (/^[A-H]$/.test(s)) {
+      return s.charCodeAt(0) - 65;
+    }
+    if (/^[0-7]$/.test(s)) {
+      return Number(s);
+    }
+  }
+  return null;
+}
+
+/**
+ * Normalizes common JSON schema variants into the canonical Mon Cahier shape:
+ * - `options: { A: "...", B: "..." }` -> ordered `string[]`
+ * - Prefixes `"A) "` / `"A. "` inside options -> cleanly stripped when uniform
+ * - `answer` / `correctAnswer` / `correctIndex` / `correct: ["B"]` -> `correctIndices`
+ */
+function normalizeRawQuestionItem(item: Record<string, unknown>): {
+  normalized: Record<string, unknown>;
+  wasRepaired: boolean;
+} {
+  let wasRepaired = false;
+  const out: Record<string, unknown> = { ...item };
+
+  // 1. Options map { A: "...", B: "...", C: "...", D: "..." } -> array
+  if (out.options && typeof out.options === 'object' && !Array.isArray(out.options)) {
+    const optObj = out.options as Record<string, unknown>;
+    const orderedKeys = Object.keys(optObj).sort((a, b) => a.localeCompare(b, 'en'));
+    out.options = orderedKeys.map((k) => String(optObj[k] ?? '').trim()).filter(Boolean);
+    wasRepaired = true;
+  }
+
+  // Strip uniform "A) " / "A. " / "A - " prefixes from options
+  if (Array.isArray(out.options) && out.options.length >= 2) {
+    const strOpts = out.options.map((o) => String(o ?? '').trim());
+    const prefixRe = /^[A-H][\).:\-]\s+/i;
+    const matchCount = strOpts.filter((s) => prefixRe.test(s)).length;
+    if (matchCount >= Math.max(2, strOpts.length - 1)) {
+      out.options = strOpts.map((s) => s.replace(prefixRe, '').trim());
+      wasRepaired = true;
+    }
+  }
+
+  // 2. Normalize correctIndices from alternative fields
+  if (!Array.isArray(out.correctIndices) || out.correctIndices.length === 0) {
+    const alt =
+      out.correctIndices ??
+      out.correctIndex ??
+      out.correctAnswer ??
+      out.correctAnswers ??
+      out.bonneReponse ??
+      out.answer ??
+      out.answers ??
+      out.correct;
+
+    if (Array.isArray(alt)) {
+      const converted = alt
+        .map((v) => letterOrDigitToIndex(v))
+        .filter((v): v is number => v !== null);
+      if (converted.length > 0) {
+        out.correctIndices = converted;
+        wasRepaired = true;
+      }
+    } else if (typeof alt === 'string' || typeof alt === 'number') {
+      if (typeof alt === 'string' && alt.includes(',')) {
+        const converted = alt
+          .split(',')
+          .map((part) => letterOrDigitToIndex(part))
+          .filter((v): v is number => v !== null);
+        if (converted.length > 0) {
+          out.correctIndices = converted;
+          wasRepaired = true;
+        }
+      } else {
+        const single = letterOrDigitToIndex(alt);
+        if (single !== null) {
+          out.correctIndices = [single];
+          wasRepaired = true;
+        }
+      }
+    }
+  }
+
+  return { normalized: out, wasRepaired };
 }
 
 /**
@@ -272,24 +447,24 @@ export interface ValidationBatchResult {
  * - Exact normalized prompt match
  * - Token-set Jaccard >= 0.62 OR (minTokenCount >= 4 && overlap/minTokenCount >= 0.78)
  */
-function isDuplicatePrompt(
+function findDuplicatePrompt(
   candidateNorm: string,
   candidateTokens: Set<string>,
-  seenPrompts: Array<{ norm: string; tokens: Set<string> }>
-): boolean {
+  seenPrompts: Array<{ raw: string; norm: string; tokens: Set<string> }>
+): string | null {
   for (const prev of seenPrompts) {
-    if (prev.norm === candidateNorm) return true;
+    if (prev.norm === candidateNorm) return prev.raw;
     const { jaccard, overlapRatio, minCount } = computeTokenSimilarity(candidateTokens, prev.tokens);
-    if (jaccard >= 0.62) return true;
-    if (minCount >= 4 && overlapRatio >= 0.78) return true;
+    if (jaccard >= 0.62) return prev.raw;
+    if (minCount >= 4 && overlapRatio >= 0.78) return prev.raw;
   }
-  return false;
+  return null;
 }
 
 /**
  * Validates and deduplicates an imported question batch (supports both JSON array
  * and `{ questions: [...] }` wrapper) against existing questions in the same lesson
- * AND within the batch itself.
+ * AND within the batch itself, auto-repairing minor formatting differences.
  */
 export function validateAndDedupeQuestions(params: {
   rawItems: Record<string, unknown>[];
@@ -312,15 +487,18 @@ export function validateAndDedupeQuestions(params: {
 
   const accepted: ValidatedImportQuestion[] = [];
   const errors: string[] = [];
+  const duplicateDetails: DuplicateMatchDetail[] = [];
   let duplicateCount = 0;
   let invalidCount = 0;
+  let repairedCount = 0;
   let matchedByHintCount = 0;
 
   // Index existing prompts per lessonId (and per moduleId fallback)
-  const seenByScope = new Map<string, Array<{ norm: string; tokens: Set<string> }>>();
+  const seenByScope = new Map<string, Array<{ raw: string; norm: string; tokens: Set<string> }>>();
   const addSeen = (scope: string, prompt: string) => {
     const arr = seenByScope.get(scope) || [];
     arr.push({
+      raw: prompt,
       norm: normalizeText(prompt),
       tokens: extractMeaningfulTokens(prompt, 3),
     });
@@ -332,8 +510,11 @@ export function validateAndDedupeQuestions(params: {
     addSeen(scope, q.prompt);
   }
 
-  rawItems.forEach((item, idx) => {
+  rawItems.forEach((rawItem, idx) => {
     const label = `Question #${idx + 1}`;
+    const { normalized: item, wasRepaired } = normalizeRawQuestionItem(rawItem);
+    if (wasRepaired) repairedCount += 1;
+
     const rawQType = String(item.questionType || item.type || 'QCU').toUpperCase();
     const questionType: QuestionType = rawQType === 'QCM' ? 'QCM' : 'QCU';
 
@@ -454,8 +635,15 @@ export function validateAndDedupeQuestions(params: {
     const candidateNorm = normalizeText(prompt);
     const candidateTokens = extractMeaningfulTokens(prompt, 3);
     const seen = seenByScope.get(scope) || [];
-    if (isDuplicatePrompt(candidateNorm, candidateTokens, seen)) {
+    const matchedPrompt = findDuplicatePrompt(candidateNorm, candidateTokens, seen);
+    if (matchedPrompt) {
       duplicateCount += 1;
+      if (duplicateDetails.length < 10) {
+        duplicateDetails.push({
+          prompt: prompt.slice(0, 110),
+          matchedPrompt: matchedPrompt.slice(0, 110),
+        });
+      }
       return;
     }
     addSeen(scope, prompt);
@@ -484,7 +672,15 @@ export function validateAndDedupeQuestions(params: {
     });
   });
 
-  return { accepted, errors, duplicateCount, invalidCount, matchedByHintCount };
+  return {
+    accepted,
+    errors,
+    duplicateCount,
+    duplicateDetails,
+    invalidCount,
+    repairedCount,
+    matchedByHintCount,
+  };
 }
 
 function createdAtToMs(val: unknown): number {

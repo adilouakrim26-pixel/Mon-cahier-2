@@ -27,7 +27,11 @@ export async function shareLesson(lesson: Lesson): Promise<{
 }> {
   const safeDrive = sanitizeExternalUrl(lesson.driveUrl);
   const shareText = `${lesson.title}${lesson.moduleTitle ? ` · ${lesson.moduleTitle}` : ''} (Mon Cahier IPS1)`;
-  const shareUrl = safeDrive || (typeof window !== 'undefined' ? window.location.href : '');
+  const appDeepLink =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}/?lesson=${encodeURIComponent(lesson.id)}`
+      : '';
+  const shareUrl = appDeepLink || safeDrive || undefined;
 
   if (typeof navigator !== 'undefined' && navigator.share) {
     try {

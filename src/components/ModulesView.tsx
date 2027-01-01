@@ -16,7 +16,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { CourseModule, Lesson, QuizDef } from '../types';
+import type { CourseModule, Lesson, Question, QuizDef } from '../types';
 import {
   estimateLessonBytes,
   formatBytesCompact,
@@ -39,6 +39,8 @@ interface ModulesViewProps {
   modules: CourseModule[];
   lessons: Lesson[];
   quizzes?: QuizDef[];
+  questions?: Question[];
+  uid?: string;
   completedLessonIds: Set<string>;
   lastLesson: Lesson | null;
   isLoading?: boolean;
@@ -88,6 +90,8 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
   modules,
   lessons,
   quizzes = [],
+  questions = [],
+  uid = 'anon',
   completedLessonIds,
   lastLesson,
   isLoading = false,
@@ -593,25 +597,67 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
           );
         }
 
-        // Priority 5: Brand-new student (start here)
-        if (!lastLesson && totalCompleted === 0 && firstLesson) {
+        // Priority 5: Module already started with remaining unread lessons
+        const startedMod = orderedWithPins.find((m) => {
+          const c = lessonCounts.get(m.id);
+          return Boolean(c && c.done > 0 && c.done < c.total);
+        });
+        const nextInStartedMod = startedMod
+          ? lessons.find((l) => l.moduleId === startedMod.id && !completedLessonIds.has(l.id)) || null
+          : null;
+
+        if (startedMod && nextInStartedMod) {
+          const counts = lessonCounts.get(startedMod.id)!;
           return (
             <section className="mc-card-hero p-5 sm:p-6">
               <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0 space-y-1">
                   <p dir="rtl" className="font-arabic text-xs font-semibold text-[var(--cours)]">
-                    ابدأ من هنا
+                    كمّل الوحدة اللي بديتي
                   </p>
                   <h2 className="truncate text-[17px] font-bold text-[var(--ink)]">
-                    {firstLesson.title}
+                    {nextInStartedMod.title}
                   </h2>
-                  <p className="text-xs text-[var(--muted)]">
-                    {firstLesson.moduleTitle || 'Premier cours du programme'}
+                  <p className="text-xs text-[var(--muted)] tabular-nums">
+                    {startedMod.shortTitle || startedMod.title} · {counts.done}/{counts.total} cours terminés
                   </p>
                 </div>
                 <button
                   type="button"
-                  onClick={() => onOpenLesson(firstLesson)}
+                  onClick={() => onOpenLesson(nextInStartedMod)}
+                  className="mc-btn-primary shrink-0"
+                >
+                  <BookOpen className="h-[18px] w-[18px]" strokeWidth={1.8} />
+                  <span>Continuer</span>
+                </button>
+              </div>
+            </section>
+          );
+        }
+
+        // Priority 6: Important next unread / brand-new student lesson
+        const firstUnreadLesson =
+          lessons.find((l) => !completedLessonIds.has(l.id) && (lessonQuestionCounts.get(l.id) || 0) > 0) ||
+          firstLesson;
+
+        if (totalCompleted === 0 && firstUnreadLesson) {
+          return (
+            <section className="mc-card-hero p-5 sm:p-6">
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0 space-y-1">
+                  <p dir="rtl" className="font-arabic text-xs font-semibold text-[var(--cours)]">
+                    بدا بهاد الدرس المهم
+                  </p>
+                  <h2 className="truncate text-[17px] font-bold text-[var(--ink)]">
+                    {firstUnreadLesson.title}
+                  </h2>
+                  <p className="text-xs text-[var(--muted)]">
+                    {firstUnreadLesson.moduleTitle || 'Premier cours du programme'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onOpenLesson(firstUnreadLesson)}
                   className="mc-btn-primary shrink-0"
                 >
                   <BookOpen className="h-[18px] w-[18px]" strokeWidth={1.8} />
@@ -664,13 +710,16 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
         ) : null;
       })()}
 
-      {/* Unified Search Bar (quiet & calm) */}
+      {/* Unified Smart Search Bar */}
       {onSelectSearchTarget ? (
         <GlobalSearchBar
           modules={modules}
           lessons={lessons}
           quizzes={quizzes}
+          questions={questions}
+          lessonQuestionCounts={lessonQuestionCounts}
           recentItems={recentItems}
+          uid={uid}
           onSelectTarget={onSelectSearchTarget}
         />
       ) : (

@@ -7,15 +7,19 @@ import {
   ArrowUp,
   ArrowUpToLine,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   ClipboardCheck,
   Download,
   Edit3,
   FileText,
   FolderInput,
+  List,
   Maximize2,
   RotateCcw,
   Search,
   Share2,
+  SlidersHorizontal,
   Trash2,
   X,
 } from 'lucide-react';
@@ -29,6 +33,7 @@ import {
   estimateLessonBytes,
   formatBytesCompact,
   type LessonPageProgress,
+  type ReaderPrefs,
 } from '../lib/studentState';
 import {
   deleteLessonWithChunks,
@@ -41,7 +46,7 @@ import { useLongPressReorder } from '../hooks/useLongPressReorder';
 import { ActionPopoverMenu, type PopoverMenuItem } from './ActionPopoverMenu';
 import { ConfirmDialog } from './ConfirmDialog';
 import { MoveModuleDialog, RenameDialog } from './AdminQuickModals';
-import { SafeMarkdown } from './SafeMarkdown';
+import { extractMarkdownHeadings, SafeMarkdown } from './SafeMarkdown';
 import { PdfReader } from './PdfReader';
 import { InstallMotionIcon, TriSpinLoader, VerifyCheckIcon } from './MicroMotions';
 
@@ -59,7 +64,14 @@ interface CourseReaderViewProps {
   attempts?: AttemptRecord[];
   seenCounts?: Record<string, number>;
   lessonPages?: Record<string, LessonPageProgress>;
-  onLessonPageChange?: (lessonId: string, page: number, numPages: number) => void;
+  onLessonPageChange?: (
+    lessonId: string,
+    page: number,
+    numPages: number,
+    lastTab?: 'pdf' | 'summary'
+  ) => void;
+  readerPrefs?: ReaderPrefs;
+  onReaderPrefsChange?: (prefs: ReaderPrefs) => void;
   isPageBookmarked?: (lessonId: string, page: number) => boolean;
   onTogglePageBookmark?: (lesson: Lesson, page: number) => void;
   onDownloadModuleOffline?: (moduleId: string) => void;
@@ -89,6 +101,9 @@ interface CourseReaderViewProps {
   onBackToModules: () => void;
   onToggleComplete: (lessonId: string, markDone: boolean) => Promise<void>;
   onPracticeLesson: (lesson: Lesson) => void;
+  onQuickPracticeLesson?: (lesson: Lesson) => void;
+  onBackToQuiz?: () => void;
+  backToQuizLabel?: string;
   onRefreshData?: () => Promise<void>;
   onNotify?: (msg: string) => void;
 }
@@ -108,6 +123,8 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
   seenCounts = {},
   lessonPages = {},
   onLessonPageChange,
+  readerPrefs,
+  onReaderPrefsChange,
   isPageBookmarked,
   onTogglePageBookmark,
   onDownloadModuleOffline,
@@ -126,6 +143,9 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
   onBackToModules,
   onToggleComplete,
   onPracticeLesson,
+  onQuickPracticeLesson,
+  onBackToQuiz,
+  backToQuizLabel,
   onRefreshData,
   onNotify,
 }) => {
@@ -140,6 +160,11 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [justDownloadedId, setJustDownloadedId] = useState<string | null>(null);
   const [focusFullscreen, setFocusFullscreen] = useState(false);
+  const [summaryTocOpen, setSummaryTocOpen] = useState(false);
+  const [summarySearchOpen, setSummarySearchOpen] = useState(false);
+  const [summarySearch, setSummarySearch] = useState('');
+  const [summaryHitIndex, setSummaryHitIndex] = useState(0);
+  const [summaryHitCount, setSummaryHitCount] = useState(0);
 
   // Admin modal states (rendered strictly when isAdmin === true)
   const [lessonToRename, setLessonToRename] = useState<Lesson | null>(null);
@@ -154,6 +179,7 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
   const [pdfDebug, setPdfDebug] = useState<string | undefined>(undefined);
 
   const lessonListScrollRef = useRef<HTMLDivElement | null>(null);
+  const summaryScrollRef = useRef<HTMLDivElement | null>(null);
 
   // Phone hardware Back button exits mobile lesson reader back to the lesson list (NOT out of the app!)
   useBackHandler(mobileShowReader && !focusFullscreen, 'lesson_reader', () => {
@@ -281,6 +307,11 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
   }, [isInsideSingleModule, filteredLessons, cachedOfflineIds]);
 
   const activeIsDone = activeLesson ? completedLessonIds.has(activeLesson.id) : false;
+  const activeOfflineReady = activeLesson
+    ? isLessonOfflineReady(activeLesson, cachedOfflineIds)
+    : false;
+  const activePageProgress = activeLesson ? lessonPages[activeLesson.id] : undefined;
+  const activeQuestionCount = activeLesson ? lessonQuestionCounts.get(activeLesson.id) || 0 : 0;
   const safeDriveUrl = activeLesson ? sanitizeExternalUrl(activeLesson.driveUrl) : null;
   const hasChunkedPdf = Boolean(
     activeLesson &&
@@ -291,17 +322,88 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
   const hasSummary = Boolean(
     activeLesson?.summaryText && activeLesson.summaryText.trim().length > 0
   );
+  const summaryHeadings = useMemo(
+    () => extractMarkdownHeadings(activeLesson?.summaryText),
+    [activeLesson?.summaryText]
+  );
 
+  // Restore last opened tab (PDF vs Résumé) when switching lessons, and clear summary tools
   useEffect(() => {
     if (!activeLesson) return;
-    if (hasPdfAvailable && (!hasSummary || activeLesson.contentType === 'pdf')) {
+    setSummaryTocOpen(false);
+    setSummarySearchOpen(false);
+    setSummarySearch('');
+    setSummaryHitIndex(0);
+    setSummaryHitCount(0);
+
+    const savedTab = lessonPages[activeLesson.id]?.lastTab;
+    if (savedTab === 'summary' && hasSummary) {
+      setReaderTab('summary');
+    } else if (savedTab === 'pdf' && hasPdfAvailable) {
+      setReaderTab('pdf');
+    } else if (hasPdfAvailable && (!hasSummary || activeLesson.contentType === 'pdf')) {
       setReaderTab('pdf');
     } else if (hasSummary) {
       setReaderTab('summary');
     } else {
       setReaderTab('pdf');
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeLesson?.id, hasPdfAvailable, hasSummary, activeLesson?.contentType]);
+
+  // Count and jump between highlighted summary search hits
+  useEffect(() => {
+    if (readerTab !== 'summary' && hasPdfAvailable) return;
+    const container = summaryScrollRef.current;
+    if (!container) return;
+    const q = summarySearch.trim();
+    if (q.length < 2) {
+      setSummaryHitCount(0);
+      setSummaryHitIndex(0);
+      return;
+    }
+    const hits = Array.from(container.querySelectorAll('[data-search-hit="true"]')) as HTMLElement[];
+    setSummaryHitCount(hits.length);
+    if (hits.length > 0) {
+      const clamped = Math.min(summaryHitIndex, hits.length - 1);
+      if (clamped !== summaryHitIndex) setSummaryHitIndex(clamped);
+      hits[clamped]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } else {
+      setSummaryHitIndex(0);
+    }
+  }, [summarySearch, summaryHitIndex, readerTab, hasPdfAvailable, activeLesson?.id]);
+
+  const handleSelectReaderTab = (nextTab: 'pdf' | 'summary') => {
+    setReaderTab(nextTab);
+    if (activeLesson) {
+      const prev = lessonPages[activeLesson.id];
+      onLessonPageChange?.(
+        activeLesson.id,
+        prev?.page || 1,
+        prev?.numPages || activeLesson.pageCount || 1,
+        nextTab
+      );
+    }
+  };
+
+  const jumpSummaryHit = (delta: number) => {
+    const container = summaryScrollRef.current;
+    if (!container) return;
+    const hits = Array.from(container.querySelectorAll('[data-search-hit="true"]')) as HTMLElement[];
+    if (hits.length === 0) return;
+    const nextIdx = (summaryHitIndex + delta + hits.length) % hits.length;
+    setSummaryHitIndex(nextIdx);
+    hits[nextIdx]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+
+  const scrollToHeading = (headingId: string) => {
+    const container = summaryScrollRef.current;
+    const el = container?.querySelector(`#${CSS.escape(headingId)}`) as HTMLElement | null;
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    setSummaryTocOpen(false);
+  };
 
   useEffect(() => {
     setPdfBytes(null);
@@ -535,14 +637,31 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
 
   const lessonEndFooter = activeLesson ? (
     <div className="mc-card flex flex-col gap-2.5 p-3.5 sm:flex-row sm:items-center sm:justify-between">
-      <button
-        type="button"
-        onClick={() => onPracticeLesson(activeLesson)}
-        className="mc-btn-primary"
-      >
-        <ClipboardCheck className="h-4 w-4 shrink-0" strokeWidth={1.8} />
-        <span>Faire des exercices sur ce cours</span>
-      </button>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() =>
+            onQuickPracticeLesson && activeQuestionCount > 0
+              ? onQuickPracticeLesson(activeLesson)
+              : onPracticeLesson(activeLesson)
+          }
+          className="mc-btn-primary flex-1 sm:flex-none"
+        >
+          <ClipboardCheck className="h-4 w-4 shrink-0" strokeWidth={1.8} />
+          <span>Faire des exercices sur ce cours</span>
+        </button>
+        {onQuickPracticeLesson && activeQuestionCount > 0 && (
+          <button
+            type="button"
+            onClick={() => onPracticeLesson(activeLesson)}
+            aria-label="Configurer la série d’exercices"
+            title="Configurer"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] border border-[var(--outline)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--ink)] active:scale-95"
+          >
+            <SlidersHorizontal className="h-4 w-4" strokeWidth={1.8} />
+          </button>
+        )}
+      </div>
 
       {nextLesson && (
         <button
@@ -887,10 +1006,27 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
             </div>
           ) : (
             <>
+              {/* Optional seamless return-to-quiz bar when opened from an explanation */}
+              {onBackToQuiz && (
+                <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--exercices)]/25 bg-[var(--exercices-soft)] px-3 py-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={onBackToQuiz}
+                    className="inline-flex items-center gap-1.5 font-bold text-[var(--exercices)] hover:underline"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5 rtl:rotate-180" strokeWidth={2} />
+                    <span>{backToQuizLabel || 'Revenir au quiz'}</span>
+                  </button>
+                  <span className="hidden text-[11px] font-medium text-[var(--muted)] sm:inline">
+                    Vos réponses sont conservées
+                  </span>
+                </div>
+              )}
+
               {/* Calm Warm Paper Reader Top Bar */}
               <div
                 style={{
-                  paddingTop: mobileShowReader ? 'max(6px, env(safe-area-inset-top))' : undefined,
+                  paddingTop: mobileShowReader && !onBackToQuiz ? 'max(6px, env(safe-area-inset-top))' : undefined,
                 }}
                 className="flex shrink-0 items-center gap-1.5 border-b border-[var(--outline)] bg-[var(--surface-warm)] px-2.5 py-2 sm:gap-2 sm:px-3.5"
               >
@@ -908,9 +1044,19 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                   <h2 className="line-clamp-2 text-[14px] font-semibold leading-tight text-[var(--ink)] sm:text-[15px]">
                     {activeLesson.title}
                   </h2>
-                  <p className="truncate text-[11px] font-medium text-[var(--subtle)]">
-                    {activeLesson.moduleTitle || 'IPS1'}
-                    {activeLesson.pageCount ? ` · ${activeLesson.pageCount} p.` : ''}
+                  <p className="flex flex-wrap items-center gap-x-1.5 truncate text-[11px] font-medium text-[var(--subtle)]">
+                    <span>{activeLesson.moduleTitle || 'IPS1'}</span>
+                    {activeLesson.pageCount ? (
+                      <span>· {activeLesson.pageCount} p.</span>
+                    ) : null}
+                    {activePageProgress && activePageProgress.pagesViewed && activePageProgress.pagesViewed.length > 0 && (
+                      <span className="tabular-nums text-[var(--muted)]">
+                        · {activePageProgress.pagesViewed.length}/{activePageProgress.numPages} lues
+                      </span>
+                    )}
+                    {activeOfflineReady && (
+                      <span className="font-semibold text-[var(--success)]">· Hors ligne ✓</span>
+                    )}
                   </p>
                 </div>
 
@@ -960,14 +1106,31 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                   </span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => onPracticeLesson(activeLesson)}
-                  className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[10px] bg-[var(--cours)] px-2.5 text-xs font-semibold text-white transition active:scale-95 whitespace-nowrap sm:px-3 dark:text-[#0E1511]"
-                >
-                  <ClipboardCheck className="h-4 w-4 shrink-0" strokeWidth={1.8} />
-                  <span>Exercices</span>
-                </button>
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onQuickPracticeLesson && activeQuestionCount > 0
+                        ? onQuickPracticeLesson(activeLesson)
+                        : onPracticeLesson(activeLesson)
+                    }
+                    className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[10px] bg-[var(--cours)] px-2.5 text-xs font-semibold text-white transition active:scale-95 whitespace-nowrap sm:px-3 dark:text-[#0E1511]"
+                  >
+                    <ClipboardCheck className="h-4 w-4 shrink-0" strokeWidth={1.8} />
+                    <span>Exercices</span>
+                  </button>
+                  {onQuickPracticeLesson && activeQuestionCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => onPracticeLesson(activeLesson)}
+                      aria-label="Configurer la série"
+                      title="Configurer le nombre ou le format"
+                      className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-[var(--outline)] bg-[var(--surface)] text-[var(--muted)] transition hover:text-[var(--ink)] active:scale-95 sm:inline-flex"
+                    >
+                      <SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={1.8} />
+                    </button>
+                  )}
+                </div>
 
                 {(hasPdfAvailable || hasSummary) && (
                   <button
@@ -987,7 +1150,7 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                 <div className="flex shrink-0 items-center gap-1 border-b border-[var(--outline-soft)] bg-[var(--surface)] px-3 py-1.5">
                   <button
                     type="button"
-                    onClick={() => setReaderTab('pdf')}
+                    onClick={() => handleSelectReaderTab('pdf')}
                     className={`min-h-[32px] rounded-lg px-3 text-xs font-bold transition ${
                       readerTab === 'pdf'
                         ? 'bg-[var(--primary-soft)] text-[var(--primary)]'
@@ -998,7 +1161,7 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setReaderTab('summary')}
+                    onClick={() => handleSelectReaderTab('summary')}
                     className={`min-h-[32px] rounded-lg px-3 text-xs font-bold transition ${
                       readerTab === 'summary'
                         ? 'bg-[var(--primary-soft)] text-[var(--primary)]'
@@ -1036,8 +1199,12 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                       onFullscreenChange={setFocusFullscreen}
                       footerSlot={lessonEndFooter}
                       initialPage={lessonPages[activeLesson.id]?.page}
+                      initialZoom={readerPrefs?.zoom}
+                      initialFitMode={readerPrefs?.fitMode}
+                      initialNightPdf={readerPrefs?.nightPdf}
+                      onReaderPrefsChange={onReaderPrefsChange}
                       onPageChange={(page, numPages) =>
-                        onLessonPageChange?.(activeLesson.id, page, numPages)
+                        onLessonPageChange?.(activeLesson.id, page, numPages, 'pdf')
                       }
                       isPageBookmarked={(page) =>
                         Boolean(isPageBookmarked?.(activeLesson.id, page))
@@ -1053,8 +1220,12 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                       onFullscreenChange={setFocusFullscreen}
                       footerSlot={lessonEndFooter}
                       initialPage={lessonPages[activeLesson.id]?.page}
+                      initialZoom={readerPrefs?.zoom}
+                      initialFitMode={readerPrefs?.fitMode}
+                      initialNightPdf={readerPrefs?.nightPdf}
+                      onReaderPrefsChange={onReaderPrefsChange}
                       onPageChange={(page, numPages) =>
-                        onLessonPageChange?.(activeLesson.id, page, numPages)
+                        onLessonPageChange?.(activeLesson.id, page, numPages, 'pdf')
                       }
                       isPageBookmarked={(page) =>
                         Boolean(isPageBookmarked?.(activeLesson.id, page))
@@ -1081,12 +1252,124 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                   )
                 ) : hasSummary ? (
                   <>
+                    {/* Compact Summary Tools Bar: Mini TOC + In-Summary Highlighted Search */}
+                    <div className="shrink-0 space-y-2 border-b border-[var(--outline-soft)] bg-[var(--surface)]/80 px-3 py-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5">
+                            {summaryHeadings.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setSummaryTocOpen((v) => !v)}
+                                aria-expanded={summaryTocOpen}
+                                className={`inline-flex h-8 items-center gap-1.5 rounded-[10px] border px-2.5 text-xs font-semibold transition ${
+                                  summaryTocOpen
+                                    ? 'border-[var(--cours)] bg-[var(--cours-soft)] text-[var(--cours)]'
+                                    : 'border-[var(--outline)] bg-[var(--surface)] text-[var(--ink)]'
+                                }`}
+                              >
+                                <List className="h-3.5 w-3.5" strokeWidth={1.8} />
+                                <span>Sommaire ({summaryHeadings.length})</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSummarySearchOpen((v) => !v);
+                                if (summarySearchOpen) setSummarySearch('');
+                              }}
+                              aria-expanded={summarySearchOpen}
+                              className={`inline-flex h-8 items-center gap-1.5 rounded-[10px] border px-2.5 text-xs font-semibold transition ${
+                                summarySearchOpen || summarySearch
+                                  ? 'border-[var(--cours)] bg-[var(--cours-soft)] text-[var(--cours)]'
+                                  : 'border-[var(--outline)] bg-[var(--surface)] text-[var(--ink)]'
+                              }`}
+                            >
+                              <Search className="h-3.5 w-3.5" strokeWidth={1.8} />
+                              <span>Chercher dans le cours</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {summaryTocOpen && summaryHeadings.length > 0 && (
+                          <div className="max-h-40 overflow-y-auto rounded-[12px] border border-[var(--outline)] bg-[var(--bg)] p-2">
+                            <div className="flex flex-wrap gap-1.5">
+                              {summaryHeadings.map((h) => (
+                                <button
+                                  key={h.id}
+                                  type="button"
+                                  onClick={() => scrollToHeading(h.id)}
+                                  className="rounded-lg border border-[var(--outline)] bg-[var(--surface)] px-2.5 py-1 text-start text-[11.5px] font-medium text-[var(--ink)] transition hover:border-[var(--cours)] hover:text-[var(--cours)]"
+                                >
+                                  {h.text}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {summarySearchOpen && (
+                          <div className="flex items-center gap-1.5">
+                            <div className="relative min-w-0 flex-1">
+                              <input
+                                type="search"
+                                value={summarySearch}
+                                onChange={(e) => {
+                                  setSummarySearch(e.target.value);
+                                  setSummaryHitIndex(0);
+                                }}
+                                placeholder="Mot-clé dans le résumé…"
+                                className="h-9 w-full rounded-[10px] border border-[var(--outline)] bg-[var(--bg)] pe-8 ps-3 text-xs text-[var(--ink)] outline-none focus:border-[var(--cours)]"
+                              />
+                              {summarySearch && (
+                                <button
+                                  type="button"
+                                  onClick={() => setSummarySearch('')}
+                                  aria-label="Effacer"
+                                  className="absolute top-1/2 end-1.5 -translate-y-1/2 rounded p-1 text-[var(--subtle)] hover:text-[var(--ink)]"
+                                >
+                                  <X className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                            </div>
+                            {summarySearch.trim().length >= 2 && (
+                              <div className="flex shrink-0 items-center gap-1">
+                                <span className="font-mono-num text-[11px] font-semibold text-[var(--muted)] tabular-nums">
+                                  {summaryHitCount > 0 ? `${summaryHitIndex + 1}/${summaryHitCount}` : '0'}
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={summaryHitCount === 0}
+                                  onClick={() => jumpSummaryHit(-1)}
+                                  aria-label="Occurrence précédente"
+                                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--outline)] bg-[var(--surface)] text-[var(--ink)] disabled:opacity-40"
+                                >
+                                  <ChevronUp className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={summaryHitCount === 0}
+                                  onClick={() => jumpSummaryHit(1)}
+                                  aria-label="Occurrence suivante"
+                                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--outline)] bg-[var(--surface)] text-[var(--ink)] disabled:opacity-40"
+                                >
+                                  <ChevronDown className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                    </div>
+
                     <div
+                      ref={summaryScrollRef}
                       className="flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6"
                       style={{ WebkitOverflowScrolling: 'touch' }}
                     >
                       <div className="mx-auto max-w-[760px] space-y-6 pb-8">
-                        <SafeMarkdown text={activeLesson.summaryText} />
+                        <SafeMarkdown
+                          text={activeLesson.summaryText}
+                          highlightQuery={summarySearch}
+                        />
                         {lessonEndFooter}
                       </div>
                     </div>
@@ -1117,7 +1400,10 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                             style={{ WebkitOverflowScrolling: 'touch' }}
                           >
                             <div className="mx-auto max-w-[760px] space-y-6">
-                              <SafeMarkdown text={activeLesson.summaryText} />
+                              <SafeMarkdown
+                                text={activeLesson.summaryText}
+                                highlightQuery={summarySearch}
+                              />
                               {lessonEndFooter}
                             </div>
                           </div>

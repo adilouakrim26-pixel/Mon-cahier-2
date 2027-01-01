@@ -40,6 +40,8 @@ interface QuizPlayerProps {
   showArabicTips?: boolean;
   initialAnswers?: Record<string, number[]>;
   initialIdkIds?: string[];
+  initialSubmitted?: boolean;
+  initialQuestionId?: string;
   bookmarkedQuestionIds?: Set<string>;
   onToggleQuestionBookmark?: (q: Question) => void;
   onDraftChange?: (draft: { answers: Record<string, number[]>; idkIds: string[] }) => void;
@@ -48,7 +50,16 @@ interface QuizPlayerProps {
   onNewSeriesSameLesson?: (lessonId?: string, moduleId?: string) => void;
   onExit: () => void;
   onBackToModules?: () => void;
-  onReadCourse?: (lessonId?: string, moduleId?: string) => void;
+  onReadCourse?: (
+    lessonId?: string,
+    moduleId?: string,
+    ctx?: {
+      questionId?: string;
+      answers: Record<string, number[]>;
+      idkIds: string[];
+      submitted: boolean;
+    }
+  ) => void;
   onFlushDraft?: (draft: {
     answeredCount: number;
     total: number;
@@ -69,6 +80,8 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
   showArabicTips = true,
   initialAnswers,
   initialIdkIds,
+  initialSubmitted = false,
+  initialQuestionId,
   bookmarkedQuestionIds,
   onToggleQuestionBookmark,
   onDraftChange,
@@ -98,7 +111,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
     const seed = initialIdkIds || session.initialIdkIds || [];
     return new Set(seed.filter((id) => validIds.has(id)));
   });
-  const [submitted, setSubmitted] = useState(false);
+  const [submitted, setSubmitted] = useState(initialSubmitted);
   const [justSubmitted, setJustSubmitted] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
@@ -168,7 +181,22 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
 
   const cardRefs = useRef<(HTMLElement | null)[]>([]);
   const summaryRef = useRef<HTMLElement | null>(null);
-  const submittedRef = useRef(false);
+  const submittedRef = useRef(initialSubmitted);
+
+  // Scroll back smoothly to exact question if returning from "Lire le cours"
+  useEffect(() => {
+    if (!initialQuestionId) return;
+    const idx = session.questions.findIndex((q) => q.id === initialQuestionId);
+    if (idx < 0) return;
+    const t = window.setTimeout(() => {
+      cardRefs.current[idx]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      setHighlightedQId(initialQuestionId);
+      window.setTimeout(() => {
+        setHighlightedQId((prev) => (prev === initialQuestionId ? null : prev));
+      }, 2200);
+    }, 80);
+    return () => window.clearTimeout(t);
+  }, [initialQuestionId, session.id, session.questions]);
 
   const total = session.questions.length;
 
@@ -640,7 +668,13 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
                 {canOpenCourse && (
                   <button
                     type="button"
-                    onClick={() => onReadCourse?.(session.lessonId, session.moduleId)}
+                    onClick={() =>
+                      onReadCourse?.(session.lessonId, session.moduleId, {
+                        answers,
+                        idkIds: Array.from(idkIds),
+                        submitted,
+                      })
+                    }
                     className="mc-btn-secondary"
                   >
                     <BookOpen className="h-4 w-4" strokeWidth={1.8} />
@@ -726,6 +760,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
             <article
               key={q.id}
               data-qindex={qIdx}
+              data-question-id={q.id}
               ref={(el) => {
                 cardRefs.current[qIdx] = el;
               }}
@@ -1057,7 +1092,14 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
                           {onReadCourse && (q.lessonId || q.moduleId) && (
                             <button
                               type="button"
-                              onClick={() => onReadCourse(q.lessonId, q.moduleId)}
+                              onClick={() =>
+                                onReadCourse(q.lessonId, q.moduleId, {
+                                  questionId: q.id,
+                                  answers,
+                                  idkIds: Array.from(idkIds),
+                                  submitted,
+                                })
+                              }
                               className="inline-flex items-center gap-1 font-semibold text-[var(--exercices)] hover:underline"
                             >
                               <BookOpen className="h-3.5 w-3.5" strokeWidth={1.8} />
@@ -1165,7 +1207,13 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
             {canOpenCourse && (
               <button
                 type="button"
-                onClick={() => onReadCourse?.(session.lessonId, session.moduleId)}
+                onClick={() =>
+                  onReadCourse?.(session.lessonId, session.moduleId, {
+                    answers,
+                    idkIds: Array.from(idkIds),
+                    submitted,
+                  })
+                }
                 className="mc-btn-secondary flex-1 min-w-[150px]"
               >
                 <BookOpen className="h-4 w-4" strokeWidth={1.8} />

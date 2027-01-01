@@ -3,8 +3,13 @@ import { createPortal } from 'react-dom';
 import {
   AlertCircle,
   Bookmark,
+  ChevronLeft,
+  ChevronRight,
   ExternalLink,
+  Maximize,
+  Moon,
   RotateCcw,
+  Sun,
   X,
   ZoomIn,
   ZoomOut,
@@ -30,6 +35,10 @@ interface PdfReaderProps {
   isPageBookmarked?: (page: number) => boolean;
   onTogglePageBookmark?: (page: number) => void;
   grayscale?: boolean;
+  initialZoom?: number;
+  initialFitMode?: 'page' | 'width';
+  initialNightPdf?: boolean;
+  onReaderPrefsChange?: (prefs: { zoom: number; fitMode: 'page' | 'width'; nightPdf: boolean }) => void;
 }
 
 function getGoogleDrivePreviewUrl(rawUrl: string): string | null {
@@ -68,6 +77,7 @@ interface PdfPageCanvasProps {
   onVisible?: (pageNumber: number, ratio: number) => void;
   focusMode: boolean;
   grayscale?: boolean;
+  nightPdf?: boolean;
 }
 
 /**
@@ -85,6 +95,7 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = ({
   onVisible,
   focusMode,
   grayscale,
+  nightPdf,
 }) => {
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -258,7 +269,9 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = ({
         <canvas
           ref={canvasRef}
           aria-label={`Page ${pageNumber} de ${title}`}
-          className={`block bg-white ${grayscale ? 'grayscale contrast-[1.08]' : ''}`}
+          className={`block bg-white transition-[filter] duration-150 ${
+            grayscale ? 'grayscale contrast-[1.08]' : ''
+          } ${nightPdf ? 'invert-[0.88] hue-rotate-180 contrast-[0.94]' : ''}`}
         />
       )}
     </div>
@@ -278,6 +291,10 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
   isPageBookmarked,
   onTogglePageBookmark,
   grayscale,
+  initialZoom = 1,
+  initialFitMode = 'page',
+  initialNightPdf = false,
+  onReaderPrefsChange,
 }) => {
   const safeUrl = useMemo(() => (url ? sanitizeExternalUrl(url) : null), [url]);
   const drivePreviewUrl = useMemo(
@@ -293,7 +310,9 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
   const [numPages, setNumPages] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
   const [aspectRatio, setAspectRatio] = useState(1.414); // standard A4 default
-  const [zoom, setZoom] = useState(1);
+  const [zoom, setZoom] = useState(() => Math.max(0.75, Math.min(2.8, initialZoom)));
+  const [fitMode, setFitMode] = useState<'page' | 'width'>(initialFitMode);
+  const [nightPdf, setNightPdf] = useState(initialNightPdf);
   const [loading, setLoading] = useState(true);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [internalFullscreen, setInternalFullscreen] = useState(false);
@@ -470,10 +489,14 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
     };
   }, [fullscreen]);
 
-  // Reset state when source changes
+  // Persist zoom, fit mode, and comfortable night mode across lessons/sessions
+  useEffect(() => {
+    onReaderPrefsChange?.({ zoom, fitMode, nightPdf });
+  }, [zoom, fitMode, nightPdf, onReaderPrefsChange]);
+
+  // Reset per-document state when source changes (keeping saved zoom/fit/night preferences!)
   useEffect(() => {
     setCurrentPage(1);
-    setZoom(1);
     setLivePinchScale(1);
     setErrorText(null);
     setLoading(true);
@@ -485,13 +508,14 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
     setMode(!hasBinaryData && drivePreviewUrl ? 'iframe' : 'canvas');
   }, [safeUrl, hasBinaryData, data, drivePreviewUrl]);
 
-  // Measure scroll viewport width cleanly for edge-to-edge crisp page fitting
+  // Measure scroll viewport width cleanly for edge-to-edge or page-fitted crisp rendering
   useEffect(() => {
     const el = scrollContainerRef.current;
     if (!el) return;
     const measure = () => {
-      const pad = fullscreen ? 8 : 8;
-      const w = Math.max(240, Math.min(el.clientWidth - pad, fullscreen ? 1120 : 920));
+      const pad = fitMode === 'width' ? 2 : 8;
+      const cap = fitMode === 'width' ? 1400 : fullscreen ? 1120 : 920;
+      const w = Math.max(240, Math.min(el.clientWidth - pad, cap));
       setContainerWidth(w);
     };
     measure();
@@ -505,7 +529,7 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
       window.cancelAnimationFrame(raf);
       ro.disconnect();
     };
-  }, [fullscreen, mode, loading]);
+  }, [fullscreen, fitMode, mode, loading]);
 
   // Load PDF document via PDF.js
   useEffect(() => {
@@ -592,6 +616,20 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
       container.scrollTo({ top: 0, behavior: 'smooth' });
     }
   }, []);
+
+  const jumpToPageNumber = useCallback(
+    (targetPage: number) => {
+      if (numPages <= 0) return;
+      const clamped = Math.max(1, Math.min(numPages, targetPage));
+      setCurrentPage(clamped);
+      const container = scrollContainerRef.current;
+      const el = container?.querySelector(`[data-pdf-page="${clamped}"]`) as HTMLElement | null;
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    },
+    [numPages]
+  );
 
   // Track which page is most visible during smooth vertical scroll
   const handlePageVisible = useCallback((pageNo: number, ratio: number) => {
@@ -698,6 +736,7 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
                       onVisible={handlePageVisible}
                       focusMode
                       grayscale={grayscale}
+                      nightPdf={nightPdf}
                     />
                   ))}
 
@@ -769,6 +808,7 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
                     onVisible={handlePageVisible}
                     focusMode={false}
                     grayscale={grayscale}
+                    nightPdf={nightPdf}
                   />
                 ))}
 
@@ -823,12 +863,38 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
       >
         <div
           style={{ boxShadow: 'var(--shadow-float)' }}
-          className={`flex items-center gap-1 rounded-full border border-[var(--outline)] bg-[var(--surface-warm)]/96 px-2.5 py-1.5 backdrop-blur-md ${
+          className={`flex items-center gap-0.5 rounded-full border border-[var(--outline)] bg-[var(--surface-warm)]/96 px-2 py-1.5 backdrop-blur-md sm:gap-1 sm:px-2.5 ${
             controlsVisible ? 'pointer-events-auto' : 'pointer-events-none'
           }`}
         >
           {mode === 'canvas' && numPages > 0 && (
             <>
+              <button
+                type="button"
+                onClick={() => jumpToPageNumber(currentPage - 1)}
+                disabled={currentPage <= 1}
+                aria-label="Page précédente"
+                title="Page précédente"
+                className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--ink)] hover:bg-[var(--ink)]/8 active:scale-95 disabled:opacity-35"
+              >
+                <ChevronLeft className="h-4 w-4 rtl:rotate-180" />
+              </button>
+              <span className="px-1 font-mono-num text-[11px] font-bold text-[var(--primary)] tabular-nums whitespace-nowrap">
+                {currentPage}/{numPages}
+              </span>
+              <button
+                type="button"
+                onClick={() => jumpToPageNumber(currentPage + 1)}
+                disabled={currentPage >= numPages}
+                aria-label="Page suivante"
+                title="Page suivante"
+                className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--ink)] hover:bg-[var(--ink)]/8 active:scale-95 disabled:opacity-35"
+              >
+                <ChevronRight className="h-4 w-4 rtl:rotate-180" />
+              </button>
+
+              <div className="mx-0.5 h-4 w-px bg-[var(--outline)]/70" />
+
               <button
                 type="button"
                 onClick={() => applyZoom((z) => z - 0.25)}
@@ -842,7 +908,7 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
                 type="button"
                 onClick={() => applyZoom(1)}
                 title="Réinitialiser le zoom (100%)"
-                className="min-w-[46px] font-mono-num text-[11px] font-bold text-[var(--ink)] tabular-nums"
+                className="min-w-[38px] font-mono-num text-[11px] font-bold text-[var(--ink)] tabular-nums"
               >
                 {Math.round(zoom * 100)}%
               </button>
@@ -856,40 +922,59 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
                 <ZoomIn className="h-4 w-4" />
               </button>
 
-              <div className="mx-1 h-4 w-px bg-[var(--outline)]/70" />
+              <button
+                type="button"
+                onClick={() => setFitMode((f) => (f === 'page' ? 'width' : 'page'))}
+                aria-label={fitMode === 'width' ? 'Ajuster à la page' : 'Ajuster à la largeur'}
+                title={fitMode === 'width' ? 'Vue page' : 'Pleine largeur'}
+                className={`flex h-8 w-8 items-center justify-center rounded-full transition active:scale-95 ${
+                  fitMode === 'width'
+                    ? 'bg-[var(--primary-soft)] text-[var(--primary)]'
+                    : 'text-[var(--ink)] hover:bg-[var(--ink)]/8'
+                }`}
+              >
+                <Maximize className="h-3.5 w-3.5" />
+              </button>
 
-              <span className="px-1.5 font-mono-num text-[11px] font-bold text-[var(--primary)] tabular-nums whitespace-nowrap">
-                {currentPage} / {numPages}
-              </span>
+              <button
+                type="button"
+                onClick={() => setNightPdf((n) => !n)}
+                aria-label={nightPdf ? 'Désactiver le mode lecture nuit' : 'Mode lecture nuit confortable'}
+                title={nightPdf ? 'Fond papier blanc' : 'Fond nuit reposant'}
+                className={`flex h-8 w-8 items-center justify-center rounded-full transition active:scale-95 ${
+                  nightPdf
+                    ? 'bg-[var(--primary-soft)] text-[var(--primary)]'
+                    : 'text-[var(--ink)] hover:bg-[var(--ink)]/8'
+                }`}
+              >
+                {nightPdf ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+              </button>
 
               {onTogglePageBookmark && (
-                <>
-                  <div className="mx-1 h-4 w-px bg-[var(--outline)]/70" />
-                  <button
-                    type="button"
-                    onClick={() => onTogglePageBookmark(currentPage)}
-                    aria-label={
-                      isPageBookmarked?.(currentPage)
-                        ? 'Retirer la page des favoris'
-                        : 'Enregistrer cette page'
-                    }
-                    title={
-                      isPageBookmarked?.(currentPage)
-                        ? 'Page enregistrée'
-                        : 'Enregistrer cette page'
-                    }
-                    className={`flex h-8 w-8 items-center justify-center rounded-full transition active:scale-95 ${
-                      isPageBookmarked?.(currentPage)
-                        ? 'bg-[var(--primary-soft)] text-[var(--primary)]'
-                        : 'text-[var(--ink)] hover:bg-[var(--ink)]/8'
-                    }`}
-                  >
-                    <Bookmark
-                      className="h-4 w-4"
-                      fill={isPageBookmarked?.(currentPage) ? 'currentColor' : 'none'}
-                    />
-                  </button>
-                </>
+                <button
+                  type="button"
+                  onClick={() => onTogglePageBookmark(currentPage)}
+                  aria-label={
+                    isPageBookmarked?.(currentPage)
+                      ? 'Retirer la page des favoris'
+                      : 'Enregistrer cette page'
+                  }
+                  title={
+                    isPageBookmarked?.(currentPage)
+                      ? 'Page enregistrée'
+                      : 'Enregistrer cette page'
+                  }
+                  className={`flex h-8 w-8 items-center justify-center rounded-full transition active:scale-95 ${
+                    isPageBookmarked?.(currentPage)
+                      ? 'bg-[var(--primary-soft)] text-[var(--primary)]'
+                      : 'text-[var(--ink)] hover:bg-[var(--ink)]/8'
+                  }`}
+                >
+                  <Bookmark
+                    className="h-4 w-4"
+                    fill={isPageBookmarked?.(currentPage) ? 'currentColor' : 'none'}
+                  />
+                </button>
               )}
             </>
           )}

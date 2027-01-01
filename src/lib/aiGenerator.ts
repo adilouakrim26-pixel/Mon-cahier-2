@@ -1,7 +1,10 @@
 import type { User } from 'firebase/auth';
 import type { CourseModule, Lesson, Question } from '../types';
+import { fetchDraftQuestions } from './contentAudit';
 import { importQuestionsBatch } from './firestoreData';
+import { loadLessonPdfBytes } from './pdfChunks';
 import { validateAndDedupeQuestions } from './questionQuality';
+import { extractPdfTextSample } from './smartClassifier';
 import { formatFriendlyFirestoreError } from './firebase';
 
 export const AI_GEN_STORAGE_KEY = 'mc_ai_gen_state_v1';
@@ -53,7 +56,7 @@ export function createDefaultAiState(): AiGeneratorState {
     nightlySavedByKey: {},
     successBatchesCount: 0,
     lastStatus: 'ready',
-    lastMessage: 'Prêt à générer des lots de 20 QCU.',
+    lastMessage: 'Prêt à générer des lots de 20 QCU en brouillon.',
     lastStatusAtMs: 0,
     history: [],
   };
@@ -106,7 +109,6 @@ export function readAiGeneratorState(): AiGeneratorState {
 
 export function writeAiGeneratorState(state: AiGeneratorState): void {
   try {
-    // Keep only the 7 most recent night counters so localStorage stays tiny
     const keys = Object.keys(state.nightlySavedByKey).sort().slice(-7);
     const trimmedNightly: Record<string, number> = {};
     for (const k of keys) trimmedNightly[k] = state.nightlySavedByKey[k];
@@ -121,18 +123,11 @@ export function writeAiGeneratorState(state: AiGeneratorState): void {
   }
 }
 
-/**
- * Returns true during the local nightly window: 22:00 to 05:59 (inclusive).
- */
 export function isNightWindow(now = new Date()): boolean {
   const hour = now.getHours();
   return hour >= 22 || hour < 6;
 }
 
-/**
- * Returns a stable key for the current night window so a 22:00–06:00 run belongs
- * to one single night and auto-resumes automatically the next night at 22:00.
- */
 export function getNightKey(now = new Date()): string {
   const d = new Date(now.getTime());
   if (d.getHours() < 6) {
@@ -149,10 +144,6 @@ export function getTonightSavedCount(state: AiGeneratorState, now = new Date()):
   return state.nightlySavedByKey[key] || 0;
 }
 
-/**
- * Derives the display badge status (`Prêt` / `Quota` / `Pause` / `En cours` / `Erreur`)
- * automatically accounting for offline state, active cooldowns, and night resume.
- */
 export function resolveAiDisplayStatus(
   state: AiGeneratorState,
   isOnline: boolean,
@@ -203,8 +194,8 @@ export interface PriorityLessonCandidate {
 }
 
 /**
- * Exact 4-tier priority ranking for zero-effort autonomous generation:
- * 1) Fewest total questions (0 first)
+ * Exact 4-tier priority ranking for autonomous generation:
+ * 1) Fewest total questions (0 first, counting both published & draft questions)
  * 2) Fewest QCU questions
  * 3) Rich summary/content first (summaryText >= 80 chars or PDF chunked lesson)
  * 4) Oldest lesson (createdAt, then id)
@@ -262,15 +253,12 @@ export interface RunAiBatchParams {
   modules: CourseModule[];
   lessons: Lesson[];
   questions: Question[];
+  targetLessonId?: string;
   prevState: AiGeneratorState;
   onStateChange: (next: AiGeneratorState) => void;
-  onBatchSaved: (savedCount: number) => Promise<void>;
+  onBatchSaved: (savedCount: number, asDraft: boolean) => Promise<void>;
 }
 
-/**
- * Checks if an automatic App-Open trigger is eligible right now.
- * Verifies internet FIRST before allowing callers to record `lastCheckMs`.
- */
 export function shouldRunAppOpenTrigger(state: AiGeneratorState, nowMs = Date.now()): boolean {
   if (!navigator.onLine) return false;
   if (!state.appOpenEnabled) return false;
@@ -280,9 +268,6 @@ export function shouldRunAppOpenTrigger(state: AiGeneratorState, nowMs = Date.no
   return true;
 }
 
-/**
- * Checks if a scheduled Nightly (22:00–06:00) auto-run is eligible right now.
- */
 export function shouldRunNightlyTrigger(state: AiGeneratorState, now = new Date()): boolean {
   if (!navigator.onLine) return false;
   if (!state.nightlyEnabled) return false;
@@ -300,14 +285,22 @@ function appendHistory(prev: AiRunLogEntry[], entry: AiRunLogEntry): AiRunLogEnt
 }
 
 /**
- * Executes one autonomous batch of 20 strict QCU questions for the lowest-coverage lesson.
- * Never burns a check timestamp while offline, enforces strict anti-duplication & quality gates,
- * updates Firestore `questions` + bumps `app_config/sync.questionsVersion`, and auto-clears
- * any previous quota-stopped flag as soon as a batch succeeds.
+ * Executes one batch of 20 strict QCU questions for the selected or lowest-coverage lesson.
+ * ALWAYS saves generated questions as `visibility: 'draft'` so nothing goes live to students
+ * without explicit Admin review and publication.
  */
 export async function runAiQcuBatch(params: RunAiBatchParams): Promise<AiGeneratorState> {
-  const { trigger, user, modules, lessons, questions, prevState, onStateChange, onBatchSaved } =
-    params;
+  const {
+    trigger,
+    user,
+    modules,
+    lessons,
+    questions,
+    targetLessonId,
+    prevState,
+    onStateChange,
+    onBatchSaved,
+  } = params;
 
   const commit = (next: AiGeneratorState): AiGeneratorState => {
     writeAiGeneratorState(next);
@@ -315,7 +308,6 @@ export async function runAiQcuBatch(params: RunAiBatchParams): Promise<AiGenerat
     return next;
   };
 
-  // Verify internet FIRST — NEVER record check timestamp offline!
   if (!navigator.onLine) {
     return commit({
       ...prevState,
@@ -325,7 +317,45 @@ export async function runAiQcuBatch(params: RunAiBatchParams): Promise<AiGenerat
     });
   }
 
-  const target = pickPriorityLesson(lessons, questions);
+  // Include draft questions in coverage + dedupe calculations so batches never overlap drafts
+  let allKnownQuestions: Question[] = [...questions];
+  try {
+    const drafts = await fetchDraftQuestions(300);
+    if (drafts.length > 0) {
+      const asQuestions: Question[] = drafts.map((d) => ({
+        id: d.id,
+        moduleId: d.moduleId,
+        moduleTitle: d.moduleTitle,
+        lessonId: d.lessonId,
+        lessonTitle: d.lessonTitle,
+        questionType: d.questionType,
+        difficulty: 'Moyen',
+        prompt: d.prompt,
+        options: d.options,
+        correctIndices: d.correctIndices,
+        explanation: d.explanation,
+        visibility: 'draft',
+      }));
+      allKnownQuestions = [...questions, ...asQuestions];
+    }
+  } catch {
+    // Proceed with published questions cleanly
+  }
+
+  const explicitTargetLesson = targetLessonId
+    ? lessons.find((l) => l.id === targetLessonId) || null
+    : null;
+  const target: PriorityLessonCandidate | null = explicitTargetLesson
+    ? {
+        lesson: explicitTargetLesson,
+        totalQuestions: allKnownQuestions.filter((q) => q.lessonId === explicitTargetLesson.id).length,
+        qcuCount: allKnownQuestions.filter(
+          (q) => q.lessonId === explicitTargetLesson.id && q.questionType === 'QCU'
+        ).length,
+        hasRichContent: Boolean((explicitTargetLesson.summaryText || '').trim().length >= 80),
+      }
+    : pickPriorityLesson(lessons, allKnownQuestions);
+
   if (!target) {
     return commit({
       ...prevState,
@@ -341,22 +371,37 @@ export async function runAiQcuBatch(params: RunAiBatchParams): Promise<AiGenerat
   const targetModule =
     modules.find((m) => m.id === target.lesson.moduleId) || modules[0] || undefined;
 
-  // Record check timestamp ONLY after confirming online + target exists
   let workingState = commit({
     ...prevState,
     lastCheckMs: nowMs,
     lastStatus: 'running',
-    lastMessage: `Génération de ${BATCH_SIZE} QCU pour « ${target.lesson.title} »…`,
+    lastMessage: `Génération de ${BATCH_SIZE} QCU (brouillon) pour « ${target.lesson.title} »…`,
     lastStatusAtMs: nowMs,
   });
 
-  // Pass up to 35 existing prompts from that lesson to Gemini to avoid repetition
-  const lessonPrompts = questions
+  // Pass up to 60 existing (published + draft) prompts from that lesson to Gemini to avoid repetition
+  const lessonPrompts = allKnownQuestions
     .filter((q) => q.lessonId === target.lesson.id)
     .map((q) => q.prompt)
-    .slice(0, 35);
+    .slice(0, 60);
 
-  const lessonContent = (target.lesson.summaryText || '').trim().slice(0, 6000);
+  let lessonContent = (target.lesson.summaryText || '').trim().slice(0, 6000);
+  if (
+    lessonContent.length < 120 &&
+    (target.lesson.contentType === 'pdf' || (target.lesson.chunkCount && target.lesson.chunkCount > 0))
+  ) {
+    try {
+      const pdfRes = await loadLessonPdfBytes(target.lesson);
+      if (pdfRes.bytes && pdfRes.bytes.byteLength > 200) {
+        const extracted = await extractPdfTextSample(pdfRes.bytes, 4, 6000);
+        if (extracted.text.trim().length > lessonContent.length) {
+          lessonContent = extracted.text.trim().slice(0, 6000);
+        }
+      }
+    } catch {
+      // Fallback gracefully to summary/title
+    }
+  }
 
   try {
     const idToken = await user.getIdToken();
@@ -453,7 +498,7 @@ export async function runAiQcuBatch(params: RunAiBatchParams): Promise<AiGenerat
 
     const validated = validateAndDedupeQuestions({
       rawItems,
-      existingQuestions: questions,
+      existingQuestions: allKnownQuestions,
       modules,
       lessons,
       fallbackModule: targetModule,
@@ -486,7 +531,10 @@ export async function runAiQcuBatch(params: RunAiBatchParams): Promise<AiGenerat
       });
     }
 
-    const saved = await importQuestionsBatch(validated.accepted, user.uid);
+    // ALWAYS save AI-generated batches as drafts so nothing is published to students automatically!
+    const saved = await importQuestionsBatch(validated.accepted, user.uid, {
+      visibility: 'draft',
+    });
     const updatedNightlyMap = { ...workingState.nightlySavedByKey };
     if (trigger === 'nightly' || isNightWindow(now)) {
       updatedNightlyMap[nightKey] = (updatedNightlyMap[nightKey] || 0) + saved.count;
@@ -502,9 +550,9 @@ export async function runAiQcuBatch(params: RunAiBatchParams): Promise<AiGenerat
       duplicatesSkipped: validated.duplicateCount,
       qualitySkipped: validated.invalidCount,
       status: 'ok',
+      note: 'Brouillon',
     };
 
-    // Auto-clear any previous quota-stopped flag as soon as a batch succeeds
     workingState = commit({
       ...workingState,
       lastRunMs: nowMs,
@@ -513,12 +561,12 @@ export async function runAiQcuBatch(params: RunAiBatchParams): Promise<AiGenerat
       nightlySavedByKey: updatedNightlyMap,
       successBatchesCount: workingState.successBatchesCount + 1,
       lastStatus: 'ready',
-      lastMessage: `+${saved.count} QCU enregistrés pour « ${target.lesson.title} » (${validated.duplicateCount} doublon(s), ${validated.invalidCount} filtré(s)).`,
+      lastMessage: `+${saved.count} QCU enregistrés en brouillon pour « ${target.lesson.title} » (Gérer → Qualité pour publier).`,
       lastStatusAtMs: nowMs,
       history: appendHistory(workingState.history, entry),
     });
 
-    await onBatchSaved(saved.count);
+    await onBatchSaved(saved.count, true);
     return workingState;
   } catch (err) {
     const rawMsg = err instanceof Error ? err.message : String(err);

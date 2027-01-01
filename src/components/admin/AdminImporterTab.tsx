@@ -1,12 +1,15 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   CheckCircle2,
+  Eye,
   FileJson,
   FileSearch,
   FileText,
   FolderPlus,
   Link2,
+  Sparkles,
   Trash2,
   Upload,
   X,
@@ -14,6 +17,7 @@ import {
 import type { CourseModule, Lesson, Question } from '../../types';
 import { importQuestionsBatch, type ValidatedQuestionInput } from '../../lib/firestoreData';
 import { seedDefaultModules, uploadCourseLesson } from '../../lib/adminOps';
+import { logAdminAction } from '../../lib/securityOps';
 import { formatFriendlyFirestoreError } from '../../lib/firebase';
 import {
   analyzeJsonQuestionBank,
@@ -34,10 +38,13 @@ interface AdminImporterTabProps {
   lessons: Lesson[];
   questions: Question[];
   onRefreshData: () => Promise<void>;
+  onOpenDraftReview?: () => void;
 }
 
 interface ImportReport {
+  isDraft: boolean;
   savedCourses: number;
+  updatedCourses: number;
   savedQuestions: number;
   skippedDuplicates: number;
   rejectedInvalid: number;
@@ -84,6 +91,7 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
   lessons,
   questions,
   onRefreshData,
+  onOpenDraftReview,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [defaultModuleId, setDefaultModuleId] = useState(modules[0]?.id || '');
@@ -96,18 +104,24 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
   const [stagedCourses, setStagedCourses] = useState<ClassifiedCourseFile[]>([]);
   const [stagedJsons, setStagedJsons] = useState<ClassifiedJsonFile[]>([]);
   const [unpackWarnings, setUnpackWarnings] = useState<string[]>([]);
+  const [expandedDupJsonId, setExpandedDupJsonId] = useState<string | null>(null);
 
   // Google Drive import fields
   const [driveTitle, setDriveTitle] = useState('');
   const [driveUrl, setDriveUrl] = useState('');
   const [driveError, setDriveError] = useState<string | null>(null);
 
-  // Validation & report state
+  // Validation & report state (Draft-first by default so nothing goes live accidentally!)
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
   const [report, setReport] = useState<ImportReport | null>(null);
   const [confirmPublishStaged, setConfirmPublishStaged] = useState(false);
-  const [importAsDraft, setImportAsDraft] = useState(false);
+  const [importAsDraft, setImportAsDraft] = useState(true);
   const [confirmSeed, setConfirmSeed] = useState(false);
+
+  const actor = useMemo(
+    () => ({ uid: adminUid || adminEmail, email: adminEmail }),
+    [adminUid, adminEmail]
+  );
 
   const selectedModuleLessons = useMemo(
     () => lessons.filter((l) => !defaultModuleId || l.moduleId === defaultModuleId),
@@ -119,6 +133,7 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
     const validQuestionsCount = stagedJsons.reduce((acc, j) => acc + j.validQuestions.length, 0);
     const duplicateCount = stagedJsons.reduce((acc, j) => acc + j.duplicateCount, 0);
     const invalidCount = stagedJsons.reduce((acc, j) => acc + j.invalidCount, 0);
+    const repairedCount = stagedJsons.reduce((acc, j) => acc + j.repairedCount, 0);
     const missingModuleCourses = stagedCourses.filter(
       (c) => !c.matchedModule && !modules.find((m) => m.id === defaultModuleId) && modules.length === 0
     ).length;
@@ -128,6 +143,7 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
       validQuestionsCount,
       duplicateCount,
       invalidCount,
+      repairedCount,
       missingModuleCourses,
       hasAnything: coursesCount > 0 || stagedJsons.length > 0,
     };
@@ -172,6 +188,7 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
       existingQuestions: questions,
       modules,
       lessons,
+      stagedCourses,
       overrideModule: defaultModuleId ? fallbackMod || null : undefined,
       overrideLesson: defaultLessonId ? fallbackLes || null : undefined,
     });
@@ -188,7 +205,8 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
   const updateJsonTarget = (
     jsonId: string,
     nextMod: CourseModule | null | undefined,
-    nextLes: Lesson | null | undefined
+    nextLes: Lesson | null | undefined,
+    nextStagedCourse?: ClassifiedCourseFile | null
   ) => {
     setStagedJsons((prev) =>
       prev.map((item) => {
@@ -201,13 +219,17 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
           existingQuestions: questions,
           modules,
           lessons,
+          stagedCourses,
           overrideModule: nextMod,
           overrideLesson: nextLes,
+          overrideStagedCourse: nextStagedCourse,
         });
         return {
           ...reAnalyzed,
           matchSource: 'nom',
-          matchReason: nextLes
+          matchReason: nextStagedCourse
+            ? `Affecté au cours de ce lot « ${nextStagedCourse.title} »`
+            : nextLes
             ? `Affecté manuellement à « ${nextLes.title} »`
             : nextMod
             ? `Affecté manuellement au module « ${nextMod.shortTitle || nextMod.title} »`
@@ -223,14 +245,21 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
     setBusy(true);
     setValidationErrors([]);
 
+    const visibility: 'draft' | 'public' = importAsDraft ? 'draft' : 'public';
     let savedCourses = 0;
+    let updatedCourses = 0;
     let savedQuestions = 0;
     let skippedDuplicates = 0;
     let rejectedInvalid = 0;
     const warnings: string[] = [...unpackWarnings];
 
     try {
-      // 1) Publish staged courses
+      const stagedCourseResolvedMap = new Map<
+        string,
+        { lessonId: string; lessonTitle: string; moduleId: string; moduleTitle: string }
+      >();
+
+      // 1) Upload or update staged courses FIRST so linked JSON questions get real lessonIds
       for (const file of stagedCourses) {
         const mod =
           file.matchedModule || modules.find((m) => m.id === defaultModuleId) || modules[0];
@@ -239,26 +268,47 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
           rejectedInvalid += 1;
           continue;
         }
-        await uploadCourseLesson({
+        const isUpdating = Boolean(file.importAction === 'update_existing' && file.matchedLesson);
+        const lessonTitle = isUpdating && file.matchedLesson
+          ? file.matchedLesson.title
+          : file.title.trim() || file.fileName;
+
+        const savedId = await uploadCourseLesson({
           moduleId: mod.id,
           moduleTitle: mod.title,
-          title: file.title.trim() || file.fileName,
+          title: lessonTitle,
           fileName: file.fileName,
           contentType: file.contentType,
           summaryText: file.summaryText,
           pdfBytes: file.pdfBytes,
+          pageCount: file.pageCount,
           createdByUid: adminUid || adminEmail,
+          visibility,
+          existingLessonId: isUpdating ? file.matchedLesson?.id : undefined,
         });
-        savedCourses += 1;
+
+        stagedCourseResolvedMap.set(file.id, {
+          lessonId: savedId,
+          lessonTitle,
+          moduleId: mod.id,
+          moduleTitle: mod.title,
+        });
+
+        if (isUpdating) updatedCourses += 1;
+        else savedCourses += 1;
       }
 
-      // 2) Publish staged JSON exercises (deduped across files too!)
+      // 2) Stage/publish JSON exercises (auto-binding newly created lessonIds & deduping across files)
       const seenFingerprints = new Set<string>();
       const allAccepted: ValidatedQuestionInput[] = [];
 
       for (const jf of stagedJsons) {
         skippedDuplicates += jf.duplicateCount;
         rejectedInvalid += jf.invalidCount;
+        const linkedTarget = jf.linkedStagedCourseId
+          ? stagedCourseResolvedMap.get(jf.linkedStagedCourseId)
+          : undefined;
+
         for (const q of jf.validQuestions) {
           const fp = q.prompt.toLowerCase().replace(/\s+/g, ' ').trim();
           if (seenFingerprints.has(fp)) {
@@ -266,22 +316,40 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
             continue;
           }
           seenFingerprints.add(fp);
-          allAccepted.push(q);
+          allAccepted.push(
+            linkedTarget
+              ? {
+                  ...q,
+                  moduleId: linkedTarget.moduleId,
+                  moduleTitle: linkedTarget.moduleTitle,
+                  lessonId: linkedTarget.lessonId,
+                  lessonTitle: linkedTarget.lessonTitle,
+                }
+              : q
+          );
         }
       }
 
       if (allAccepted.length > 0) {
         const uploaded = await importQuestionsBatch(allAccepted, adminUid || adminEmail, {
-          visibility: importAsDraft ? 'draft' : 'public',
+          visibility,
         });
         savedQuestions = uploaded.count;
       }
+
+      void logAdminAction(actor, {
+        action: importAsDraft ? 'import_draft_batch' : 'import_public_batch',
+        entityType: 'questions_batch',
+        summary: `${savedCourses} nouveau(x) cours, ${updatedCourses} mis à jour, ${savedQuestions} QCM importés (${visibility}).`,
+      });
 
       setStagedCourses([]);
       setStagedJsons([]);
       setUnpackWarnings([]);
       setReport({
+        isDraft: importAsDraft,
         savedCourses,
+        updatedCourses,
         savedQuestions,
         skippedDuplicates,
         rejectedInvalid,
@@ -325,15 +393,23 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
         contentType: 'pdf',
         driveUrl: cleanUrl,
         createdByUid: adminUid || adminEmail,
+        visibility: 'draft',
+      });
+      void logAdminAction(actor, {
+        action: 'import_drive_draft',
+        entityType: 'lesson',
+        summary: `Cours Drive « ${cleanTitle} » ajouté en brouillon dans ${mod.shortTitle || mod.title}.`,
       });
       setDriveTitle('');
       setDriveUrl('');
       setReport({
+        isDraft: true,
         savedCourses: 1,
+        updatedCourses: 0,
         savedQuestions: 0,
         skippedDuplicates: 0,
         rejectedInvalid: 0,
-        warnings: [`Classé dans « ${mod.shortTitle || mod.title} ».`],
+        warnings: [`Classé en brouillon dans « ${mod.shortTitle || mod.title} » (à publier dans Gérer → Qualité).`],
       });
       await onRefreshData();
     } catch (err) {
@@ -349,7 +425,9 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
     try {
       const count = await seedDefaultModules(adminUid || adminEmail);
       setReport({
+        isDraft: false,
         savedCourses: 0,
+        updatedCourses: 0,
         savedQuestions: 0,
         skippedDuplicates: 0,
         rejectedInvalid: 0,
@@ -365,13 +443,27 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Final Published Confirmation Report */}
+      {/* Final Confirmation Report */}
       {report && (
-        <div className="rounded-[22px] border border-[var(--success)]/40 bg-[var(--success-soft)] p-4 text-xs text-[var(--success)]">
+        <div
+          className={`rounded-[22px] border p-4 text-xs ${
+            report.isDraft
+              ? 'border-[var(--gold)]/45 bg-[var(--gold-soft)] text-[var(--gold-ink)] dark:text-[var(--gold)]'
+              : 'border-[var(--success)]/40 bg-[var(--success-soft)] text-[var(--success)]'
+          }`}
+        >
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-bold">
-              <CheckCircle2 className="h-4 w-4 shrink-0" />
-              <span>Publication terminée</span>
+              {report.isDraft ? (
+                <Eye className="h-4 w-4 shrink-0" />
+              ) : (
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+              )}
+              <span>
+                {report.isDraft
+                  ? 'Enregistré en brouillon (non visible aux étudiants)'
+                  : 'Publication terminée'}
+              </span>
             </div>
             <button
               type="button"
@@ -384,10 +476,15 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
           </div>
           <div className="mt-2 grid grid-cols-2 gap-2 font-mono-num tabular-nums sm:grid-cols-4">
             <span>
-              Cours publiés : <strong>{report.savedCourses}</strong>
+              Nouveaux cours : <strong>{report.savedCourses}</strong>
             </span>
+            {report.updatedCourses > 0 && (
+              <span>
+                Mis à jour : <strong>{report.updatedCourses}</strong>
+              </span>
+            )}
             <span>
-              QCM publiés : <strong>{report.savedQuestions}</strong>
+              QCM importés : <strong>{report.savedQuestions}</strong>
             </span>
             <span>
               Doublons ignorés : <strong>{report.skippedDuplicates}</strong>
@@ -403,6 +500,16 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
               ))}
             </ul>
           )}
+          {report.isDraft && onOpenDraftReview && (
+            <button
+              type="button"
+              onClick={onOpenDraftReview}
+              className="mt-3 inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[var(--primary)] px-3.5 text-xs font-bold text-[var(--on-primary)] transition hover:opacity-90"
+            >
+              <Eye className="h-3.5 w-3.5" />
+              <span>Relire et publier les brouillons</span>
+            </button>
+          )}
         </div>
       )}
 
@@ -414,8 +521,7 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
               Importer & vérifier avant publication
             </h2>
             <p className="mt-0.5 text-xs text-[var(--subtle)]">
-              Analyse le contenu réel des PDF, résumés et QCM pour proposer le bon module avant de
-              publier.
+              Analyse les PDF, résumés, QCM et ZIP, relie les exercices aux cours et protège en brouillon par défaut.
             </p>
           </div>
           {modules.length === 0 && (
@@ -465,7 +571,7 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
           </div>
         )}
 
-        {/* RAPPORT AVANT PUBLICATION (Pre-Publish Staging Inspection Card) */}
+        {/* RAPPORT AVANT IMPORTATION (Pre-Import Staging Inspection Card) */}
         {stagedSummary.hasAnything && (
           <div className="mt-4 space-y-3 rounded-2xl border border-[var(--primary)]/35 bg-[var(--bg)]/80 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--outline-soft)] pb-3">
@@ -473,10 +579,10 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
                 <FileSearch className="h-4.5 w-4.5 text-[var(--primary)]" />
                 <div>
                   <h3 className="text-sm font-bold text-[var(--ink)]">
-                    Rapport avant publication
+                    Rapport avant validation
                   </h3>
                   <p className="text-[11px] text-[var(--subtle)]">
-                    Vérifiez ou modifiez le module/cours cible avant de publier aux étudiants.
+                    Vérifiez les cibles et doublons. Par défaut, tout est enregistré en brouillon.
                   </p>
                 </div>
               </div>
@@ -540,6 +646,7 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
                             type="text"
                             aria-label={`Titre du cours ${c.fileName}`}
                             value={c.title}
+                            disabled={c.importAction === 'update_existing' && Boolean(c.matchedLesson)}
                             onChange={(e) => {
                               const nextTitle = e.target.value;
                               setStagedCourses((prev) =>
@@ -548,7 +655,7 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
                                 )
                               );
                             }}
-                            className="min-w-0 flex-1 rounded-lg border border-[var(--outline)]/70 bg-[var(--bg)] px-2.5 py-1.5 text-xs font-bold text-[var(--ink)] outline-none focus:border-[var(--primary)]"
+                            className="min-w-0 flex-1 rounded-lg border border-[var(--outline)]/70 bg-[var(--bg)] px-2.5 py-1.5 text-xs font-bold text-[var(--ink)] outline-none focus:border-[var(--primary)] disabled:opacity-70"
                           />
                         </div>
                         <button
@@ -578,6 +685,30 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
                         </span>
                         <span className="text-[var(--muted)]">· {c.matchReason}</span>
                       </div>
+
+                      {c.matchedLesson && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--gold)]/35 bg-[var(--gold-soft)]/50 px-2.5 py-1.5 text-[11px]">
+                          <span className="font-semibold text-[var(--gold-ink)] dark:text-[var(--gold)]">
+                            Cours existant trouvé : « {c.matchedLesson.title} »
+                          </span>
+                          <select
+                            aria-label={`Action pour ${c.fileName}`}
+                            value={c.importAction}
+                            onChange={(e) => {
+                              const action = e.target.value === 'create' ? 'create' : 'update_existing';
+                              setStagedCourses((prev) =>
+                                prev.map((item) =>
+                                  item.id === c.id ? { ...item, importAction: action } : item
+                                )
+                              );
+                            }}
+                            className="rounded-md border border-[var(--outline)] bg-[var(--surface)] px-2 py-1 text-[11px] font-bold text-[var(--ink)]"
+                          >
+                            <option value="update_existing">Mettre à jour ce cours</option>
+                            <option value="create">Créer un doublon / nouveau</option>
+                          </select>
+                        </div>
+                      )}
 
                       {c.contentExcerpt && (
                         <p className="line-clamp-2 rounded-lg bg-[var(--bg)]/70 px-2.5 py-1.5 text-[11px] italic text-[var(--muted)]">
@@ -636,6 +767,9 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
                     const filteredModLessons = j.matchedModule
                       ? lessons.filter((l) => l.moduleId === j.matchedModule?.id)
                       : lessons;
+                    const selectValue = j.linkedStagedCourseId
+                      ? `staged:${j.linkedStagedCourseId}`
+                      : j.matchedLesson?.id || '';
 
                     return (
                       <div
@@ -679,6 +813,45 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
 
                         <p className="text-[11px] text-[var(--muted)]">{j.matchReason}</p>
 
+                        {j.repairedNotes.length > 0 && (
+                          <div className="flex items-start gap-1.5 rounded-lg bg-[var(--primary-soft)]/55 px-2.5 py-1.5 text-[11px] text-[var(--primary)]">
+                            <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                            <span>{j.repairedNotes.join(' ')}</span>
+                          </div>
+                        )}
+
+                        {j.answerSkewWarning && (
+                          <div className="flex items-start gap-1.5 rounded-lg bg-[var(--warning-soft)] px-2.5 py-1.5 text-[11px] text-[var(--warning)]">
+                            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                            <span>{j.answerSkewWarning}</span>
+                          </div>
+                        )}
+
+                        {j.duplicateDetails.length > 0 && (
+                          <div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedDupJsonId(expandedDupJsonId === j.id ? null : j.id)
+                              }
+                              className="text-[11px] font-semibold text-[var(--gold-ink)] hover:underline dark:text-[var(--gold)]"
+                            >
+                              {expandedDupJsonId === j.id
+                                ? 'Masquer les doublons détectés'
+                                : `Voir pourquoi ${j.duplicateCount} doublon(s) ont été écartés`}
+                            </button>
+                            {expandedDupJsonId === j.id && (
+                              <div className="mt-1.5 space-y-1 rounded-lg bg-[var(--bg)]/80 p-2 text-[10.5px] text-[var(--muted)]">
+                                {j.duplicateDetails.slice(0, 5).map((d, idx) => (
+                                  <p key={idx} className="line-clamp-2">
+                                    • « {d.prompt} » ≈ « {d.matchedPrompt} »
+                                  </p>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
                         {j.validQuestions.length > 0 && (
                           <p className="line-clamp-2 rounded-lg bg-[var(--bg)]/70 px-2.5 py-1.5 text-[11px] italic text-[var(--muted)]">
                             Aperçu : « {j.validQuestions[0].prompt} »
@@ -704,7 +877,7 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
                               value={j.matchedModule?.id || ''}
                               onChange={(e) => {
                                 const mod = modules.find((m) => m.id === e.target.value) || null;
-                                updateJsonTarget(j.id, mod, null);
+                                updateJsonTarget(j.id, mod, null, null);
                               }}
                               className="min-h-[36px] w-full rounded-lg border border-[var(--outline)] bg-[var(--bg)] px-2 text-xs font-medium text-[var(--ink)]"
                             >
@@ -723,22 +896,42 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
                             </label>
                             <select
                               aria-label={`Cours cible pour ${j.fileName}`}
-                              value={j.matchedLesson?.id || ''}
+                              value={selectValue}
                               onChange={(e) => {
-                                const les = lessons.find((l) => l.id === e.target.value) || null;
+                                const val = e.target.value;
+                                if (val.startsWith('staged:')) {
+                                  const scId = val.slice(7);
+                                  const sc = stagedCourses.find((c) => c.id === scId) || null;
+                                  updateJsonTarget(j.id, sc?.matchedModule || j.matchedModule, null, sc);
+                                  return;
+                                }
+                                const les = lessons.find((l) => l.id === val) || null;
                                 const mod = les
                                   ? modules.find((m) => m.id === les.moduleId) || j.matchedModule
                                   : j.matchedModule;
-                                updateJsonTarget(j.id, mod, les);
+                                updateJsonTarget(j.id, mod, les, null);
                               }}
                               className="min-h-[36px] w-full rounded-lg border border-[var(--outline)] bg-[var(--bg)] px-2 text-xs font-medium text-[var(--ink)]"
                             >
                               <option value="">— Selon le JSON —</option>
-                              {filteredModLessons.map((l) => (
-                                <option key={l.id} value={l.id}>
-                                  {l.title}
-                                </option>
-                              ))}
+                              {stagedCourses.length > 0 && (
+                                <optgroup label="Nouveaux cours de ce lot">
+                                  {stagedCourses.map((sc) => (
+                                    <option key={sc.id} value={`staged:${sc.id}`}>
+                                      [Lot] {sc.title}
+                                    </option>
+                                  ))}
+                                </optgroup>
+                              )}
+                              {filteredModLessons.length > 0 && (
+                                <optgroup label="Cours existants">
+                                  {filteredModLessons.map((l) => (
+                                    <option key={l.id} value={l.id}>
+                                      {l.title}
+                                    </option>
+                                  ))}
+                                </optgroup>
+                              )}
                             </select>
                           </div>
                         </div>
@@ -765,8 +958,8 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
               )}
               <span>
                 {busy
-                  ? 'Publication en cours…'
-                  : `Publier (${stagedSummary.coursesCount} cours · ${stagedSummary.validQuestionsCount} QCM)`}
+                  ? 'Importation en cours…'
+                  : `Valider l’import (${stagedSummary.coursesCount} cours · ${stagedSummary.validQuestionsCount} QCM)`}
               </span>
             </button>
           </div>
@@ -807,11 +1000,11 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
           className="mt-3 flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl border border-[var(--primary)]/35 bg-[var(--primary-soft)] px-4 text-sm font-bold text-[var(--primary)] transition hover:opacity-90 disabled:opacity-60"
         >
           <Link2 className="h-4 w-4" />
-          <span>Classer et ajouter depuis Drive</span>
+          <span>Classer et ajouter en brouillon</span>
         </button>
       </section>
 
-      {/* JSON Question Bank Paste Importer (stages directly into Rapport avant publication!) */}
+      {/* JSON Question Bank Paste Importer (stages directly into Rapport avant validation!) */}
       <section className="mc-card rounded-[26px] p-5 sm:p-6">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
@@ -911,7 +1104,7 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
 
       <ConfirmDialog
         open={confirmPublishStaged}
-        title={importAsDraft ? 'Enregistrer en brouillon ?' : 'Publier les contenus préparés ?'}
+        title={importAsDraft ? 'Enregistrer en brouillon ?' : 'Publier directement aux étudiants ?'}
         description={
           <div className="space-y-3">
             <p>
@@ -921,24 +1114,22 @@ export const AdminImporterTab: React.FC<AdminImporterTabProps> = ({
               </strong>{' '}
               ({stagedSummary.duplicateCount} doublon(s) ignorés).
             </p>
-            {stagedSummary.validQuestionsCount > 0 && (
-              <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-[var(--outline-soft)] bg-[var(--bg)] p-2.5 text-xs">
-                <input
-                  type="checkbox"
-                  checked={importAsDraft}
-                  onChange={(e) => setImportAsDraft(e.target.checked)}
-                  className="mt-0.5 accent-[var(--primary)]"
-                />
-                <span>
-                  <strong className="font-semibold text-[var(--ink)]">
-                    Importer les questions en brouillon
-                  </strong>
-                  <span className="block text-[11px] text-[var(--subtle)]">
-                    Invisibles pour les étudiants jusqu’à validation dans Gérer → Qualité.
-                  </span>
+            <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-[var(--outline-soft)] bg-[var(--bg)] p-2.5 text-xs">
+              <input
+                type="checkbox"
+                checked={importAsDraft}
+                onChange={(e) => setImportAsDraft(e.target.checked)}
+                className="mt-0.5 accent-[var(--primary)]"
+              />
+              <span>
+                <strong className="font-semibold text-[var(--ink)]">
+                  Importer en brouillon (recommandé)
+                </strong>
+                <span className="block text-[11px] text-[var(--subtle)]">
+                  Reste invisible pour les étudiants jusqu’à votre publication dans Gérer → Qualité.
                 </span>
-              </label>
-            )}
+              </span>
+            </label>
           </div>
         }
         safeLabel="Vérifier encore"
