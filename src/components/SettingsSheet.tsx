@@ -185,9 +185,9 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
         title="Profil & Préférences"
         maxWidthClass="max-w-[440px]"
       >
-        <div className="space-y-3.5 pb-2">
+        <div data-section="profil" className="space-y-3.5 pb-2">
           {/* Card 1: Profile + Inline Editor */}
-          <section className="liquid-group rounded-[24px] p-4">
+          <section className="mc-card p-4">
             <div className="flex items-center gap-3.5">
               <UserAvatar
                 avatarId={editingProfile ? draftAvatar : avatarId}
@@ -195,15 +195,15 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                 displayName={editingProfile ? draftName || profile?.displayName : profile?.displayName}
                 initials={profile?.initials}
                 sizeClass="h-14 w-14"
-                roundedClass="rounded-2xl"
+                roundedClass="rounded-[16px]"
               />
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <p className="font-display text-base font-bold leading-snug text-[var(--ink)] break-words">
+                  <p className="font-editorial text-lg font-bold leading-snug text-[var(--ink)] break-words">
                     {profile?.displayName || 'Étudiant'}
                   </p>
                   {isAdmin && (
-                    <span className="shrink-0 rounded-md bg-[var(--gold-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--gold-ink)]">
+                    <span className="shrink-0 rounded-[8px] bg-[var(--gold-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--gold-ink)]">
                       Admin
                     </span>
                   )}
@@ -212,7 +212,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                   )}
                 </div>
                 <p className="truncate text-xs text-[var(--subtle)]">{profile?.email}</p>
-                <p className="mt-1 text-xs font-medium text-[var(--primary)]">
+                <p className="mt-0.5 text-xs font-medium text-[var(--profil)]">
                   Filière {profile?.track || 'IPS1'} · UM6SS
                 </p>
               </div>
@@ -222,9 +222,9 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                   type="button"
                   onClick={() => setEditingProfile((prev) => !prev)}
                   aria-label={editingProfile ? 'Fermer l’édition du profil' : 'Modifier mon profil'}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--outline-soft)] bg-[var(--surface)]/80 text-[var(--primary)] transition hover:border-[var(--primary)]/50 active:scale-95"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] border border-[var(--outline)] bg-[var(--bg)] text-[var(--profil)] transition hover:border-[var(--profil)]/60 active:scale-95"
                 >
-                  {editingProfile ? <X className="h-4 w-4" /> : <Pencil className="h-4 w-4" />}
+                  {editingProfile ? <X className="h-4 w-4" strokeWidth={1.8} /> : <Pencil className="h-4 w-4" strokeWidth={1.8} />}
                 </button>
               )}
             </div>
@@ -233,7 +233,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
             {editingProfile && onUpdateProfile && (
               <form
                 onSubmit={(e) => void handleSaveProfile(e)}
-                className="mt-4 space-y-3 border-t border-[var(--outline-soft)] pt-3.5"
+                className="mt-4 space-y-3 border-t border-[var(--outline)] pt-3.5"
               >
                 <div>
                   <label className="mb-1.5 block text-[11px] font-semibold text-[var(--subtle)]">
@@ -245,10 +245,10 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                         type="button"
                         onClick={() => setDraftAvatar('auto')}
                         title="Photo Google"
-                        className={`flex flex-col items-center gap-1 rounded-xl border p-1.5 transition ${
+                        className={`flex flex-col items-center gap-1 rounded-[12px] border p-1.5 transition ${
                           draftAvatar === 'auto'
-                            ? 'border-[var(--primary)] bg-[var(--primary-soft)]/70 ring-1 ring-[var(--primary)]'
-                            : 'border-[var(--outline-soft)] bg-[var(--surface)]/70 hover:border-[var(--outline)]'
+                            ? 'border-[var(--profil)] bg-[var(--profil-soft)]'
+                            : 'border-[var(--outline)] bg-[var(--bg)] hover:border-[var(--profil)]/50'
                         }`}
                       >
                         <UserAvatar
@@ -272,10 +272,10 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                           type="button"
                           onClick={() => setDraftAvatar(preset.id)}
                           title={preset.label}
-                          className={`flex flex-col items-center gap-1 rounded-xl border p-1.5 transition ${
+                          className={`flex flex-col items-center gap-1 rounded-[12px] border p-1.5 transition ${
                             active
-                              ? 'border-[var(--primary)] bg-[var(--primary-soft)]/70 ring-1 ring-[var(--primary)]'
-                              : 'border-[var(--outline-soft)] bg-[var(--surface)]/70 hover:border-[var(--outline)]'
+                              ? 'border-[var(--profil)] bg-[var(--profil-soft)]'
+                              : 'border-[var(--outline)] bg-[var(--bg)] hover:border-[var(--profil)]/50'
                           }`}
                         >
                           <UserAvatar
@@ -315,7 +315,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                       }, 220);
                     }}
                     placeholder="Votre prénom et nom"
-                    className="min-h-[42px] w-full rounded-xl border border-[var(--outline)] bg-[var(--surface)] px-3 text-sm font-medium text-[var(--ink)] outline-none focus:border-[var(--primary)]"
+                    className="min-h-[42px] w-full rounded-[12px] border border-[var(--outline)] bg-[var(--bg)] px-3 text-sm font-medium text-[var(--ink)] outline-none transition focus:border-[var(--profil)]"
                   />
                 </div>
 
@@ -329,10 +329,10 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                         key={opt}
                         type="button"
                         onClick={() => setDraftTrack(opt)}
-                        className={`min-h-[38px] rounded-xl border text-xs font-bold transition ${
+                        className={`min-h-[38px] rounded-[12px] border text-xs font-semibold transition ${
                           draftTrack === opt
-                            ? 'border-[var(--primary)] bg-[var(--primary)] text-[var(--on-primary)]'
-                            : 'border-[var(--outline-soft)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--outline)]'
+                            ? 'border-[var(--profil)] bg-[var(--profil)] text-white dark:text-[#0E1511]'
+                            : 'border-[var(--outline)] bg-[var(--bg)] text-[var(--muted)] hover:border-[var(--profil)]/50'
                         }`}
                       >
                         {opt}
@@ -345,14 +345,14 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                   <button
                     type="button"
                     onClick={() => setEditingProfile(false)}
-                    className="min-h-[40px] rounded-xl px-3.5 text-xs font-semibold text-[var(--muted)] hover:bg-[var(--ink)]/5"
+                    className="min-h-[40px] rounded-[12px] px-3.5 text-xs font-semibold text-[var(--muted)] hover:bg-[var(--surface-variant)]"
                   >
                     Annuler
                   </button>
                   <button
                     type="submit"
                     disabled={savingProfile || !draftName.trim()}
-                    className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-[var(--primary)] px-4 text-xs font-bold text-[var(--on-primary)] transition active:scale-95 disabled:opacity-55"
+                    className="inline-flex min-h-[40px] items-center gap-2 rounded-[12px] bg-[var(--profil)] px-4 text-xs font-semibold text-white transition active:scale-95 disabled:opacity-55 dark:text-[#0E1511]"
                   >
                     {savingProfile && <TriSpinLoader size={15} />}
                     <span>Enregistrer</span>
@@ -361,12 +361,12 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
               </form>
             )}
 
-            <div className="mt-3.5 grid grid-cols-3 gap-2.5 border-t border-[var(--outline-soft)] pt-3.5">
+            <div className="mt-3.5 grid grid-cols-3 gap-2.5 border-t border-[var(--outline)] pt-3.5">
               <div className="flex items-center gap-2">
                 <GoalRing
                   size={24}
                   percent={progressPct}
-                  className={progressPct >= 100 ? 'text-[var(--success)]' : 'text-[var(--primary)]'}
+                  className={progressPct >= 100 ? 'text-[var(--success)]' : 'text-[var(--profil)]'}
                 />
                 <div className="min-w-0">
                   <p className="text-[11px] font-medium text-[var(--subtle)]">Leçons</p>
@@ -387,9 +387,9 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
               <button
                 type="button"
                 onClick={() => setShowOfflineList((v) => !v)}
-                className="rounded-xl p-1 -m-1 text-left transition hover:bg-[var(--ink)]/5"
+                className="rounded-[10px] p-1 -m-1 text-left transition hover:bg-[var(--surface-variant)]/60"
               >
-                <p className="text-[11px] font-medium text-[var(--primary)] underline decoration-dotted">
+                <p className="text-[11px] font-medium text-[var(--profil)] underline decoration-dotted">
                   Cours hors ligne
                 </p>
                 <p className="mt-0.5 font-mono-num text-sm font-semibold text-[var(--ink)] tabular-nums">
@@ -402,7 +402,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
             </div>
 
             {showOfflineList && (
-              <div className="mt-3 max-h-48 space-y-1 overflow-y-auto border-t border-[var(--outline-soft)] pt-2.5">
+              <div className="mt-3 max-h-48 space-y-1 overflow-y-auto border-t border-[var(--outline)] pt-2.5">
                 {offlineLessons.length === 0 ? (
                   <p className="text-xs text-[var(--subtle)]">
                     Aucun PDF enregistré hors ligne pour le moment.
@@ -416,10 +416,10 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                         onOpenLesson?.(l);
                         onClose();
                       }}
-                      className="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-start text-xs font-semibold text-[var(--ink)] hover:bg-[var(--surface-variant)]/70"
+                      className="flex w-full items-center justify-between gap-2 rounded-[10px] px-2.5 py-2 text-start text-xs font-medium text-[var(--ink)] hover:bg-[var(--surface-variant)]/60"
                     >
                       <span className="min-w-0 truncate">{l.title}</span>
-                      <span className="shrink-0 text-[10px] font-bold text-[var(--success)]">
+                      <span className="shrink-0 text-[10px] font-semibold text-[var(--cours)]">
                         Ouvrir
                       </span>
                     </button>
@@ -431,17 +431,17 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
 
           {/* Card 1a: Saved Bookmarks (Pages & Hard Questions) */}
           {bookmarks.length > 0 && (
-            <section className="liquid-group overflow-hidden rounded-[24px]">
+            <section className="mc-card overflow-hidden">
               <div className="flex items-center justify-between px-4 pt-3.5 pb-1.5">
                 <h3 className="flex items-center gap-1.5 text-xs font-semibold text-[var(--subtle)]">
-                  <Bookmark className="h-3.5 w-3.5 text-[var(--primary)]" />
+                  <Bookmark className="h-3.5 w-3.5 text-[var(--profil)]" strokeWidth={1.8} />
                   <span>Favoris enregistrés</span>
                 </h3>
                 <span className="font-mono-num text-[11px] font-semibold text-[var(--subtle)] tabular-nums">
                   {bookmarks.length}
                 </span>
               </div>
-              <div className="divide-y divide-[var(--outline-soft)]">
+              <div className="divide-y divide-[var(--outline)]">
                 {bookmarks.map((bm) => (
                   <div key={bm.id} className="px-4 py-2.5">
                     <div className="flex items-start justify-between gap-2">
@@ -457,7 +457,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                           <p className="truncate text-[13px] font-semibold text-[var(--ink)]">
                             {bm.lessonTitle}
                           </p>
-                          <p className="text-[11px] font-medium text-[var(--primary)]">
+                          <p className="text-[11px] font-medium text-[var(--profil)]">
                             Page {bm.page} · Ouvrir →
                           </p>
                         </button>
@@ -482,19 +482,19 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                           type="button"
                           onClick={() => onRemoveBookmark(bm.id)}
                           aria-label="Retirer des favoris"
-                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--subtle)] hover:text-[var(--danger)]"
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--subtle)] hover:text-[var(--mistake)]"
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
+                          <Trash2 className="h-3.5 w-3.5" strokeWidth={1.8} />
                         </button>
                       )}
                     </div>
                     {bm.kind === 'question' && expandedBookmarkId === bm.id && (() => {
                       const foundQ = questions.find((q) => q.id === bm.questionId);
                       return (
-                        <div className="mt-2 space-y-1.5 rounded-xl bg-[var(--bg)]/80 p-2.5 text-xs">
+                        <div className="mt-2 space-y-1.5 rounded-[12px] bg-[var(--bg)] p-2.5 text-xs">
                           {foundQ ? (
                             <>
-                              <p className="font-bold text-[var(--success)]">
+                              <p className="font-semibold text-[var(--success)]">
                                 Bonne réponse :{' '}
                                 {foundQ.correctIndices
                                   .map((i) => `${indexToLetter(i)} (${foundQ.options[i] || ''})`)
@@ -521,7 +521,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
           )}
 
           {/* Card 1b: Real Series History (no fabricated records) */}
-          <section className="liquid-group overflow-hidden rounded-[24px]">
+          <section className="mc-card overflow-hidden">
             <div className="flex items-center justify-between px-4 pt-3.5 pb-1.5">
               <h3 className="text-xs font-semibold text-[var(--subtle)]">
                 Historique des séries
@@ -538,7 +538,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                 Pas encore de tentative enregistrée.
               </p>
             ) : (
-              <div className="divide-y divide-[var(--outline-soft)]">
+              <div className="divide-y divide-[var(--outline)]">
                 {attempts.slice(0, 8).map((att) => {
                   const dateLabel = formatDateFr(att.createdAt);
                   const pct = att.total > 0 ? Math.round((att.score / att.total) * 100) : 0;
@@ -548,7 +548,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                       className="flex items-center justify-between gap-3 px-4 py-2.5"
                     >
                       <div className="min-w-0">
-                        <p className="truncate text-[13px] font-semibold text-[var(--ink)]">
+                        <p className="truncate text-[13px] font-medium text-[var(--ink)]">
                           {att.title}
                         </p>
                         <p className="text-[11px] text-[var(--subtle)]">
@@ -565,7 +565,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                               ? 'text-[var(--success)]'
                               : pct >= 40
                               ? 'text-[var(--warning)]'
-                              : 'text-[var(--danger)]'
+                              : 'text-[var(--mistake)]'
                           }`}
                         >
                           {att.score}/{att.total}
@@ -579,7 +579,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
           </section>
 
           {/* Card 2: Appearance, Language & Reading */}
-          <section className="liquid-group overflow-hidden rounded-[24px]">
+          <section className="mc-card overflow-hidden">
             <div className="px-4 pt-3.5 pb-1.5">
               <h3 className="text-xs font-semibold text-[var(--subtle)]">
                 Apparence & lecture
@@ -590,79 +590,80 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
             <button
               type="button"
               onClick={onToggleDarkMode}
-              className="flex min-h-[54px] w-full items-center justify-between px-4 py-2.5 text-left transition hover:bg-[var(--ink)]/5"
+              className="flex min-h-[54px] w-full items-center justify-between px-4 py-2.5 text-left transition hover:bg-[var(--surface-warm)]"
             >
               <div className="flex items-center gap-3">
                 {darkMode ? (
-                  <Moon className="h-[19px] w-[19px] text-[var(--gold)]" />
+                  <Moon className="h-[18px] w-[18px] text-[var(--profil)]" strokeWidth={1.8} />
                 ) : (
-                  <Sun className="h-[19px] w-[19px] text-[var(--warning)]" />
+                  <Sun className="h-[18px] w-[18px] text-[var(--warning)]" strokeWidth={1.8} />
                 )}
                 <div>
-                  <p className="text-sm font-semibold text-[var(--ink)]">Mode sombre</p>
+                  <p className="text-sm font-medium text-[var(--ink)]">Mode sombre</p>
                   <p className="text-xs text-[var(--subtle)]">
-                    {darkMode ? 'Ardoise forêt' : 'Ivoire académique'}
+                    {darkMode ? 'Ardoise forêt' : 'Papier chaud'}
                   </p>
                 </div>
               </div>
               <span
-                className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors duration-300 ${
-                  darkMode ? 'bg-[var(--primary)]' : 'bg-[var(--outline)]'
+                className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors duration-200 ${
+                  darkMode ? 'bg-[var(--profil)]' : 'bg-[var(--outline)]'
                 }`}
               >
                 <span
-                  className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform duration-300 ${
+                  className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform duration-200 ${
                     darkMode ? 'translate-x-6' : 'translate-x-1'
                   }`}
                 />
               </span>
             </button>
 
-            <div className="mx-4 border-t border-[var(--outline-soft)]" />
+            <div className="mx-4 border-t border-[var(--outline)]" />
 
             {/* Language / Arabic explanations expandable choice selector */}
             <button
               type="button"
               onClick={() => setOpenPrefPicker((prev) => (prev === 'lang' ? null : 'lang'))}
               aria-expanded={openPrefPicker === 'lang'}
-              className="flex min-h-[54px] w-full items-center justify-between px-4 py-2.5 text-left transition hover:bg-[var(--ink)]/5"
+              className="flex min-h-[54px] w-full items-center justify-between px-4 py-2.5 text-left transition hover:bg-[var(--surface-warm)]"
             >
               <div className="flex items-center gap-3">
-                <Globe className="h-[19px] w-[19px] shrink-0 text-[var(--info)]" />
+                <Globe className="h-[18px] w-[18px] shrink-0 text-[var(--profil)]" strokeWidth={1.8} />
                 <div>
-                  <p className="text-sm font-semibold text-[var(--ink)]">Langue des explications</p>
+                  <p className="text-sm font-medium text-[var(--ink)]">Langue des explications</p>
                   <p className="text-xs text-[var(--subtle)]">
                     {showArabicTips ? 'Français + astuces العربية' : 'Français uniquement'}
                   </p>
                 </div>
               </div>
               <span className="flex shrink-0 items-center gap-1.5">
-                <span className="rounded-lg bg-[var(--surface-variant)] px-2.5 py-1 text-xs font-semibold text-[var(--ink)]">
+                <span className="rounded-[8px] bg-[var(--surface-variant)] px-2.5 py-1 text-xs font-semibold text-[var(--ink)]">
                   {showArabicTips ? 'FR + AR' : 'FR'}
                 </span>
                 <ChevronDown
                   className={`h-4 w-4 text-[var(--subtle)] transition-transform ${
                     openPrefPicker === 'lang' ? 'rotate-180' : ''
                   }`}
+                  strokeWidth={1.8}
                 />
               </span>
             </button>
             {openPrefPicker === 'lang' && (
-              <div className="space-y-1 border-t border-[var(--outline-soft)] bg-[var(--bg)]/65 px-4 py-2.5">
+              <div className="space-y-1 border-t border-[var(--outline)] bg-[var(--bg)] px-4 py-2.5">
                 <button
                   type="button"
                   onClick={() => {
                     if (!showArabicTips) onToggleArabicTips();
                     setOpenPrefPicker(null);
                   }}
-                  className={`flex min-h-[42px] w-full items-center justify-between rounded-xl px-3 text-xs font-semibold transition ${
+                  className={`flex min-h-[42px] w-full items-center justify-between rounded-[12px] px-3 text-xs font-semibold transition ${
                     showArabicTips
-                      ? 'bg-[var(--primary-soft)] text-[var(--primary)]'
+                      ? 'bg-[var(--profil-soft)] text-[var(--profil)]'
                       : 'text-[var(--ink)] hover:bg-[var(--surface)]'
                   }`}
                 >
                   <span>Français + astuces العربية (FR + AR)</span>
-                  {showArabicTips && <Check className="h-4 w-4 shrink-0" />}
+                  {showArabicTips && <Check className="h-4 w-4 shrink-0" strokeWidth={2} />}
                 </button>
                 <button
                   type="button"
@@ -670,63 +671,64 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                     if (showArabicTips) onToggleArabicTips();
                     setOpenPrefPicker(null);
                   }}
-                  className={`flex min-h-[42px] w-full items-center justify-between rounded-xl px-3 text-xs font-semibold transition ${
+                  className={`flex min-h-[42px] w-full items-center justify-between rounded-[12px] px-3 text-xs font-semibold transition ${
                     !showArabicTips
-                      ? 'bg-[var(--primary-soft)] text-[var(--primary)]'
+                      ? 'bg-[var(--profil-soft)] text-[var(--profil)]'
                       : 'text-[var(--ink)] hover:bg-[var(--surface)]'
                   }`}
                 >
                   <span>Français uniquement (FR)</span>
-                  {!showArabicTips && <Check className="h-4 w-4 shrink-0" />}
+                  {!showArabicTips && <Check className="h-4 w-4 shrink-0" strokeWidth={2} />}
                 </button>
               </div>
             )}
 
-            <div className="mx-4 border-t border-[var(--outline-soft)]" />
+            <div className="mx-4 border-t border-[var(--outline)]" />
 
             {/* Reading Text Size expandable choice selector */}
             <button
               type="button"
               onClick={() => setOpenPrefPicker((prev) => (prev === 'size' ? null : 'size'))}
               aria-expanded={openPrefPicker === 'size'}
-              className="flex min-h-[54px] w-full items-center justify-between px-4 py-2.5 text-left transition hover:bg-[var(--ink)]/5"
+              className="flex min-h-[54px] w-full items-center justify-between px-4 py-2.5 text-left transition hover:bg-[var(--surface-warm)]"
             >
               <div className="flex items-center gap-3">
-                <Type className="h-[19px] w-[19px] shrink-0 text-[var(--primary)]" />
+                <Type className="h-[18px] w-[18px] shrink-0 text-[var(--profil)]" strokeWidth={1.8} />
                 <div>
-                  <p className="text-sm font-semibold text-[var(--ink)]">Taille du texte</p>
+                  <p className="text-sm font-medium text-[var(--ink)]">Taille du texte</p>
                   <p className="text-xs text-[var(--subtle)]">
                     {largeText ? 'Confort + (agrandi)' : 'Standard'}
                   </p>
                 </div>
               </div>
               <span className="flex shrink-0 items-center gap-1.5">
-                <span className="rounded-lg bg-[var(--surface-variant)] px-2.5 py-1 text-xs font-semibold text-[var(--ink)]">
+                <span className="rounded-[8px] bg-[var(--surface-variant)] px-2.5 py-1 text-xs font-semibold text-[var(--ink)]">
                   {largeText ? 'Grand' : 'Normal'}
                 </span>
                 <ChevronDown
                   className={`h-4 w-4 text-[var(--subtle)] transition-transform ${
                     openPrefPicker === 'size' ? 'rotate-180' : ''
                   }`}
+                  strokeWidth={1.8}
                 />
               </span>
             </button>
             {openPrefPicker === 'size' && (
-              <div className="space-y-1 border-t border-[var(--outline-soft)] bg-[var(--bg)]/65 px-4 py-2.5">
+              <div className="space-y-1 border-t border-[var(--outline)] bg-[var(--bg)] px-4 py-2.5">
                 <button
                   type="button"
                   onClick={() => {
                     if (largeText) onToggleLargeText();
                     setOpenPrefPicker(null);
                   }}
-                  className={`flex min-h-[42px] w-full items-center justify-between rounded-xl px-3 text-xs font-semibold transition ${
+                  className={`flex min-h-[42px] w-full items-center justify-between rounded-[12px] px-3 text-xs font-semibold transition ${
                     !largeText
-                      ? 'bg-[var(--primary-soft)] text-[var(--primary)]'
+                      ? 'bg-[var(--profil-soft)] text-[var(--profil)]'
                       : 'text-[var(--ink)] hover:bg-[var(--surface)]'
                   }`}
                 >
                   <span>Standard (Normal)</span>
-                  {!largeText && <Check className="h-4 w-4 shrink-0" />}
+                  {!largeText && <Check className="h-4 w-4 shrink-0" strokeWidth={2} />}
                 </button>
                 <button
                   type="button"
@@ -734,30 +736,30 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                     if (!largeText) onToggleLargeText();
                     setOpenPrefPicker(null);
                   }}
-                  className={`flex min-h-[42px] w-full items-center justify-between rounded-xl px-3 text-xs font-semibold transition ${
+                  className={`flex min-h-[42px] w-full items-center justify-between rounded-[12px] px-3 text-xs font-semibold transition ${
                     largeText
-                      ? 'bg-[var(--primary-soft)] text-[var(--primary)]'
+                      ? 'bg-[var(--profil-soft)] text-[var(--profil)]'
                       : 'text-[var(--ink)] hover:bg-[var(--surface)]'
                   }`}
                 >
                   <span>Confort + (agrandi)</span>
-                  {largeText && <Check className="h-4 w-4 shrink-0" />}
+                  {largeText && <Check className="h-4 w-4 shrink-0" strokeWidth={2} />}
                 </button>
               </div>
             )}
 
             {onToggleDarijaLabels && (
               <>
-                <div className="mx-4 border-t border-[var(--outline-soft)]" />
+                <div className="mx-4 border-t border-[var(--outline)]" />
                 <button
                   type="button"
                   onClick={onToggleDarijaLabels}
-                  className="flex min-h-[54px] w-full items-center justify-between px-4 py-2.5 text-left transition hover:bg-[var(--ink)]/5"
+                  className="flex min-h-[54px] w-full items-center justify-between px-4 py-2.5 text-left transition hover:bg-[var(--surface-warm)]"
                 >
                   <div className="flex items-center gap-3">
-                    <BookOpen className="h-[19px] w-[19px] text-[var(--primary)]" />
+                    <BookOpen className="h-[18px] w-[18px] text-[var(--profil)]" strokeWidth={1.8} />
                     <div>
-                      <p className="text-sm font-semibold text-[var(--ink)]">Noms en darija</p>
+                      <p className="text-sm font-medium text-[var(--ink)]">Noms en darija</p>
                       <p className="text-xs text-[var(--subtle)]">
                         {showDarijaLabels
                           ? 'Cours / الدروس · Exercices / التمارين'
@@ -766,12 +768,12 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                     </div>
                   </div>
                   <span
-                    className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors duration-300 ${
-                      showDarijaLabels ? 'bg-[var(--primary)]' : 'bg-[var(--outline)]'
+                    className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors duration-200 ${
+                      showDarijaLabels ? 'bg-[var(--profil)]' : 'bg-[var(--outline)]'
                     }`}
                   >
                     <span
-                      className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform duration-300 ${
+                      className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform duration-200 ${
                         showDarijaLabels ? 'translate-x-6' : 'translate-x-1'
                       }`}
                     />
@@ -780,30 +782,30 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
               </>
             )}
 
-            <div className="mx-4 border-t border-[var(--outline-soft)]" />
+            <div className="mx-4 border-t border-[var(--outline)]" />
 
             {/* Motion effects */}
             <button
               type="button"
               onClick={onToggleMotion}
-              className="flex min-h-[54px] w-full items-center justify-between px-4 py-2.5 text-left transition hover:bg-[var(--ink)]/5"
+              className="flex min-h-[54px] w-full items-center justify-between px-4 py-2.5 text-left transition hover:bg-[var(--surface-warm)]"
             >
               <div className="flex items-center gap-3">
-                <Sparkles className="h-[19px] w-[19px] text-[var(--violet)]" />
+                <Sparkles className="h-[18px] w-[18px] text-[var(--profil)]" strokeWidth={1.8} />
                 <div>
-                  <p className="text-sm font-semibold text-[var(--ink)]">Animations fluides</p>
+                  <p className="text-sm font-medium text-[var(--ink)]">Animations fluides</p>
                   <p className="text-xs text-[var(--subtle)]">
                     {motionEnabled ? 'Activées' : 'Réduites'}
                   </p>
                 </div>
               </div>
               <span
-                className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors duration-300 ${
-                  motionEnabled ? 'bg-[var(--primary)]' : 'bg-[var(--outline)]'
+                className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors duration-200 ${
+                  motionEnabled ? 'bg-[var(--profil)]' : 'bg-[var(--outline)]'
                 }`}
               >
                 <span
-                  className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform duration-300 ${
+                  className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform duration-200 ${
                     motionEnabled ? 'translate-x-6' : 'translate-x-1'
                   }`}
                 />
@@ -812,16 +814,16 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
 
             {hasCustomOrder && onResetAllOrders && (
               <>
-                <div className="mx-4 border-t border-[var(--outline-soft)]" />
+                <div className="mx-4 border-t border-[var(--outline)]" />
                 <button
                   type="button"
                   onClick={onResetAllOrders}
-                  className="flex min-h-[54px] w-full items-center justify-between px-4 py-2.5 text-left transition hover:bg-[var(--ink)]/5"
+                  className="flex min-h-[54px] w-full items-center justify-between px-4 py-2.5 text-left transition hover:bg-[var(--surface-warm)]"
                 >
                   <div className="flex items-center gap-3">
-                    <ArrowUpDown className="h-[19px] w-[19px] text-[var(--primary)]" />
+                    <ArrowUpDown className="h-[18px] w-[18px] text-[var(--profil)]" strokeWidth={1.8} />
                     <div>
-                      <p className="text-sm font-semibold text-[var(--ink)]">
+                      <p className="text-sm font-medium text-[var(--ink)]">
                         Ordre personnalisé
                       </p>
                       <p className="text-xs text-[var(--subtle)]">
@@ -830,10 +832,10 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                     </div>
                   </div>
                   <span className="flex shrink-0 items-center gap-1.5">
-                    <span className="rounded-lg bg-[var(--surface-variant)] px-2.5 py-1 text-xs font-semibold text-[var(--primary)]">
+                    <span className="rounded-[8px] bg-[var(--profil-soft)] px-2.5 py-1 text-xs font-semibold text-[var(--profil)]">
                       Réinitialiser
                     </span>
-                    <ChevronRight className="h-4 w-4 text-[var(--subtle)] rtl:rotate-180" />
+                    <ChevronRight className="h-4 w-4 text-[var(--subtle)] rtl:rotate-180" strokeWidth={1.8} />
                   </span>
                 </button>
               </>
@@ -841,7 +843,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
           </section>
 
           {/* Card 3: Actions */}
-          <section className="liquid-group overflow-hidden rounded-[24px]">
+          <section className="mc-card overflow-hidden">
             <div className="px-4 pt-3.5 pb-1.5">
               <h3 className="text-xs font-semibold text-[var(--subtle)]">Compte & synchronisation</h3>
             </div>
@@ -857,12 +859,12 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                       setShowIOS(true);
                     }
                   }}
-                  className="flex min-h-[52px] w-full items-center gap-3 bg-[var(--gold-soft)]/55 px-4 py-2.5 text-left text-sm font-semibold text-[var(--gold-ink)] transition hover:bg-[var(--gold-soft)]"
+                  className="flex min-h-[52px] w-full items-center gap-3 bg-[var(--gold-soft)]/50 px-4 py-2.5 text-left text-sm font-semibold text-[var(--gold-ink)] transition hover:bg-[var(--gold-soft)]"
                 >
                   {pwa.isInstallable ? (
-                    <InstallMotionIcon size={19} status="idle" />
+                    <InstallMotionIcon size={18} status="idle" />
                   ) : (
-                    <Smartphone className="h-[19px] w-[19px] shrink-0" />
+                    <Smartphone className="h-[18px] w-[18px] shrink-0" strokeWidth={1.8} />
                   )}
                   <span>
                     {pwa.isInstallable
@@ -870,7 +872,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                       : 'Guide d’installation iPhone / iPad'}
                   </span>
                 </button>
-                <div className="mx-4 border-t border-[var(--outline-soft)]" />
+                <div className="mx-4 border-t border-[var(--outline)]" />
               </>
             )}
 
@@ -882,17 +884,17 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                     onClose();
                     onOpenOnboarding();
                   }}
-                  className="flex min-h-[52px] w-full items-center justify-between px-4 py-2.5 text-left transition hover:bg-[var(--ink)]/5"
+                  className="flex min-h-[52px] w-full items-center justify-between px-4 py-2.5 text-left transition hover:bg-[var(--surface-warm)]"
                 >
                   <div className="flex items-center gap-3">
-                    <HelpCircle className="h-[19px] w-[19px] text-[var(--primary)]" />
-                    <span className="text-sm font-semibold text-[var(--ink)]">
+                    <HelpCircle className="h-[18px] w-[18px] text-[var(--profil)]" strokeWidth={1.8} />
+                    <span className="text-sm font-medium text-[var(--ink)]">
                       Comment utiliser l’application ?
                     </span>
                   </div>
-                  <ChevronRight className="h-4 w-4 text-[var(--subtle)] rtl:rotate-180" />
+                  <ChevronRight className="h-4 w-4 text-[var(--subtle)] rtl:rotate-180" strokeWidth={1.8} />
                 </button>
-                <div className="mx-4 border-t border-[var(--outline-soft)]" />
+                <div className="mx-4 border-t border-[var(--outline)]" />
               </>
             )}
 
@@ -903,16 +905,16 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                 onClose();
               }}
               disabled={syncing}
-              className="flex min-h-[58px] w-full items-center gap-3 px-4 py-2.5 text-left transition hover:bg-[var(--ink)]/5 disabled:opacity-60"
+              className="flex min-h-[58px] w-full items-center gap-3 px-4 py-2.5 text-left transition hover:bg-[var(--surface-warm)] disabled:opacity-60"
             >
               <SyncMotionIcon
-                size={19}
+                size={18}
                 syncing={syncing}
                 confirmed={syncConfirmed && isOnline && !hasPendingSync}
-                className="text-[var(--primary)]"
+                className="text-[var(--profil)]"
               />
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-[var(--ink)]">
+                <p className="text-sm font-medium text-[var(--ink)]">
                   {syncing
                     ? 'Synchronisation…'
                     : !isOnline
@@ -936,14 +938,14 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
               </div>
             </button>
 
-            <div className="mx-4 border-t border-[var(--outline-soft)]" />
+            <div className="mx-4 border-t border-[var(--outline)]" />
 
             <button
               type="button"
               onClick={() => setConfirmSignOut(true)}
-              className="flex min-h-[52px] w-full items-center gap-3 px-4 py-2.5 text-start text-sm font-semibold text-[var(--danger)] transition hover:bg-[var(--danger-soft)]/60"
+              className="flex min-h-[52px] w-full items-center gap-3 px-4 py-2.5 text-start text-sm font-semibold text-[var(--mistake)] transition hover:bg-[var(--mistake-soft)]/60"
             >
-              <LogOut className="h-[19px] w-[19px] shrink-0" />
+              <LogOut className="h-[18px] w-[18px] shrink-0" strokeWidth={1.8} />
               <span>Se déconnecter</span>
             </button>
           </section>
@@ -960,7 +962,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
         description={
           <p>
             Votre session{' '}
-            <strong className="font-semibold text-[#1E2623] dark:text-[#F0F7F3]">
+            <strong className="font-semibold text-[var(--ink)]">
               « {profile?.email || profile?.displayName || 'Mon Cahier'} »
             </strong>{' '}
             sera fermée sur cet appareil. Vos cours resteront enregistrés hors ligne.

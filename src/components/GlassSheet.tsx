@@ -148,61 +148,58 @@ export const GlassSheet: React.FC<GlassSheetProps> = ({
       aria-modal="true"
       aria-label={title}
     >
-      {/* Translucent frosted dim backdrop so underlying content softly ripples through */}
+      {/* Quiet dim backdrop */}
       <div
         aria-hidden="true"
-        className={`fixed inset-0 bg-[#04140E]/34 backdrop-blur-[10px] transition-opacity duration-260 dark:bg-black/58 ${
+        className={`fixed inset-0 bg-[#1D2521]/30 backdrop-blur-[6px] transition-opacity duration-200 dark:bg-black/62 ${
           visible ? 'opacity-100' : 'opacity-0'
         }`}
       />
 
-      {/* Liquid Glass Sheet */}
+      {/* Calm Paper Sheet */}
       <div
         onClick={(e) => e.stopPropagation()}
         style={{
           transform: visible
             ? `translate3d(0, ${dragY}px, 0) scale(1)`
-            : 'translate3d(0, 42px, 0) scale(0.975)',
+            : 'translate3d(0, 36px, 0) scale(0.985)',
           opacity: visible ? Math.max(0.45, 1 - dragY / 380) : 0,
           transition: dragging
             ? 'none'
-            : 'transform 290ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms cubic-bezier(0.22, 1, 0.36, 1)',
+            : 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms cubic-bezier(0.22, 1, 0.36, 1)',
           maxHeight:
             keyboardOffset > 0
               ? `calc(100dvh - ${keyboardOffset + 20}px)`
               : 'min(88dvh, 720px)',
           paddingBottom: keyboardOffset > 0 ? '10px' : 'max(14px, env(safe-area-inset-bottom))',
         }}
-        className={`liquid-sheet relative z-10 flex w-full ${maxWidthClass} flex-col overflow-hidden rounded-t-[32px] sm:rounded-[32px]`}
+        className={`liquid-sheet relative z-10 flex w-full ${maxWidthClass} flex-col overflow-hidden rounded-t-[24px] sm:rounded-[24px]`}
       >
-        {/* Subtle refractive liquid wave highlights inside the glass */}
-        <div className="liquid-sheet-sheen pointer-events-none absolute inset-0" aria-hidden="true" />
-
-        {/* Swipeable Top Handle + Header (opaque background prevents dark-mode bleed-through when scrolling) */}
+        {/* Swipeable Top Handle + Header */}
         <div
           onPointerDown={handleDragStart}
           onPointerMove={handleDragMove}
           onPointerUp={handleDragEnd}
           onPointerCancel={handleDragEnd}
-          className="relative z-20 shrink-0 cursor-grab select-none touch-none border-b border-[var(--outline-soft)] bg-[var(--surface)]/95 px-5 pt-2.5 pb-3 backdrop-blur-md active:cursor-grabbing dark:bg-[#121D1A]"
+          className="relative z-20 shrink-0 cursor-grab select-none touch-none border-b border-[var(--outline)] bg-[var(--surface-warm)] px-5 pt-2.5 pb-3 active:cursor-grabbing dark:bg-[var(--surface)]"
         >
-          <div className="mx-auto mb-3 h-1.5 w-11 rounded-full bg-[var(--ink)]/20 dark:bg-white/30" />
+          <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-[var(--ink)]/18 dark:bg-white/24" />
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <h2 className="font-display text-lg font-bold tracking-tight text-[var(--ink)]">
+              <h2 className="font-editorial text-[20px] font-bold leading-tight text-[var(--ink)]">
                 {title}
               </h2>
               {subtitle && (
-                <p className="mt-0.5 text-xs text-[var(--subtle)]">{subtitle}</p>
+                <p className="mt-0.5 text-xs text-[var(--muted)]">{subtitle}</p>
               )}
             </div>
             <button
               type="button"
               onClick={onClose}
               aria-label="Fermer"
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--ink)]/6 text-[var(--ink)] transition hover:bg-[var(--ink)]/12 active:scale-95 dark:bg-white/10 dark:hover:bg-white/18"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--surface-variant)] text-[var(--ink)] transition hover:opacity-85 active:scale-95"
             >
-              <X className="h-5 w-5" />
+              <X className="h-4 w-4" strokeWidth={1.8} />
             </button>
           </div>
         </div>

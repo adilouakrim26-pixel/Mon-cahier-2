@@ -33,7 +33,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { RenameDialog } from './AdminQuickModals';
 import { GlobalSearchBar, type SearchTarget } from './GlobalSearchBar';
 import { ModuleArtwork } from './ModuleArtwork';
-import { GoalRing, MilestoneFlagIcon, TriSpinLoader, VerifyCheckIcon } from './MicroMotions';
+import { MilestoneFlagIcon, TriSpinLoader, VerifyCheckIcon } from './MicroMotions';
 
 interface ModulesViewProps {
   modules: CourseModule[];
@@ -412,85 +412,259 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
   // Never display 0 modules / empty messages while data is loading
   if (isLoading && modules.length === 0) {
     return (
-      <div className="space-y-4 mc-animate-in">
-        <div className="mc-card flex flex-col items-center justify-center gap-3 rounded-[22px] px-6 py-10 text-center">
-          <TriSpinLoader size={28} label="Chargement de vos cours" className="text-[var(--primary)]" />
-          <p className="font-display text-base font-semibold text-[var(--ink)]">
-            Chargement de vos cours…
-          </p>
-          <p className="text-xs text-[var(--subtle)]">
-            Préparation de vos modules et leçons enregistrés.
-          </p>
+      <div className="space-y-5 mc-animate-in">
+        <div className="flex flex-col gap-2">
+          <div className="mc-skeleton h-8 w-36 rounded-[10px]" />
+          <div className="mc-skeleton h-4 w-48 rounded-[8px]" />
         </div>
-        <div className="mx-auto grid max-w-[960px] grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="h-24 animate-pulse rounded-[22px] bg-[var(--surface)]" />
-          <div className="h-24 animate-pulse rounded-[22px] bg-[var(--surface)]" />
-          <div className="h-24 animate-pulse rounded-[22px] bg-[var(--surface)]" />
-          <div className="h-24 animate-pulse rounded-[22px] bg-[var(--surface)]" />
+        <div className="mc-card-hero flex items-center gap-3 px-5 py-6">
+          <TriSpinLoader size={22} label="Chargement de vos cours" className="shrink-0 text-[var(--cours)]" />
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-[var(--ink)]">
+              Chargement de vos cours…
+            </p>
+            <p className="text-xs text-[var(--muted)]">
+              Préparation de vos modules et leçons enregistrés.
+            </p>
+          </div>
+        </div>
+        <div className="space-y-2.5">
+          <div className="mc-skeleton h-20 rounded-[18px]" />
+          <div className="mc-skeleton h-20 rounded-[18px]" />
+          <div className="mc-skeleton h-20 rounded-[18px]" />
+          <div className="mc-skeleton h-20 rounded-[18px]" />
         </div>
       </div>
     );
   }
 
   return (
-    <div className="space-y-4 mc-animate-in">
-      {/* Compact Essential Header Card */}
-      <section className="hero-emerald overflow-hidden rounded-[20px] shadow-sm">
-        <div className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5 sm:py-3.5">
-          <div className="min-w-0">
-            <p className="text-[11px] font-semibold tracking-wide text-[#F2D79A]">
-              Programme IPS1 · UM6SS
-            </p>
-            <h1 className="font-editorial text-xl font-bold tracking-tight text-white sm:text-2xl">
-              Vos cours & modules
-            </h1>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-medium text-[#E4F1EC] tabular-nums">
-            <span>
-              <strong className="font-mono-num text-sm font-bold text-white">
-                {modules.length}
-              </strong>{' '}
-              modules
-            </span>
-            <span aria-hidden="true" className="opacity-50">
-              ·
-            </span>
-            <span>
-              <strong className="font-mono-num text-sm font-bold text-white">
-                {lessons.length}
-              </strong>{' '}
-              cours
-            </span>
-            <span aria-hidden="true" className="opacity-50">
-              ·
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <GoalRing
-                size={20}
-                percent={overallPercent}
-                className="text-[#F2D79A]"
-                trackClassName="opacity-25"
-              />
-              <span>
-                <strong className="font-mono-num text-sm font-bold text-[#F2D79A]">
-                  {totalCompleted}
-                </strong>{' '}
-                lus ({overallPercent}%)
-              </span>
-            </span>
-          </div>
+    <div className="space-y-6 mc-animate-in">
+      {/* Editorial Header: Serif title + short human Darija line + quiet count */}
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="font-editorial text-[30px] sm:text-[34px] font-bold leading-tight text-[var(--ink)]">
+            Cours
+          </h1>
+          <p dir="rtl" className="mt-1 font-arabic text-[14.5px] text-[var(--muted)]">
+            شنو غادي نكملو اليوم؟
+          </p>
         </div>
+        <p className="text-xs font-medium text-[var(--muted)] tabular-nums">
+          {modules.length} modules · {totalCompleted}/{lessons.length} lus
+        </p>
+      </header>
 
-        <div className="h-[3px] w-full bg-white/15">
-          <div
-            className="h-full bg-gradient-to-r from-[#D4AF6A] to-[#F2D79A] transition-all duration-300"
-            style={{ width: `${overallPercent}%` }}
-          />
-        </div>
-      </section>
+      {/* Single Priority-Based Hero Card (ONE state shown at a time) */}
+      {!filterActive && (() => {
+        const hasDraft = Boolean(activeQuizDraft && activeQuizDraft.session.questions.length > 0);
+        const draftAnswered = activeQuizDraft
+          ? activeQuizDraft.session.questions.filter(
+              (q) =>
+                (activeQuizDraft.answers[q.id]?.length || 0) > 0 ||
+                activeQuizDraft.idkIds.includes(q.id)
+            ).length
+          : 0;
+        const pageProg = lastLesson ? lessonPages[lastLesson.id] : undefined;
+        const hasPartialPage = Boolean(
+          lastLesson && pageProg && pageProg.page > 1 && pageProg.numPages > 1
+        );
+        const weakSuggestion = dailyReviews[0] || null;
+        const firstLesson = lessons[0] || null;
 
-      {/* Unified Search Bar (modules, lessons, series, polycops — never Admin) */}
+        // Priority 1: Incomplete quiz draft
+        if (hasDraft && activeQuizDraft) {
+          return (
+            <section className="mc-card-hero p-5 sm:p-6">
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0 space-y-1">
+                  <p dir="rtl" className="font-arabic text-xs font-semibold text-[var(--cours)]">
+                    استأنف السلسلة
+                  </p>
+                  <h2 className="truncate text-[17px] font-bold text-[var(--ink)]">
+                    {activeQuizDraft.session.title}
+                  </h2>
+                  <p className="text-xs text-[var(--muted)] tabular-nums">
+                    {draftAnswered}/{activeQuizDraft.session.questions.length} questions répondues
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => onResumeDraft?.()}
+                    className="mc-btn-primary"
+                  >
+                    <span>Reprendre</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmAbandonDraft(true)}
+                    className="mc-btn-secondary min-h-[52px] text-[var(--muted)] hover:text-[var(--mistake)]"
+                  >
+                    Abandonner
+                  </button>
+                </div>
+              </div>
+            </section>
+          );
+        }
+
+        // Priority 2: Many mistakes (>= 5)
+        if (onOpenMistakes && mistakeCount >= 5) {
+          return (
+            <section className="mc-card-hero p-5 sm:p-6">
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0 space-y-1">
+                  <p dir="rtl" className="font-arabic text-xs font-semibold text-[var(--mistake)]">
+                    عندك {mistakeCount} أخطاء خاصهم مراجعة
+                  </p>
+                  <h2 className="text-[17px] font-bold text-[var(--ink)]">
+                    Revoir mes erreurs
+                  </h2>
+                  <p className="text-xs text-[var(--muted)]">
+                    Chaque question sort de la liste après 2 bonnes réponses.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onOpenMistakes}
+                  style={{ backgroundColor: 'var(--mistake)' }}
+                  className="mc-btn-primary shrink-0"
+                >
+                  <span>Réviser ({mistakeCount})</span>
+                </button>
+              </div>
+            </section>
+          );
+        }
+
+        // Priority 3: Partially read lesson (with page number)
+        if (lastLesson && hasPartialPage && pageProg) {
+          return (
+            <section className="mc-card-hero p-5 sm:p-6">
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0 space-y-1">
+                  <p dir="rtl" className="font-arabic text-xs font-semibold text-[var(--cours)]">
+                    أكمل من حيث توقفت
+                  </p>
+                  <h2 className="truncate text-[17px] font-bold text-[var(--ink)]">
+                    {lastLesson.title}
+                  </h2>
+                  <p className="text-xs text-[var(--muted)] tabular-nums">
+                    Page {pageProg.page} sur {pageProg.numPages}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onOpenLesson(lastLesson)}
+                  className="mc-btn-primary shrink-0"
+                >
+                  <BookOpen className="h-[18px] w-[18px]" strokeWidth={1.8} />
+                  <span>Continuer</span>
+                </button>
+              </div>
+            </section>
+          );
+        }
+
+        // Priority 4: Weak / stale lesson suggestion
+        if (weakSuggestion && onQuickReview) {
+          return (
+            <section className="mc-card-hero p-5 sm:p-6">
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0 space-y-1">
+                  <p dir="rtl" className="font-arabic text-xs font-semibold text-[var(--cours)]">
+                    راجع أضعف دروسك
+                  </p>
+                  <h2 className="truncate text-[17px] font-bold text-[var(--ink)]">
+                    {weakSuggestion.lesson.title}
+                  </h2>
+                  <p className="text-xs text-[var(--muted)]">{weakSuggestion.reason}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onPracticeLesson(weakSuggestion.lesson)}
+                  className="mc-btn-primary shrink-0"
+                >
+                  <span>Réviser</span>
+                </button>
+              </div>
+            </section>
+          );
+        }
+
+        // Priority 5: Brand-new student (start here)
+        if (!lastLesson && totalCompleted === 0 && firstLesson) {
+          return (
+            <section className="mc-card-hero p-5 sm:p-6">
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0 space-y-1">
+                  <p dir="rtl" className="font-arabic text-xs font-semibold text-[var(--cours)]">
+                    ابدأ من هنا
+                  </p>
+                  <h2 className="truncate text-[17px] font-bold text-[var(--ink)]">
+                    {firstLesson.title}
+                  </h2>
+                  <p className="text-xs text-[var(--muted)]">
+                    {firstLesson.moduleTitle || 'Premier cours du programme'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onOpenLesson(firstLesson)}
+                  className="mc-btn-primary shrink-0"
+                >
+                  <BookOpen className="h-[18px] w-[18px]" strokeWidth={1.8} />
+                  <span>Commencer</span>
+                </button>
+              </div>
+            </section>
+          );
+        }
+
+        // Priority 6: Offline calm state or default resume last lesson
+        if (!isOnline && !lastLesson) {
+          return (
+            <section className="mc-card-hero p-5 sm:p-6">
+              <p className="text-xs font-semibold text-[var(--cours)]">Mode hors ligne</p>
+              <h2 className="mt-1 text-[17px] font-bold text-[var(--ink)]">
+                Ouvrez vos cours enregistrés sur cet appareil
+              </h2>
+              <p className="mt-1 text-xs text-[var(--muted)]">
+                Les modules déjà téléchargés restent lisibles sans connexion.
+              </p>
+            </section>
+          );
+        }
+
+        return lastLesson ? (
+          <section className="mc-card-hero p-5 sm:p-6">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0 space-y-1">
+                <p dir="rtl" className="font-arabic text-xs font-semibold text-[var(--cours)]">
+                  أكمل من حيث توقفت
+                </p>
+                <h2 className="truncate text-[17px] font-bold text-[var(--ink)]">
+                  {lastLesson.title}
+                </h2>
+                <p className="text-xs text-[var(--muted)]">
+                  {lastLesson.moduleTitle || 'Dernier cours ouvert'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onOpenLesson(lastLesson)}
+                className="mc-btn-primary shrink-0"
+              >
+                <BookOpen className="h-[18px] w-[18px]" strokeWidth={1.8} />
+                <span>Continuer</span>
+              </button>
+            </div>
+          </section>
+        ) : null;
+      })()}
+
+      {/* Unified Search Bar (quiet & calm) */}
       {onSelectSearchTarget ? (
         <GlobalSearchBar
           modules={modules}
@@ -500,9 +674,10 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
           onSelectTarget={onSelectSearchTarget}
         />
       ) : (
-        <div className="relative max-w-md">
+        <div className="relative">
           <Search
-            className="pointer-events-none absolute top-1/2 start-3.5 h-4 w-4 -translate-y-1/2 text-[var(--subtle)]"
+            className="pointer-events-none absolute top-1/2 start-3.5 h-4 w-4 -translate-y-1/2 text-[var(--muted)]"
+            strokeWidth={1.8}
             aria-hidden="true"
           />
           <input
@@ -511,143 +686,26 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Chercher un module ou un cours…"
             aria-label="Chercher un module ou un cours"
-            className="min-h-[48px] w-full rounded-2xl border border-[var(--outline)] bg-[var(--surface)] pe-10 ps-10 text-sm text-[var(--ink)] placeholder:text-[var(--subtle)] outline-none transition focus:border-[var(--primary)] focus:ring-2 focus:ring-[var(--primary)]/15"
+            className="min-h-[46px] w-full rounded-[14px] border border-[var(--outline)] bg-[var(--surface)] pe-10 ps-10 text-sm text-[var(--ink)] placeholder:text-[var(--muted)] outline-none transition-colors focus:border-[var(--accent)]"
           />
           {query && (
             <button
               type="button"
               onClick={() => setQuery('')}
               aria-label="Effacer la recherche"
-              className="absolute top-1/2 end-2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-xl text-[var(--subtle)] hover:bg-[var(--surface-variant)] hover:text-[var(--ink)]"
+              className="absolute top-1/2 end-2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--surface-variant)] hover:text-[var(--ink)]"
             >
-              <X className="h-4 w-4" />
+              <X className="h-4 w-4" strokeWidth={1.8} />
             </button>
           )}
         </div>
       )}
 
-      {/* 1. Resume Where You Stopped (max 2 compact lines, draft + last PDF page, or first lesson CTA) */}
-      {!filterActive && (() => {
-        const hasDraft = Boolean(activeQuizDraft && activeQuizDraft.session.questions.length > 0);
-        const draftAnswered = activeQuizDraft
-          ? activeQuizDraft.session.questions.filter(
-              (q) => (activeQuizDraft.answers[q.id]?.length || 0) > 0 || activeQuizDraft.idkIds.includes(q.id)
-            ).length
-          : 0;
-        const pageProg = lastLesson ? lessonPages[lastLesson.id] : undefined;
-        const firstLesson = lessons[0] || null;
-
-        if (!hasDraft && !lastLesson) {
-          return firstLesson ? (
-            <section className="mc-card flex flex-wrap items-center justify-between gap-3 rounded-[20px] border-[var(--primary)]/30 px-4 py-3">
-              <div className="min-w-0">
-                <p className="text-[11px] font-bold tracking-wide text-[var(--primary)] uppercase">
-                  Première étape
-                </p>
-                <p className="truncate text-sm font-semibold text-[var(--ink)]">
-                  Commencer le premier cours
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => onOpenLesson(firstLesson)}
-                className="inline-flex min-h-[42px] shrink-0 items-center gap-1.5 rounded-xl bg-[var(--primary)] px-4 text-xs font-bold text-[var(--on-primary)] transition active:scale-[0.98]"
-              >
-                <BookOpen className="h-3.5 w-3.5" />
-                <span>Commencer</span>
-              </button>
-            </section>
-          ) : null;
-        }
-
-        return (
-          <section className="mc-card divide-y divide-[var(--outline-soft)] rounded-[20px] border-[var(--primary)]/35 overflow-hidden">
-            {hasDraft && activeQuizDraft && (
-              <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3">
-                <div className="min-w-0 flex-1">
-                  <p className="text-[11px] font-bold text-[var(--primary)]">
-                    Série en cours · {draftAnswered}/{activeQuizDraft.session.questions.length}
-                  </p>
-                  <p className="truncate text-sm font-semibold text-[var(--ink)]">
-                    {activeQuizDraft.session.title}
-                  </p>
-                </div>
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => onResumeDraft?.()}
-                    className="inline-flex min-h-[38px] items-center gap-1 rounded-xl bg-[var(--primary)] px-3 text-xs font-bold text-[var(--on-primary)] active:scale-95"
-                  >
-                    <span>Reprendre</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmAbandonDraft(true)}
-                    className="inline-flex min-h-[38px] items-center rounded-xl border border-[var(--outline-soft)] bg-[var(--bg)] px-2.5 text-xs font-semibold text-[var(--subtle)] hover:text-[var(--danger)] active:scale-95"
-                  >
-                    Abandonner
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {lastLesson && (
-              <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3">
-                <div className="min-w-0 flex-1">
-                  <p className="text-[11px] font-bold text-[var(--subtle)]">
-                    Reprendre la lecture
-                    {pageProg && pageProg.numPages > 0 ? ` · page ${pageProg.page}/${pageProg.numPages}` : ''}
-                  </p>
-                  <p className="truncate text-sm font-semibold text-[var(--ink)]">
-                    {lastLesson.title}
-                  </p>
-                </div>
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => onOpenLesson(lastLesson)}
-                    className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-[var(--primary)]/35 bg-[var(--primary-soft)] px-3 text-xs font-bold text-[var(--primary)] active:scale-95"
-                  >
-                    <BookOpen className="h-3.5 w-3.5" />
-                    <span>Continuer</span>
-                  </button>
-                </div>
-              </div>
-            )}
-          </section>
-        );
-      })()}
-
-      {/* 2. Quick Review & Mistakes Row (compact, calm) */}
-      {!filterActive && (onQuickReview || (onOpenMistakes && mistakeCount > 0)) && (
-        <div className="flex flex-wrap items-center gap-2">
-          {onQuickReview && (
-            <button
-              type="button"
-              onClick={onQuickReview}
-              className="inline-flex min-h-[42px] items-center gap-2 rounded-2xl bg-[var(--primary)] px-4 text-xs font-bold text-[var(--on-primary)] shadow-xs transition active:scale-[0.98]"
-            >
-              <Sparkles className="h-4 w-4" />
-              <span>Réviser maintenant</span>
-            </button>
-          )}
-          {onOpenMistakes && mistakeCount > 0 && (
-            <button
-              type="button"
-              onClick={onOpenMistakes}
-              className="inline-flex min-h-[42px] items-center gap-2 rounded-2xl border border-[var(--danger)]/35 bg-[var(--danger-soft)]/70 px-4 text-xs font-bold text-[var(--danger)] transition active:scale-[0.98]"
-            >
-              <span>Mes erreurs ({mistakeCount})</span>
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* 3. Active Module Offline Batch Download Progress */}
+      {/* Active Module Offline Batch Download Progress (only visible while active/failed) */}
       {moduleDownloadState && (
-        <div className="mc-card flex flex-wrap items-center justify-between gap-2.5 rounded-2xl px-4 py-2.5 text-xs">
+        <div className="mc-card flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs">
           <div className="min-w-0 flex-1">
-            <p className="font-semibold text-[var(--ink)]">
+            <p className="font-semibold text-[var(--ink)] tabular-nums">
               {moduleDownloadState.running
                 ? `Téléchargement hors ligne : ${moduleDownloadState.done}/${moduleDownloadState.total}`
                 : moduleDownloadState.failed > 0
@@ -656,7 +714,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
             </p>
             <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-variant)]">
               <div
-                className="h-full rounded-full bg-[var(--primary)] transition-all"
+                className="h-full rounded-full bg-[var(--cours)] transition-all duration-200"
                 style={{
                   width: `${
                     moduleDownloadState.total > 0
@@ -671,7 +729,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
             <button
               type="button"
               onClick={onCancelModuleDownload}
-              className="rounded-lg border border-[var(--outline)] px-2.5 py-1 text-[11px] font-semibold text-[var(--muted)]"
+              className="mc-btn-secondary min-h-[36px] px-3 text-xs"
             >
               Annuler
             </button>
@@ -679,7 +737,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
             <button
               type="button"
               onClick={() => onDownloadModuleOffline(moduleDownloadState.moduleId)}
-              className="rounded-lg bg-[var(--primary-soft)] px-2.5 py-1 text-[11px] font-bold text-[var(--primary)]"
+              className="mc-btn-secondary min-h-[36px] px-3 text-xs text-[var(--cours)]"
             >
               Réessayer
             </button>
@@ -687,31 +745,54 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
         </div>
       )}
 
-      {/* 4. Today's Review Strip (max 3 lessons, short reason, dismiss for today) */}
+      {/* Subtle Secondary Links (compact single row, never competing with hero card) */}
+      {!filterActive && (onQuickReview || (onOpenMistakes && mistakeCount > 0 && mistakeCount < 5)) && (
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px]">
+          {onQuickReview && (
+            <button
+              type="button"
+              onClick={onQuickReview}
+              className="inline-flex min-h-[36px] items-center gap-1.5 font-semibold text-[var(--cours)] transition hover:underline active:scale-[0.98]"
+            >
+              <Sparkles className="h-4 w-4" strokeWidth={1.8} />
+              <span>Réviser maintenant</span>
+            </button>
+          )}
+          {onOpenMistakes && mistakeCount > 0 && mistakeCount < 5 && (
+            <button
+              type="button"
+              onClick={onOpenMistakes}
+              className="inline-flex min-h-[36px] items-center gap-1.5 font-semibold text-[var(--mistake)] transition hover:underline active:scale-[0.98] tabular-nums"
+            >
+              <span>Mes erreurs ({mistakeCount})</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Today's Review — quiet hairline list (max 3 lessons, dismissible) */}
       {!filterActive && dailyReviews.length > 0 && (
         <section className="space-y-2">
-          <h2 className="text-xs font-bold tracking-wide text-[var(--subtle)] uppercase">
+          <h2 className="text-xs font-semibold text-[var(--muted)]">
             À réviser aujourd’hui
           </h2>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <div className="divide-y divide-[var(--outline)] border-y border-[var(--outline)]">
             {dailyReviews.slice(0, 3).map((rec) => {
               const target = rec.lesson;
               return (
                 <div
                   key={target.id}
-                  className="mc-card flex items-start justify-between gap-2 rounded-2xl px-3.5 py-2.5"
+                  className="flex min-h-[48px] items-center justify-between gap-3 py-2"
                 >
                   <button
                     type="button"
                     onClick={() => onPracticeLesson(target)}
-                    className="min-w-0 flex-1 text-start"
+                    className="min-w-0 flex-1 text-start transition hover:opacity-80"
                   >
-                    <p className="truncate text-[13px] font-semibold text-[var(--ink)]">
+                    <p className="truncate text-[13.5px] font-medium text-[var(--ink)]">
                       {target.title}
                     </p>
-                    <p className="mt-0.5 text-[11px] font-medium text-[var(--primary)]">
-                      {rec.reason}
-                    </p>
+                    <p className="text-[11.5px] text-[var(--muted)]">{rec.reason}</p>
                   </button>
                   {onDismissReview && (
                     <button
@@ -719,9 +800,9 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                       onClick={() => onDismissReview(target.id)}
                       aria-label="Masquer pour aujourd’hui"
                       title="Pas aujourd’hui"
-                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--subtle)] hover:bg-[var(--surface-variant)] hover:text-[var(--ink)]"
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--surface-variant)] hover:text-[var(--ink)]"
                     >
-                      <X className="h-3.5 w-3.5" />
+                      <X className="h-3.5 w-3.5" strokeWidth={1.8} />
                     </button>
                   )}
                 </div>
@@ -731,41 +812,41 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
         </section>
       )}
 
-      {/* First-time discreet gesture hint (auto-vanishes permanently after use or dismiss) */}
+      {/* First-time discreet gesture hint */}
       {!reorderHintSeen && !filterActive && filteredModules.length > 1 && (
-        <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--outline-soft)] bg-[var(--surface)] px-3.5 py-2 text-xs text-[var(--muted)]">
-          <span>Astuce : appui long sur une carte pour réorganiser votre ordre personnel.</span>
+        <div className="flex items-center justify-between gap-2 text-xs text-[var(--muted)]">
+          <span>Astuce : appui long sur un chapitre pour changer l’ordre.</span>
           <button
             type="button"
             onClick={onDismissReorderHint}
             aria-label="Fermer l’astuce"
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--subtle)] hover:bg-[var(--surface-variant)]"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg hover:bg-[var(--surface-variant)]"
           >
-            <X className="h-3.5 w-3.5" />
+            <X className="h-3.5 w-3.5" strokeWidth={1.8} />
           </button>
         </div>
       )}
 
       {/* Direct Lesson Matches while searching */}
       {trimmedQuery && matchedLessons.length > 0 && (
-        <section className="space-y-2.5">
-          <h2 className="text-xs font-bold tracking-wide text-[var(--subtle)]">
+        <section className="space-y-2">
+          <h2 className="text-xs font-semibold text-[var(--muted)]">
             Cours correspondants ({matchedLessons.length})
           </h2>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <div className="divide-y divide-[var(--outline)] border-y border-[var(--outline)]">
             {matchedLessons.map((lesson) => {
               const isDone = completedLessonIds.has(lesson.id);
               return (
                 <div
                   key={lesson.id}
-                  className="mc-card relative flex items-center gap-2.5 rounded-2xl p-3 pe-1"
+                  className="flex min-h-[54px] items-center gap-2 py-2"
                 >
                   <button
                     type="button"
                     onClick={() => onOpenLesson(lesson)}
                     className="min-w-0 flex-1 text-start"
                   >
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-2">
                       {isDone && (
                         <VerifyCheckIcon
                           size={16}
@@ -773,16 +854,11 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                           animate={justToggledLessonId === lesson.id}
                         />
                       )}
-                      <p className="truncate text-sm font-semibold text-[var(--ink)]">
+                      <p className="truncate text-sm font-medium text-[var(--ink)]">
                         {lesson.title}
                       </p>
-                      {isDone && (
-                        <span className="shrink-0 text-[11px] font-semibold text-[var(--success)]">
-                          Terminé
-                        </span>
-                      )}
                     </div>
-                    <p className="mt-0.5 truncate text-xs text-[var(--subtle)]">
+                    <p className="mt-0.5 truncate text-xs text-[var(--muted)]">
                       {lesson.moduleTitle || 'Module'}
                     </p>
                   </button>
@@ -798,142 +874,164 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
         </section>
       )}
 
-      {/* Module Cards — 2-column grid with top-end 3-dot menu & 400ms long-press drag */}
+      {/* Modules Notebook Index — numbered 01, 02, 03 with colored side ribbon & hairline dividers */}
       {filteredModules.length === 0 && matchedLessons.length === 0 ? (
-        <div className="mc-card rounded-3xl p-8 text-center sm:p-10">
-          <p className="font-display text-base font-semibold text-[var(--ink)]">
+        <div className="mc-card p-8 text-center sm:p-10">
+          <BookOpen className="mx-auto h-7 w-7 text-[var(--muted)]" strokeWidth={1.6} />
+          <p className="mt-3 text-base font-semibold text-[var(--ink)]">
             {modules.length === 0
               ? 'Aucun cours disponible pour le moment.'
               : 'Aucun résultat trouvé'}
           </p>
-          <p className="mt-1.5 text-sm text-[var(--subtle)]">
+          <p className="mt-1 text-sm text-[var(--muted)]">
             {modules.length === 0
               ? isOnline
                 ? 'Connectez-vous à Internet, puis touchez Synchroniser.'
-                : 'Vous êtes hors ligne et aucun cours n’est encore enregistré. Connectez-vous à Internet, puis touchez Synchroniser.'
+                : 'Vous êtes hors ligne et aucun cours n’est encore enregistré.'
               : 'Essayez avec un autre mot-clé.'}
           </p>
           {modules.length === 0 && onRefreshData && (
             <button
               type="button"
               onClick={() => void onRefreshData()}
-              className="mt-4 inline-flex min-h-[44px] items-center justify-center rounded-xl bg-[var(--primary)] px-5 text-xs font-bold text-[var(--on-primary)] transition active:scale-95"
+              className="mc-btn-primary mt-4 min-h-[44px] text-sm"
             >
               Synchroniser
             </button>
           )}
         </div>
       ) : filteredModules.length > 0 ? (
-        <div className="mx-auto grid max-w-[960px] grid-cols-1 gap-3 sm:grid-cols-2">
-          {filteredModules.map((mod, idx) => {
-            const counts = lessonCounts.get(mod.id) || { total: 0, done: 0 };
-            const pct = counts.total > 0 ? Math.round((counts.done / counts.total) * 100) : 0;
-            const isModuleComplete = counts.total > 0 && counts.done === counts.total;
-            const animateMilestone = justCompletedModuleId === mod.id;
-            const dragProps = getItemProps(mod.id, idx);
+        <section aria-label="Liste des modules" className="space-y-1">
+          <div className="mb-2 flex items-center justify-between px-0.5">
+            <h2 className="text-xs font-semibold text-[var(--muted)]">
+              Modules du programme
+            </h2>
+          </div>
 
-            return (
-              <div
-                key={mod.id}
-                ref={dragProps.ref}
-                onPointerDown={dragProps.onPointerDown}
-                onContextMenu={dragProps.onContextMenu}
-                style={dragProps.style}
-                className={
-                  dragProps.isDraggedItem
-                    ? 'flex min-h-[104px] items-center justify-center rounded-[22px] border-2 border-dashed border-[var(--primary)]/40 bg-[var(--primary-soft)]/35'
-                    : `mc-card relative flex items-stretch gap-2.5 rounded-[22px] p-3.5 select-none ${
-                        isDragging ? '' : 'mc-card-hover'
-                      }`
-                }
-              >
-                {!dragProps.isDraggedItem && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (shouldSuppressClick()) return;
-                        onOpenModule(mod.id);
-                      }}
-                      className="flex min-w-0 flex-1 items-center gap-3.5 text-start transition-transform active:scale-[0.99]"
-                    >
-                      <ModuleArtwork
-                        artworkKey={mod.artworkKey}
-                        code={mod.code}
-                        title={mod.title}
-                        size="md"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] font-medium text-[var(--subtle)]">
-                          <span className="inline-flex items-center gap-1 font-mono-num font-bold text-[var(--primary)]">
-                            {pinnedSet.has(mod.id) && (
-                              <Pin className="h-3 w-3 shrink-0" aria-label="Épinglé" />
-                            )}
-                            {mod.code}
-                          </span>
-                          <span aria-hidden="true">·</span>
-                          <span className="tabular-nums">{counts.total} cours</span>
-                          {counts.total > 0 && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span className="font-semibold text-[var(--ink)] tabular-nums">
-                                {pct}% lu
-                              </span>
-                            </>
-                          )}
-                          {isModuleComplete && (
-                            <span className="inline-flex items-center gap-1 font-semibold text-[var(--success)]">
-                              <MilestoneFlagIcon
-                                size={14}
-                                animate={animateMilestone}
-                              />
-                              <span>Terminé</span>
-                            </span>
-                          )}
-                        </div>
-                        <h2 className="mt-0.5 font-display text-[15px] font-bold leading-snug text-[var(--ink)]">
-                          {mod.title}
-                        </h2>
-                        {counts.total > 0 && (
-                          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-variant)]">
-                            <div
-                              className={`h-full rounded-full transition-all duration-300 ${
-                                isModuleComplete ? 'bg-[var(--success)]' : 'bg-[var(--primary)]'
-                              }`}
-                              style={{ width: `${pct}%` }}
-                            />
-                          </div>
-                        )}
-                      </div>
-                    </button>
+          <div className="divide-y divide-[var(--outline)] border-y border-[var(--outline)]">
+            {filteredModules.map((mod, idx) => {
+              const counts = lessonCounts.get(mod.id) || { total: 0, done: 0 };
+              const pct = counts.total > 0 ? Math.round((counts.done / counts.total) * 100) : 0;
+              const isModuleComplete = counts.total > 0 && counts.done === counts.total;
+              const animateMilestone = justCompletedModuleId === mod.id;
+              const dragProps = getItemProps(mod.id, idx);
+              const chapterNum = String(idx + 1).padStart(2, '0');
 
-                    {/* Upper-end 44x44 three-dot menu + compact labeled Exercices shortcut below */}
-                    <div
-                      data-no-drag="true"
-                      className="flex shrink-0 flex-col items-end justify-between -mt-1.5 -me-1.5"
-                    >
-                      <ActionPopoverMenu
-                        menuId={`mod_${mod.id}`}
-                        ariaLabel={`Actions pour ${mod.title}`}
-                        items={buildModuleMenuItems(mod, idx)}
+              return (
+                <div
+                  key={mod.id}
+                  ref={dragProps.ref}
+                  onPointerDown={dragProps.onPointerDown}
+                  onContextMenu={dragProps.onContextMenu}
+                  style={dragProps.style}
+                  className={
+                    dragProps.isDraggedItem
+                      ? 'flex min-h-[78px] items-center justify-center rounded-[14px] border border-dashed border-[var(--cours)]/50 bg-[var(--cours-soft)]/50'
+                      : 'relative flex items-center gap-3 py-3.5 select-none transition-colors hover:bg-[var(--surface-warm)]/80'
+                  }
+                >
+                  {!dragProps.isDraggedItem && (
+                    <>
+                      {/* Cours Signature: thin vertical colored chapter ribbon */}
+                      <span
+                        aria-hidden="true"
+                        className="h-11 w-[3.5px] shrink-0 rounded-full"
+                        style={{
+                          backgroundColor: isModuleComplete
+                            ? 'var(--success)'
+                            : pinnedSet.has(mod.id)
+                            ? 'var(--gold)'
+                            : 'var(--cours)',
+                          opacity: pct === 0 && !pinnedSet.has(mod.id) ? 0.35 : 0.9,
+                        }}
                       />
+
                       <button
                         type="button"
-                        onClick={() => onPracticeModule(mod.id)}
-                        aria-label={`Exercices pour ${mod.title}`}
-                        title="Exercices de ce module"
-                        className="mb-1 me-1.5 inline-flex h-8 items-center gap-1 rounded-xl bg-[var(--primary-soft)] px-2.5 text-[11px] font-bold text-[var(--primary)] transition hover:bg-[var(--primary)] hover:text-[var(--on-primary)] active:scale-95"
+                        onClick={() => {
+                          if (shouldSuppressClick()) return;
+                          onOpenModule(mod.id);
+                        }}
+                        className="flex min-w-0 flex-1 items-start gap-3.5 text-start transition-transform active:scale-[0.99]"
                       >
-                        <ClipboardCheck className="h-3.5 w-3.5 shrink-0" />
-                        <span>Exercices</span>
+                        <span className="mt-0.5 w-7 shrink-0 font-mono-num text-[14px] font-semibold text-[var(--muted)] tabular-nums">
+                          {chapterNum}
+                        </span>
+
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            {pinnedSet.has(mod.id) && (
+                              <Pin
+                                className="h-3.5 w-3.5 shrink-0 text-[var(--gold)]"
+                                strokeWidth={1.8}
+                                aria-label="Épinglé"
+                              />
+                            )}
+                            <h3 className="truncate text-[15.5px] font-semibold leading-snug text-[var(--ink)]">
+                              {mod.title}
+                            </h3>
+                          </div>
+
+                          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-[var(--muted)] tabular-nums">
+                            <span>{counts.total} cours</span>
+                            <span aria-hidden="true">·</span>
+                            {isModuleComplete ? (
+                              <span className="inline-flex items-center gap-1 font-medium text-[var(--success)]">
+                                <MilestoneFlagIcon size={13} animate={animateMilestone} />
+                                <span>Terminé</span>
+                              </span>
+                            ) : pct === 0 ? (
+                              <span dir="rtl" className="font-arabic text-[12px] text-[var(--muted)]">
+                                ما بديتيش
+                              </span>
+                            ) : (
+                              <span>{pct}% lu</span>
+                            )}
+                          </div>
+
+                          {counts.total > 0 && pct > 0 && (
+                            <div className="mt-2 h-[3px] w-full max-w-[320px] overflow-hidden rounded-full bg-[var(--surface-variant)]">
+                              <div
+                                className="h-full rounded-full transition-all duration-260"
+                                style={{
+                                  width: `${pct}%`,
+                                  backgroundColor: isModuleComplete
+                                    ? 'var(--success)'
+                                    : 'var(--cours)',
+                                }}
+                              />
+                            </div>
+                          )}
+                        </div>
                       </button>
-                    </div>
-                  </>
-                )}
-              </div>
-            );
-          })}
-        </div>
+
+                      <div
+                        data-no-drag="true"
+                        className="flex shrink-0 items-center gap-1"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => onPracticeModule(mod.id)}
+                          aria-label={`Exercices pour ${mod.title}`}
+                          title="Exercices de ce module"
+                          className="hidden sm:inline-flex min-h-[38px] items-center gap-1.5 rounded-[12px] px-2.5 text-xs font-medium text-[var(--exercices)] transition hover:bg-[var(--exercices-soft)] active:scale-95"
+                        >
+                          <ClipboardCheck className="h-3.5 w-3.5" strokeWidth={1.8} />
+                          <span>Exercices</span>
+                        </button>
+                        <ActionPopoverMenu
+                          menuId={`mod_${mod.id}`}
+                          ariaLabel={`Actions pour ${mod.title}`}
+                          items={buildModuleMenuItems(mod, idx)}
+                        />
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
       ) : null}
 
       {/* Floating Elevated Level-2 Card Following Pointer During Drag */}

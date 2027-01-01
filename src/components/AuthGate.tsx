@@ -27,81 +27,74 @@ export const AuthGate: React.FC<AuthGateProps> = ({
 
   return (
     <div
+      data-section="cours"
       style={{
-        paddingTop: 'max(14px, env(safe-area-inset-top))',
-        paddingBottom: 'max(18px, env(safe-area-inset-bottom))',
+        paddingTop: 'max(16px, env(safe-area-inset-top))',
+        paddingBottom: 'max(20px, env(safe-area-inset-bottom))',
       }}
-      className="relative flex min-h-dvh w-full flex-col overflow-hidden bg-[var(--bg)] px-4 sm:items-center sm:justify-center sm:px-6"
+      className="relative flex min-h-dvh w-full flex-col bg-[var(--bg)] px-4 sm:items-center sm:justify-center sm:px-6"
     >
-      {/* Animated ambient emerald & gold aurora orbs */}
-      <div className="pointer-events-none fixed inset-0 overflow-hidden" aria-hidden="true">
-        <div className="auth-orb-a absolute -top-24 -left-20 h-72 w-72 rounded-full bg-[#0A4A36]/18 blur-3xl dark:bg-[#52D4A5]/14 sm:h-96 sm:w-96" />
-        <div className="auth-orb-b absolute -right-24 bottom-8 h-72 w-72 rounded-full bg-[#D4AF6A]/22 blur-3xl dark:bg-[#DFBA72]/12 sm:h-96 sm:w-96" />
-      </div>
-
-      {/* Main layout: zero-scroll mobile thumb-first, centered card on desktop */}
-      <div className="relative z-10 flex w-full max-w-[920px] flex-1 flex-col justify-between gap-5 sm:flex-initial lg:grid lg:grid-cols-[1.12fr_0.88fr] lg:items-stretch lg:gap-6">
-        {/* Hero / Brand Showcase */}
-        <section className="hero-emerald auth-reveal-1 flex flex-col justify-between rounded-[30px] p-6 shadow-xl sm:p-8 lg:p-10">
+      {/* Main layout: calm notebook intro + pinned sign-in card */}
+      <div className="relative z-10 flex w-full max-w-[900px] flex-1 flex-col justify-between gap-6 sm:flex-initial lg:grid lg:grid-cols-[1.12fr_0.88fr] lg:items-stretch lg:gap-8">
+        {/* Notebook Introduction Panel (single subtle vertical margin ribbon) */}
+        <section className="auth-reveal-1 flex flex-col justify-between border-s-[3px] border-s-[var(--cours)] ps-5 py-2 sm:ps-7 sm:py-4 lg:py-6">
           <div>
             <div className="flex items-center gap-3.5">
               <img
                 src="/icon.svg"
                 alt="Logo Mon Cahier"
-                className="auth-emblem-float h-12 w-12 shrink-0 rounded-2xl border border-[#D4AF6A]/45 shadow-md"
+                className="h-12 w-12 shrink-0 rounded-[14px] border border-[var(--outline)] bg-[var(--surface-warm)]"
               />
               <div>
-                <h1 className="font-display text-2xl font-bold leading-none tracking-tight text-[#FFFEFA]">
+                <h1 className="font-editorial text-[26px] font-bold leading-none text-[var(--ink)]">
                   Mon Cahier
                 </h1>
-                <p className="mt-1 text-xs font-semibold tracking-wide text-[#F2D79A]">
-                  IPS1 · Étudiants UM6SS
+                <p className="mt-1 font-mono-num text-[11.5px] font-medium tracking-wide text-[var(--cours)]">
+                  IPS1 · UM6SS
                 </p>
               </div>
             </div>
 
-            <div className="auth-reveal-2 mt-5 sm:mt-7">
-              <h2 className="font-display text-[25px] font-bold leading-[1.2] tracking-tight text-[#FFFEFA] text-balance sm:text-[32px]">
-                Votre espace d’étude UM6SS, clair et hors ligne.
+            <div className="auth-reveal-2 mt-7 sm:mt-9">
+              <h2 className="font-editorial text-[28px] font-bold leading-[1.2] text-[var(--ink)] text-balance sm:text-[34px]">
+                Votre espace d’étude, calme et hors ligne.
               </h2>
-              <p className="mt-2.5 text-[13.5px] leading-relaxed text-[#E1EFE7]/90 sm:text-[15px]">
-                Plateforme conçue pour les étudiants IPS1 de l’UM6SS : modules, polycops, résumés,
-                questions QCU/QCM et examens blancs synchronisés en temps réel.
+              <p className="mt-3 max-w-md text-[14.5px] leading-relaxed text-[var(--muted)] sm:text-[15px]">
+                Cours, résumés, séries QCU/QCM et polycops prêts à imprimer — organisés comme un
+                cahier clair, accessibles même sans connexion.
               </p>
             </div>
           </div>
 
-          <div className="auth-reveal-3 mt-5 space-y-2 border-t border-white/15 pt-4 text-[13px] text-[#E1EFE7] sm:mt-7 sm:space-y-2.5 sm:pt-5 sm:text-sm">
+          <div className="auth-reveal-3 mt-7 space-y-2.5 border-t border-[var(--outline)] pt-5 text-[13.5px] text-[var(--ink)] sm:mt-9 sm:pt-6">
             <div className="flex items-center gap-2.5">
-              <BookOpen className="h-4 w-4 shrink-0 text-[#F2D79A]" />
-              <span>Polycops et résumés lisibles sans connexion</span>
+              <BookOpen className="h-4 w-4 shrink-0 text-[var(--cours)]" strokeWidth={1.8} />
+              <span>Cours et résumés lisibles hors ligne</span>
             </div>
             <div className="flex items-center gap-2.5">
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-[#F2D79A]" />
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--exercices)]" strokeWidth={1.8} />
               <span>Corrections FR & astuces en arabe (RTL)</span>
             </div>
             <div className="flex items-center gap-2.5">
-              <ShieldCheck className="h-4 w-4 shrink-0 text-[#F2D79A]" />
-              <span>Progression et notes /20 synchronisées</span>
+              <ShieldCheck className="h-4 w-4 shrink-0 text-[var(--polycop)]" strokeWidth={1.8} />
+              <span>Progression et polycops A4 prêts à imprimer</span>
             </div>
           </div>
         </section>
 
-        {/* Sign-In Card — pinned right at the thumb on mobile */}
-        <section className="liquid-sheet auth-reveal-4 relative mt-auto flex flex-col justify-center overflow-hidden rounded-[30px] p-5 sm:mt-0 sm:p-8 lg:justify-between lg:p-9">
-          <div className="liquid-sheet-sheen pointer-events-none absolute inset-0" aria-hidden="true" />
-
-          <div className="relative z-10">
-            <h3 className="font-display text-lg font-bold text-[var(--ink)] sm:text-xl">
+        {/* Sign-In Card — single calm hero paper card */}
+        <section className="mc-card-hero auth-reveal-4 mt-auto flex flex-col justify-center p-6 sm:mt-0 sm:p-8 lg:justify-between lg:p-9">
+          <div>
+            <h3 className="font-editorial text-[22px] font-bold text-[var(--ink)]">
               Connexion étudiant
             </h3>
-            <p className="mt-1 text-[13px] leading-snug text-[var(--muted)] sm:mt-2 sm:text-sm sm:leading-relaxed">
-              Accédez à vos cours et exercices UM6SS avec votre compte Google.
+            <p className="mt-1.5 text-[13.5px] leading-relaxed text-[var(--muted)]">
+              Connectez-vous avec votre compte Google pour retrouver vos cours et votre progression.
             </p>
 
             {!isOnline && (
-              <div className="mt-3 flex items-center gap-2 rounded-2xl border border-[var(--warning)]/35 bg-[var(--warning-soft)] px-3.5 py-2.5 text-xs font-medium text-[var(--warning)]">
-                <WifiOff className="h-4 w-4 shrink-0" />
+              <div className="mt-4 flex items-center gap-2.5 rounded-[14px] border border-[var(--warning)]/35 bg-[var(--warning-soft)] px-3.5 py-2.5 text-xs font-medium text-[var(--warning)]">
+                <WifiOff className="h-4 w-4 shrink-0" strokeWidth={1.8} />
                 <span>Internet requis pour la première connexion.</span>
               </div>
             )}
@@ -109,21 +102,21 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             {error && (
               <div
                 role="alert"
-                className="mt-3 rounded-2xl border border-[var(--danger)]/35 bg-[var(--danger-soft)] px-3.5 py-2.5 text-xs font-medium text-[var(--danger)] sm:text-sm"
+                className="mt-4 rounded-[14px] border border-[var(--mistake)]/35 bg-[var(--mistake-soft)] px-3.5 py-2.5 text-xs font-medium text-[var(--mistake)] sm:text-sm"
               >
                 {error}
               </div>
             )}
 
-            {/* Big thumb-friendly Google Sign-In button */}
+            {/* Single clear thumb-friendly Google Sign-In button */}
             <button
               type="button"
               onClick={onSignIn}
               disabled={loading}
-              className="mt-4 flex min-h-[56px] w-full items-center justify-center gap-3 rounded-2xl border border-[var(--outline)] bg-[var(--surface)] px-5 py-3.5 text-[15px] font-bold text-[var(--ink)] shadow-md transition duration-150 hover:border-[var(--gold)] hover:shadow-lg active:scale-[0.98] disabled:opacity-60 sm:mt-6"
+              className="mc-press mt-6 flex min-h-[52px] w-full items-center justify-center gap-3 rounded-[14px] border border-[var(--outline)] bg-[var(--surface)] px-5 py-3 text-[15px] font-semibold text-[var(--ink)] transition-colors hover:border-[var(--cours)] hover:bg-[var(--surface-variant)]/50 disabled:opacity-55"
             >
               {loading ? (
-                <TriSpinLoader size={20} className="text-[var(--primary)]" />
+                <TriSpinLoader size={20} className="text-[var(--cours)]" />
               ) : (
                 <svg className="h-5 w-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                   <path
@@ -148,25 +141,25 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             </button>
           </div>
 
-          <div className="relative z-10 mt-3.5 lg:mt-6 lg:border-t lg:border-[var(--outline-soft)] lg:pt-4">
+          <div className="mt-5 border-t border-[var(--outline)] pt-4 lg:mt-8">
             {!pwa.isInstalled && (pwa.isInstallable || pwa.isIOS) && (
               <button
                 type="button"
                 onClick={() => (pwa.isInstallable ? void pwa.install() : setShowIOS(true))}
-                className="mb-2 flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl border border-[var(--gold)]/55 bg-[var(--gold-soft)] px-4 py-2 text-xs font-semibold text-[var(--gold-ink)] transition active:scale-[0.98] hover:opacity-92 sm:text-sm"
+                className="mc-btn-secondary mb-3 w-full text-xs text-[var(--cours)] sm:text-sm"
               >
                 {pwa.isInstallable ? (
                   <InstallMotionIcon size={16} status="idle" />
                 ) : (
-                  <Smartphone className="h-4 w-4" />
+                  <Smartphone className="h-4 w-4" strokeWidth={1.8} />
                 )}
                 <span>
                   {pwa.isInstallable ? 'Installer l’application' : 'Installer sur iPhone / iPad'}
                 </span>
               </button>
             )}
-            <p className="text-center text-[11px] text-[var(--subtle)]">
-              Connexion sécurisée via Google · Étudiants UM6SS uniquement
+            <p className="text-center text-[11.5px] text-[var(--muted)]">
+              Connexion sécurisée via Google · Étudiants UM6SS
             </p>
           </div>
         </section>

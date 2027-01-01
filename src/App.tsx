@@ -1476,9 +1476,14 @@ function MonCahierApp() {
   if (!authReady) {
     return (
       <div className="flex min-h-dvh items-center justify-center bg-[var(--bg)]">
-        <div className="flex flex-col items-center gap-4">
-          <img src="/icon.svg" alt="Mon Cahier" className="h-14 w-14 rounded-2xl shadow-md" />
-          <TriSpinLoader size={26} className="text-[var(--primary)]" />
+        <div className="flex flex-col items-center gap-3.5">
+          <img
+            src="/icon.svg"
+            alt="Mon Cahier"
+            className="h-14 w-14 rounded-[16px] border border-[var(--outline)]"
+          />
+          <p className="font-editorial text-xl font-bold text-[var(--ink)]">Mon Cahier</p>
+          <TriSpinLoader size={22} className="text-[var(--cours)]" />
         </div>
       </div>
     );
@@ -1653,16 +1658,16 @@ function MonCahierApp() {
         {loadErrors.length > 0 && (
           <div
             role="alert"
-            className="mb-4 flex flex-col gap-2 rounded-2xl border border-[var(--danger)]/40 bg-[var(--danger-soft)] px-4 py-3 text-xs text-[var(--danger)] sm:flex-row sm:items-center sm:justify-between"
+            className="mb-4 flex flex-col gap-2.5 rounded-[16px] border border-[var(--mistake)]/35 bg-[var(--mistake-soft)] px-4 py-3 text-xs text-[var(--mistake)] sm:flex-row sm:items-center sm:justify-between"
           >
             <div className="min-w-0">
-              <p className="font-bold">Impossible de charger certains contenus</p>
+              <p className="font-semibold">Impossible de charger certains contenus</p>
               <p className="mt-0.5 break-words opacity-90">{loadErrors.join(' · ')}</p>
             </div>
             <button
               type="button"
               onClick={() => void loadStudyData(user, true)}
-              className="min-h-[38px] shrink-0 rounded-xl bg-[var(--danger)] px-3.5 text-xs font-semibold text-white transition hover:opacity-90"
+              className="mc-press min-h-[38px] shrink-0 rounded-[12px] bg-[var(--mistake)] px-3.5 text-xs font-semibold text-white transition hover:opacity-90 dark:text-[#171012]"
             >
               Réessayer
             </button>
@@ -1757,14 +1762,14 @@ function MonCahierApp() {
             />
           )
         ) : (dataLoading || !hasHydrated) && modules.length === 0 ? (
-          <div className="space-y-4">
-            <div className="flex items-center gap-2.5 px-1 text-sm font-semibold text-[var(--muted)]">
-              <TriSpinLoader size={18} className="text-[var(--primary)]" />
+          <div className="space-y-4 mc-animate-in">
+            <div className="flex items-center gap-2.5 px-1 text-sm font-medium text-[var(--muted)]">
+              <TriSpinLoader size={18} className="text-[var(--accent)]" />
               <span>Chargement de vos cours…</span>
             </div>
-            <div className="h-40 animate-pulse rounded-[26px] bg-[var(--surface-variant)]" />
-            <div className="h-22 animate-pulse rounded-[22px] bg-[var(--surface)]" />
-            <div className="h-22 animate-pulse rounded-[22px] bg-[var(--surface)]" />
+            <div className="mc-skeleton h-36 rounded-[24px]" />
+            <div className="mc-skeleton h-20 rounded-[18px]" />
+            <div className="mc-skeleton h-20 rounded-[18px]" />
           </div>
         ) : activeTab === 'qcm' ? (
           <QcmHubView

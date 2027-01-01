@@ -367,177 +367,155 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
     });
   };
 
-  const difficultyBadgeClass = (diff: Difficulty) =>
-    diff === 'Facile'
-      ? 'bg-[var(--success-soft)] text-[var(--success)]'
-      : diff === 'Difficile'
-      ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
-      : 'bg-[var(--warning-soft)] text-[var(--warning)]';
-
   return (
-    <div className="space-y-5 mc-animate-in">
-      {/* Header Row */}
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="font-editorial text-[28px] sm:text-[34px] font-bold leading-tight text-[var(--ink)]">
+    <div className="space-y-6 mc-animate-in">
+      {/* Header Row — Serif title + quiet inline stats (no heavy emerald banner) */}
+      <header className="flex flex-wrap items-end justify-between gap-3 pt-1">
+        <div className="min-w-0">
+          <h1 className="font-editorial text-[30px] sm:text-[36px] font-bold leading-tight text-[var(--ink)]">
             {exams.length > 0 ? 'Exercices & Examens' : 'Exercices'}
           </h1>
           <p className="mt-1 text-sm text-[var(--muted)]">
-            {exams.length > 0
-              ? 'Entraînement personnalisé, séries prêtes et examens blancs corrigés.'
-              : 'Entraînement personnalisé par module ou séries prêtes à commencer.'}
+            {effectiveSubTab === 'modules'
+              ? 'QCU : 1 bonne réponse · QCM : plusieurs bonnes réponses.'
+              : 'Simulez les conditions réelles avec chronomètre et note sur /20.'}
           </p>
         </div>
-      </div>
+        <p className="text-xs font-medium text-[var(--subtle)] tabular-nums shrink-0">
+          <span className="font-mono-num font-semibold text-[var(--exercices)]">{allSeries.length}</span>{' '}
+          {allSeries.length > 1 ? 'séries prêtes' : 'série prête'}
+          {exams.length > 0 && (
+            <>
+              {' · '}
+              <span className="font-mono-num font-semibold text-[var(--ink)]">{exams.length}</span>{' '}
+              {exams.length > 1 ? 'examens' : 'examen'}
+            </>
+          )}
+          {' · '}
+          <span className="font-mono-num font-semibold text-[var(--ink)]">
+            {totalQuestionsCoveredInSeries}
+          </span>{' '}
+          questions
+        </p>
+      </header>
 
       {/* Segmented Switcher ONLY when at least 1 exam exists */}
       {exams.length > 0 && (
-        <div className="grid grid-cols-2 gap-1.5 rounded-[22px] border border-[var(--outline-soft)] bg-[var(--surface-variant)]/75 p-1.5">
+        <div className="grid grid-cols-2 gap-1 rounded-[16px] border border-[var(--outline)] bg-[var(--surface-variant)]/70 p-1">
           <button
             type="button"
             onClick={() => setSubTab('modules')}
             aria-pressed={effectiveSubTab === 'modules'}
-            className={`flex min-h-[46px] items-center justify-center gap-2 rounded-[16px] text-sm font-semibold transition ${
+            className={`flex min-h-[44px] items-center justify-center gap-2 rounded-[12px] text-sm font-semibold transition ${
               effectiveSubTab === 'modules'
-                ? 'bg-[var(--surface)] text-[var(--primary)] shadow-sm'
+                ? 'bg-[var(--surface)] text-[var(--exercices)] shadow-sm'
                 : 'text-[var(--subtle)] hover:text-[var(--ink)]'
             }`}
           >
-            <ListChecks className="h-4 w-4" />
+            <ListChecks className="h-4 w-4" strokeWidth={1.8} />
             <span className="tabular-nums">Entraînement ({modules.length})</span>
           </button>
           <button
             type="button"
             onClick={() => setSubTab('exams')}
             aria-pressed={effectiveSubTab === 'exams'}
-            className={`flex min-h-[46px] items-center justify-center gap-2 rounded-[16px] text-sm font-semibold transition ${
+            className={`flex min-h-[44px] items-center justify-center gap-2 rounded-[12px] text-sm font-semibold transition ${
               effectiveSubTab === 'exams'
-                ? 'bg-[var(--surface)] text-[var(--primary)] shadow-sm'
+                ? 'bg-[var(--surface)] text-[var(--exercices)] shadow-sm'
                 : 'text-[var(--subtle)] hover:text-[var(--ink)]'
             }`}
           >
-            <GraduationCap className="h-4 w-4" />
+            <GraduationCap className="h-4 w-4" strokeWidth={1.8} />
             <span className="tabular-nums">Examens ({exams.length})</span>
           </button>
         </div>
       )}
 
-      {/* Compact Summary Strip (strictly "questions", zero Admin label for anyone) */}
-      <section className="hero-emerald rounded-[20px] px-4 py-3 sm:px-5 sm:py-3.5 shadow-sm">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0">
-            <h2 className="font-editorial text-lg font-bold text-[#FFFEFA] sm:text-xl">
-              {effectiveSubTab === 'modules' ? 'Entraînement & Séries' : 'Examens blancs'}
-            </h2>
-            <p className="text-xs text-[#E1EFE7]/85">
-              {effectiveSubTab === 'modules'
-                ? 'QCU : 1 bonne réponse · QCM : plusieurs bonnes réponses.'
-                : 'Simulez les conditions réelles avec chronomètre et note sur /20.'}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-medium text-[#E4F1EC] tabular-nums shrink-0">
-            <span>
-              <strong className="font-mono-num text-sm font-bold text-[#F2D79A]">
-                {allSeries.length}
-              </strong>{' '}
-              {allSeries.length > 1 ? 'séries prêtes' : 'série prête'}
-            </span>
-            {exams.length > 0 && (
-              <>
-                <span aria-hidden="true" className="opacity-50">
-                  ·
-                </span>
-                <span>
-                  <strong className="font-mono-num text-sm font-bold text-[#FFFEFA]">
-                    {exams.length}
-                  </strong>{' '}
-                  {exams.length > 1 ? 'examens' : 'examen'}
-                </span>
-              </>
-            )}
-            <span>
-              <span aria-hidden="true" className="me-3 opacity-50">
-                ·
-              </span>
-              <strong className="font-mono-num text-sm font-bold text-[#52E588]">
-                {totalQuestionsCoveredInSeries}
-              </strong>{' '}
-              questions disponibles
-            </span>
-          </div>
-        </div>
-      </section>
-
-      {/* Unified Search */}
-      {onSelectSearchTarget && (
-        <GlobalSearchBar
-          modules={modules}
-          lessons={lessons}
-          quizzes={quizzes}
-          recentItems={recentItems}
-          onSelectTarget={onSelectSearchTarget}
-        />
-      )}
-
-      {/* Mistakes Bank & Quick 1-Tap Review Strip */}
-      {(onReviewMistakes || onQuickReview) && (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {onReviewMistakes && (
-            <div className="mc-card flex items-center justify-between gap-3 rounded-[20px] px-4 py-3.5">
-              <div className="min-w-0">
-                <p className="text-xs font-bold text-[var(--subtle)] uppercase tracking-wide">
+      {/* Mes erreurs (Focal Hero Card when mistakes exist) — Signature handwritten margin note ONCE */}
+      {onReviewMistakes && (
+        <section
+          className={`relative ${
+            mistakeCount > 0
+              ? 'mc-card-hero border-l-[3.5px] border-l-[var(--mistake)] px-5 py-4.5 sm:px-6'
+              : 'mc-card px-5 py-3.5'
+          }`}
+        >
+          <div className="flex flex-col gap-3.5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+                <p
+                  className={`text-xs font-semibold tracking-wide ${
+                    mistakeCount > 0 ? 'text-[var(--mistake)]' : 'text-[var(--subtle)]'
+                  }`}
+                >
                   Mes erreurs
                 </p>
-                {mistakeCount > 0 ? (
-                  <p className="mt-0.5 text-sm font-bold text-[var(--ink)] tabular-nums">
-                    {mistakeCount} question{mistakeCount > 1 ? 's' : ''} à revoir
-                  </p>
-                ) : (
-                  <p className="mt-0.5 text-sm font-semibold text-[var(--success)]">
-                    Aucune erreur enregistrée — bravo !
-                  </p>
+                {mistakeCount > 0 && (
+                  <span
+                    dir="rtl"
+                    className="font-hand text-[15px] text-[var(--mistake)] -rotate-2 inline-block select-none"
+                  >
+                    هادي خاصها مراجعة
+                  </span>
                 )}
               </div>
-              {mistakeCount > 0 && (
-                <button
-                  type="button"
-                  onClick={onReviewMistakes}
-                  className="inline-flex min-h-[40px] shrink-0 items-center justify-center rounded-xl bg-[var(--danger)] px-3.5 text-xs font-bold text-white transition active:scale-95"
-                >
-                  Réviser
-                </button>
+              {mistakeCount > 0 ? (
+                <p className="mt-1 font-editorial text-[20px] sm:text-[22px] font-bold leading-snug text-[var(--ink)] tabular-nums">
+                  {mistakeCount} question{mistakeCount > 1 ? 's' : ''} à revoir
+                </p>
+              ) : (
+                <p className="mt-0.5 text-sm font-medium text-[var(--success)]">
+                  Aucune erreur enregistrée — bravo !
+                </p>
               )}
             </div>
-          )}
 
-          {onQuickReview && (
-            <div className="mc-card flex items-center justify-between gap-3 rounded-[20px] px-4 py-3.5">
-              <div className="min-w-0">
-                <p className="text-xs font-bold text-[var(--subtle)] uppercase tracking-wide">
-                  Révision rapide
-                </p>
-                <p className="mt-0.5 text-sm font-semibold text-[var(--ink)]">
-                  Série ciblée de 20 questions
-                </p>
-              </div>
+            {mistakeCount > 0 && (
               <button
                 type="button"
-                onClick={onQuickReview}
-                className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl bg-[var(--primary)] px-3.5 text-xs font-bold text-[var(--on-primary)] transition active:scale-95"
+                onClick={onReviewMistakes}
+                className="inline-flex min-h-[52px] shrink-0 items-center justify-center rounded-[14px] bg-[var(--mistake)] px-6 text-[15px] font-semibold text-white transition hover:opacity-92 active:scale-[0.98]"
               >
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>Lancer</span>
+                Réviser ({mistakeCount})
               </button>
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        </section>
       )}
+
+      {/* Unified Search + quiet 1-tap Révision rapide link */}
+      <div className="space-y-2.5">
+        {onSelectSearchTarget && (
+          <GlobalSearchBar
+            modules={modules}
+            lessons={lessons}
+            quizzes={quizzes}
+            recentItems={recentItems}
+            onSelectTarget={onSelectSearchTarget}
+          />
+        )}
+
+        {onQuickReview && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs">
+            <span className="text-[var(--muted)]">
+              Révision rapide — série ciblée de 20 questions
+            </span>
+            <button
+              type="button"
+              onClick={onQuickReview}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[10px] px-2.5 font-semibold text-[var(--exercices)] transition hover:bg-[var(--exercices-soft)] active:scale-[0.98]"
+            >
+              <Sparkles className="h-3.5 w-3.5" strokeWidth={1.8} />
+              <span>Lancer</span>
+            </button>
+          </div>
+        )}
+      </div>
 
       {launcherError && (
         <div
           role="alert"
-          className="rounded-2xl border border-[var(--warning)]/40 bg-[var(--warning-soft)] px-4 py-3 text-sm font-medium text-[var(--warning)]"
+          className="rounded-[14px] border border-[var(--warning)]/35 bg-[var(--warning-soft)] px-4 py-3 text-sm font-medium text-[var(--warning)]"
         >
           {launcherError}
         </div>
@@ -547,12 +525,12 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
         <>
           {/* 1. Entraînement personnalisé */}
           <section className="space-y-3">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:items-end sm:justify-between">
               <div>
-                <h3 className="font-display text-base font-bold text-[var(--ink)]">
+                <h2 className="font-editorial text-[20px] font-bold text-[var(--ink)]">
                   Entraînement personnalisé
-                </h3>
-                <p className="text-xs text-[var(--subtle)]">
+                </h2>
+                <p className="mt-0.5 text-xs text-[var(--muted)]">
                   Choisissez le module, le cours, le nombre et le type de questions.
                 </p>
               </div>
@@ -560,18 +538,22 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
                 type="button"
                 onClick={() => onOpenBuilder()}
                 disabled={validQuestions.length === 0}
-                className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-2xl bg-[var(--primary)] px-4 text-xs font-bold text-[var(--on-primary)] shadow-sm transition active:scale-[0.985] hover:opacity-93 disabled:opacity-45 whitespace-nowrap sm:text-sm"
+                className={
+                  mistakeCount > 0
+                    ? 'mc-btn-secondary shrink-0 whitespace-nowrap'
+                    : 'mc-btn-primary shrink-0 whitespace-nowrap'
+                }
               >
                 Créer un entraînement
               </button>
             </div>
 
             {modules.length === 0 ? (
-              <div className="mc-card rounded-3xl p-8 text-center text-sm text-[var(--subtle)]">
+              <div className="mc-card p-8 text-center text-sm text-[var(--subtle)]">
                 Aucun module disponible pour le moment.
               </div>
             ) : (
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              <div className="overflow-hidden rounded-[18px] border border-[var(--outline)] bg-[var(--surface)] divide-y divide-[var(--outline)]">
                 {modules.map((mod) => {
                   const qCount = moduleStats.qCounts.get(mod.id) || 0;
                   const sCount = moduleStats.seriesCountByModule.get(mod.id) || 0;
@@ -588,9 +570,9 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
                       <div
                         key={mod.id}
                         aria-disabled="true"
-                        className="flex min-h-[88px] w-full cursor-not-allowed items-center gap-3.5 rounded-[22px] border border-dashed border-[var(--outline)] bg-[var(--surface)]/55 p-4 text-start opacity-70"
+                        className="flex min-h-[78px] w-full cursor-not-allowed items-center gap-3.5 bg-[var(--surface-warm)]/60 px-4 py-3.5 text-start opacity-65 sm:px-5"
                       >
-                        <div className="opacity-65">
+                        <div className="opacity-55 shrink-0">
                           <ModuleArtwork
                             artworkKey={mod.artworkKey}
                             code={mod.code}
@@ -599,12 +581,12 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
                           />
                         </div>
                         <div className="min-w-0 flex-1">
-                          <h4 className="font-display text-[15px] font-bold leading-snug text-[var(--muted)] break-words">
+                          <h3 className="text-[15px] font-semibold leading-snug text-[var(--muted)] break-words">
                             {mod.title}
-                          </h4>
-                          <span className="mt-1.5 inline-flex items-center rounded-lg bg-[var(--surface-variant)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--subtle)]">
+                          </h3>
+                          <p className="mt-0.5 text-xs text-[var(--subtle)]">
                             Aucune question pour le moment
-                          </span>
+                          </p>
                         </div>
                       </div>
                     );
@@ -615,7 +597,7 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
                       key={mod.id}
                       type="button"
                       onClick={() => onOpenBuilder({ moduleId: mod.id })}
-                      className="mc-card mc-card-hover flex min-h-[96px] w-full items-center gap-3.5 rounded-[22px] p-4 text-start"
+                      className="flex min-h-[82px] w-full items-center gap-3.5 px-4 py-3.5 text-start transition hover:bg-[var(--surface-warm)] active:bg-[var(--surface-variant)]/50 sm:px-5"
                     >
                       <ModuleArtwork
                         artworkKey={mod.artworkKey}
@@ -624,25 +606,21 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
                         size="sm"
                       />
                       <div className="min-w-0 flex-1">
-                        <h4 className="font-display text-[15px] font-bold leading-snug text-[var(--ink)] break-words">
+                        <h3 className="text-[15px] font-semibold leading-snug text-[var(--ink)] break-words">
                           {mod.title}
-                        </h4>
-                        <p className="mt-1 text-xs font-medium text-[var(--muted)] tabular-nums">
+                        </h3>
+                        <p className="mt-0.5 text-xs text-[var(--muted)] tabular-nums">
                           {sCount} série{sCount > 1 ? 's' : ''} · {qCount} question{qCount > 1 ? 's' : ''}
+                          {breakdown ? ` · ${breakdown}` : ''}
                         </p>
-                        {breakdown && (
-                          <p className="mt-0.5 font-mono-num text-[11px] text-[var(--subtle)] tabular-nums">
-                            {breakdown}
-                          </p>
-                        )}
                         <p
-                          className={`mt-1 text-[11.5px] font-semibold tabular-nums ${
+                          className={`mt-1 text-xs font-medium tabular-nums ${
                             lastAtt
                               ? lastPct !== null && lastPct >= 60
                                 ? 'text-[var(--success)]'
                                 : lastPct !== null && lastPct >= 40
                                 ? 'text-[var(--warning)]'
-                                : 'text-[var(--danger)]'
+                                : 'text-[var(--mistake)]'
                               : 'text-[var(--subtle)]'
                           }`}
                         >
@@ -651,9 +629,10 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
                             : 'Pas encore de tentative'}
                         </p>
                       </div>
-                      <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--primary)]/10 text-[var(--primary)]">
-                        <ChevronRight className="h-5 w-5 rtl:rotate-180" />
-                      </span>
+                      <ChevronRight
+                        className="h-4.5 w-4.5 shrink-0 text-[var(--exercices)] rtl:rotate-180"
+                        strokeWidth={1.8}
+                      />
                     </button>
                   );
                 })}
@@ -663,36 +642,37 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
 
           {/* 2. Séries prêtes with Module, Difficulty & Search filters */}
           {allSeries.length > 0 && (
-            <section className="space-y-3 pt-1">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="flex items-start gap-2">
-                  <BookOpen className="mt-0.5 h-5 w-5 shrink-0 text-[var(--primary)]" />
+            <section className="space-y-3.5 pt-2">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <BookOpen className="h-4.5 w-4.5 shrink-0 text-[var(--exercices)]" strokeWidth={1.8} />
                   <div>
-                    <h3 className="font-display text-base font-bold text-[var(--ink)]">
+                    <h2 className="font-editorial text-[20px] font-bold text-[var(--ink)]">
                       Séries prêtes
-                    </h3>
-                    <p className="text-xs text-[var(--subtle)]">
+                    </h2>
+                    <p className="text-xs text-[var(--muted)]">
                       Toutes les questions réparties sans perte ni doublon.
                     </p>
                   </div>
                 </div>
-                <span className="font-mono-num text-xs font-bold text-[var(--primary)] tabular-nums">
+                <span className="font-mono-num text-xs font-semibold text-[var(--exercices)] tabular-nums">
                   {filteredSeries.length} / {allSeries.length} série{allSeries.length > 1 ? 's' : ''}
                 </span>
               </div>
 
-              {/* Filter Toolbar */}
-              <div className="mc-card grid grid-cols-1 gap-2.5 rounded-2xl p-3 sm:grid-cols-12 sm:items-end">
+              {/* Quiet Hairline Filter Toolbar */}
+              <div className="mc-card grid grid-cols-1 gap-2.5 p-3.5 sm:grid-cols-12 sm:items-end">
                 <div className="sm:col-span-5">
                   <label
                     htmlFor="series-search"
-                    className="mb-1 block text-[11px] font-semibold text-[var(--subtle)]"
+                    className="mb-1 block text-[11px] font-medium text-[var(--subtle)]"
                   >
                     Recherche
                   </label>
                   <div className="relative">
                     <Search
                       className="pointer-events-none absolute top-1/2 start-3 h-4 w-4 -translate-y-1/2 text-[var(--subtle)]"
+                      strokeWidth={1.8}
                       aria-hidden="true"
                     />
                     <input
@@ -701,7 +681,7 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
                       value={seriesSearch}
                       onChange={(e) => setSeriesSearch(e.target.value)}
                       placeholder="Rechercher une série…"
-                      className="min-h-[42px] w-full rounded-xl border border-[var(--outline)] bg-[var(--bg)] pe-9 ps-9 text-sm text-[var(--ink)] placeholder:text-[var(--subtle)] outline-none focus:border-[var(--primary)]"
+                      className="min-h-[42px] w-full rounded-[12px] border border-[var(--outline)] bg-[var(--bg)] pe-9 ps-9 text-sm text-[var(--ink)] placeholder:text-[var(--subtle)] outline-none transition focus:border-[var(--exercices)]"
                     />
                     {seriesSearch && (
                       <button
@@ -710,7 +690,7 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
                         aria-label="Effacer la recherche"
                         className="absolute top-1/2 end-1.5 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-[var(--subtle)] hover:text-[var(--ink)]"
                       >
-                        <X className="h-3.5 w-3.5" />
+                        <X className="h-3.5 w-3.5" strokeWidth={1.8} />
                       </button>
                     )}
                   </div>
@@ -719,7 +699,7 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
                 <div className="sm:col-span-4">
                   <label
                     htmlFor="series-module-filter"
-                    className="mb-1 block text-[11px] font-semibold text-[var(--subtle)]"
+                    className="mb-1 block text-[11px] font-medium text-[var(--subtle)]"
                   >
                     Module
                   </label>
@@ -727,7 +707,7 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
                     id="series-module-filter"
                     value={seriesModuleFilter}
                     onChange={(e) => setSeriesModuleFilter(e.target.value)}
-                    className="min-h-[42px] w-full rounded-xl border border-[var(--outline)] bg-[var(--bg)] px-3 text-sm font-medium text-[var(--ink)] outline-none focus:border-[var(--primary)]"
+                    className="min-h-[42px] w-full rounded-[12px] border border-[var(--outline)] bg-[var(--bg)] px-3 text-sm font-medium text-[var(--ink)] outline-none transition focus:border-[var(--exercices)]"
                   >
                     <option value="all">Tous les modules</option>
                     {modules
@@ -743,7 +723,7 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
                 <div className="sm:col-span-3">
                   <label
                     htmlFor="series-diff-filter"
-                    className="mb-1 block text-[11px] font-semibold text-[var(--subtle)]"
+                    className="mb-1 block text-[11px] font-medium text-[var(--subtle)]"
                   >
                     Difficulté
                   </label>
@@ -751,7 +731,7 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
                     id="series-diff-filter"
                     value={seriesDiffFilter}
                     onChange={(e) => setSeriesDiffFilter(e.target.value)}
-                    className="min-h-[42px] w-full rounded-xl border border-[var(--outline)] bg-[var(--bg)] px-3 text-sm font-medium text-[var(--ink)] outline-none focus:border-[var(--primary)]"
+                    className="min-h-[42px] w-full rounded-[12px] border border-[var(--outline)] bg-[var(--bg)] px-3 text-sm font-medium text-[var(--ink)] outline-none transition focus:border-[var(--exercices)]"
                   >
                     <option value="all">Toutes</option>
                     <option value="Facile">Facile</option>
@@ -765,9 +745,9 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
                     <button
                       type="button"
                       onClick={resetSeriesFilters}
-                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold text-[var(--primary)] hover:bg-[var(--primary-soft)]"
+                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-[10px] px-2.5 text-xs font-semibold text-[var(--exercices)] hover:bg-[var(--exercices-soft)]"
                     >
-                      <RotateCcw className="h-3.5 w-3.5" />
+                      <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.8} />
                       <span>Réinitialiser les filtres</span>
                     </button>
                   </div>
@@ -775,16 +755,16 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
               </div>
 
               {filteredSeries.length === 0 ? (
-                <div className="mc-card rounded-2xl p-8 text-center">
+                <div className="mc-card p-8 text-center">
                   <p className="text-sm font-semibold text-[var(--ink)]">
                     Aucune série ne correspond à vos filtres.
                   </p>
                   <button
                     type="button"
                     onClick={resetSeriesFilters}
-                    className="mt-3 inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[var(--primary)] px-4 text-xs font-bold text-[var(--on-primary)]"
+                    className="mc-btn-secondary mt-3"
                   >
-                    <RotateCcw className="h-3.5 w-3.5" />
+                    <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.8} />
                     <span>Réinitialiser les filtres</span>
                   </button>
                 </div>
@@ -802,54 +782,63 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
                       metaParts.push(quiz.lessonTitle);
                     }
 
+                    const diffTextClass =
+                      quiz.derivedDifficulty === 'Facile'
+                        ? 'text-[var(--success)]'
+                        : quiz.derivedDifficulty === 'Difficile'
+                        ? 'text-[var(--mistake)]'
+                        : 'text-[var(--warning)]';
+
                     return (
                       <button
                         key={quiz.id}
                         type="button"
                         onClick={() => handleLaunchSavedQuiz(quiz)}
-                        className="mc-card mc-card-hover flex h-full flex-col justify-between rounded-[22px] p-4 text-start"
+                        className="mc-card mc-card-hover flex h-full flex-col justify-between p-4 text-start"
                       >
                         <div>
                           {metaParts.length > 0 && (
-                            <p className="line-clamp-2 text-xs leading-snug text-[var(--subtle)]">
+                            <p className="line-clamp-1 text-xs text-[var(--subtle)]">
                               {metaParts.join(' · ')}
                             </p>
                           )}
-                          <h4 className="mt-1 font-display text-[15px] font-bold leading-snug text-[var(--ink)] break-words">
+                          <h3 className="mt-1 text-[15px] font-semibold leading-snug text-[var(--ink)] break-words">
                             {quiz.title}
-                          </h4>
-                          <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+                          </h3>
+                          {/* Calm unboxed dot-separated metadata instead of pill soup */}
+                          <p className="mt-2 text-xs text-[var(--muted)] tabular-nums">
                             {quiz.derivedType && (
-                              <span className="rounded-md bg-[var(--primary-soft)] px-2 py-0.5 text-[var(--primary)]">
+                              <span className="font-semibold text-[var(--exercices)]">
                                 {quiz.derivedType}
                               </span>
                             )}
+                            {quiz.derivedType && quiz.derivedDifficulty && ' · '}
                             {quiz.derivedDifficulty && (
-                              <span
-                                className={`rounded-md px-2 py-0.5 ${difficultyBadgeClass(
-                                  quiz.derivedDifficulty
-                                )}`}
-                              >
+                              <span className={`font-semibold ${diffTextClass}`}>
                                 {quiz.derivedDifficulty}
                               </span>
                             )}
-                            <span className="rounded-md bg-[var(--surface-variant)] px-2 py-0.5 font-mono-num text-[var(--muted)] tabular-nums">
+                            {(quiz.derivedType || quiz.derivedDifficulty) && ' · '}
+                            <span className="font-mono-num">
                               {quiz.resolvedQuestions.length} question
                               {quiz.resolvedQuestions.length > 1 ? 's' : ''}
                             </span>
-                          </div>
+                          </p>
                           {lastAtt && (
-                            <p className="mt-2 text-[11.5px] font-semibold text-[var(--muted)] tabular-nums">
-                              Dernière note : {formatMoroccanGrade(lastAtt.score, lastAtt.total)}
+                            <p className="mt-1.5 text-xs font-medium text-[var(--muted)] tabular-nums">
+                              Dernière note :{' '}
+                              <span className="font-mono-num text-[var(--ink)]">
+                                {formatMoroccanGrade(lastAtt.score, lastAtt.total)}
+                              </span>
                               {lastDate ? ` · ${lastDate}` : ''}
                             </p>
                           )}
                         </div>
-                        <div className="mt-3.5 flex items-center justify-between border-t border-[var(--outline-soft)] pt-2.5 text-xs">
+                        <div className="mt-3.5 flex items-center justify-between border-t border-[var(--outline)] pt-2.5 text-xs">
                           <span className="text-[var(--subtle)]">
                             {lastAtt ? 'Déjà réalisée' : 'Pas encore faite'}
                           </span>
-                          <span className="font-bold text-[var(--primary)]">Ouvrir →</span>
+                          <span className="font-semibold text-[var(--exercices)]">Ouvrir →</span>
                         </div>
                       </button>
                     );
@@ -863,13 +852,13 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
         /* Exams Tab (shown only when exams.length > 0) */
         <section className="space-y-3">
           <div className="flex items-center gap-2">
-            <Trophy className="h-5 w-5 text-[var(--gold)]" />
-            <h3 className="font-display text-base font-bold text-[var(--ink)]">
+            <Trophy className="h-4.5 w-4.5 text-[var(--gold)]" strokeWidth={1.8} />
+            <h2 className="font-editorial text-[20px] font-bold text-[var(--ink)]">
               Examens blancs disponibles
-            </h3>
+            </h2>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
             {exams.map((exam) => {
               const remainingSec =
                 typeof exam.scheduledAtMs === 'number' && exam.scheduledAtMs > nowMs
@@ -878,7 +867,7 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
               return (
                 <div
                   key={exam.id}
-                  className="mc-card mc-card-hover flex flex-col justify-between rounded-[24px] p-5"
+                  className="mc-card flex flex-col justify-between p-5"
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2 text-xs text-[var(--subtle)]">
@@ -887,12 +876,12 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
                         {exam.durationMinutes} min · {exam.questionCount} questions
                       </span>
                     </div>
-                    <h4 className="mt-2 font-display text-base font-bold text-[var(--ink)]">
+                    <h3 className="mt-2 text-base font-bold text-[var(--ink)]">
                       {exam.title}
-                    </h4>
+                    </h3>
                     {remainingSec > 0 && (
-                      <p className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-[var(--gold-soft)] px-2.5 py-1 font-mono-num text-xs font-semibold text-[var(--gold-ink)] tabular-nums">
-                        <Clock className="h-3.5 w-3.5" />
+                      <p className="mt-2 inline-flex items-center gap-1.5 rounded-[10px] bg-[var(--gold-soft)] px-2.5 py-1 font-mono-num text-xs font-semibold text-[var(--gold-ink)] tabular-nums">
+                        <Clock className="h-3.5 w-3.5" strokeWidth={1.8} />
                         <span>Début dans {formatCountdown(remainingSec)}</span>
                       </p>
                     )}
@@ -901,9 +890,9 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setPendingExam(exam)}
-                    className="mt-5 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl border border-[var(--gold)]/60 bg-[var(--gold-soft)] px-4 text-sm font-semibold text-[var(--gold-ink)] transition hover:opacity-92"
+                    className="mc-btn-secondary mt-5 w-full border-[var(--gold)]/60 bg-[var(--gold-soft)] text-[var(--gold-ink)] hover:opacity-90"
                   >
-                    <Clock className="h-4 w-4" />
+                    <Clock className="h-4 w-4" strokeWidth={1.8} />
                     <span>Passer l’examen blanc</span>
                   </button>
                 </div>
@@ -913,26 +902,26 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
         </section>
       )}
 
-      {/* Recent Attempts */}
+      {/* Recent Attempts — quiet hairline list */}
       {attempts.length > 0 && (
-        <section className="space-y-3 pt-1">
+        <section className="space-y-3 pt-2">
           <div className="flex items-center gap-2">
-            <History className="h-5 w-5 text-[var(--muted)]" />
-            <h3 className="font-display text-base font-bold text-[var(--ink)]">
+            <History className="h-4.5 w-4.5 text-[var(--muted)]" strokeWidth={1.8} />
+            <h2 className="font-editorial text-[20px] font-bold text-[var(--ink)]">
               Dernières séries terminées
-            </h3>
+            </h2>
           </div>
 
-          <div className="mc-card overflow-hidden rounded-[22px] divide-y divide-[var(--outline-soft)]">
+          <div className="overflow-hidden rounded-[18px] border border-[var(--outline)] bg-[var(--surface)] divide-y divide-[var(--outline)]">
             {attempts.slice(0, 6).map((att) => {
               const pct = att.total > 0 ? Math.round((att.score / att.total) * 100) : 0;
               return (
                 <div
                   key={att.id}
-                  className="flex min-h-[60px] items-center justify-between gap-4 px-4 sm:px-5 py-3"
+                  className="flex min-h-[60px] items-center justify-between gap-4 px-4 py-3 sm:px-5"
                 >
                   <div className="min-w-0">
-                    <p className="line-clamp-2 text-sm font-semibold leading-snug text-[var(--ink)]">
+                    <p className="line-clamp-1 text-sm font-semibold leading-snug text-[var(--ink)]">
                       {att.title}
                     </p>
                     <p className="text-xs text-[var(--subtle)]">
@@ -953,10 +942,10 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
                         pct >= 85
                           ? 'text-[var(--success)]'
                           : pct >= 60
-                          ? 'text-[var(--primary)]'
+                          ? 'text-[var(--exercices)]'
                           : pct >= 40
                           ? 'text-[var(--warning)]'
-                          : 'text-[var(--danger)]'
+                          : 'text-[var(--mistake)]'
                       }`}
                     >
                       {pct}% ({att.score}/{att.total})
@@ -975,7 +964,7 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
         description={
           pendingExam ? (
             <p>
-              <strong className="font-semibold text-[#1E2623] dark:text-[#F0F7F3]">
+              <strong className="font-semibold text-[var(--ink)]">
                 « {pendingExam.title} »
               </strong>{' '}
               lancera un chronomètre de {pendingExam.durationMinutes} minutes pour{' '}

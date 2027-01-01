@@ -17,7 +17,7 @@ import { parseExplanation } from '../lib/explanations';
 import { formatCountdown, formatMoroccanGrade, indexToLetter } from '../lib/sanitize';
 import { ConfirmDialog } from './ConfirmDialog';
 import { useKeyboardOpen } from '../hooks/useKeyboardOpen';
-import { LevelUpChevrons, VerifyCheckIcon } from './MicroMotions';
+import { VerifyCheckIcon } from './MicroMotions';
 import {
   clearQuizDraftAnswers,
   readQuizDraftAnswers,
@@ -168,36 +168,36 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
     if (percentScore >= 85) {
       return {
         label: 'Excellence',
-        caption: 'Très bonne maîtrise de cette série. Continuez ainsi.',
-        bgClass: 'tier-excellence',
-        ringColor: '#D4AF6A',
-        trackColor: 'rgba(212, 175, 106, 0.24)',
+        stamp: 'ممتاز',
+        verdict: 'إتقان ممتاز لهاد السلسلة.',
+        accentVar: 'var(--success)',
+        softVar: 'var(--success-soft)',
       };
     }
     if (percentScore >= 60) {
       return {
         label: 'Objectif atteint',
-        caption: 'Solide base acquise. Revoyez les quelques nuances manquées.',
-        bgClass: 'tier-atteint',
-        ringColor: '#4CC99B',
-        trackColor: 'rgba(76, 201, 155, 0.24)',
+        stamp: 'تقدم واضح',
+        verdict: 'قاعدة مزيانة، راجع غير التفاصيل اللي فاتتك.',
+        accentVar: 'var(--exercices)',
+        softVar: 'var(--exercices-soft)',
       };
     }
     if (percentScore >= 40) {
       return {
         label: 'En progression',
-        caption: 'Les notions clés prennent forme. Reprenez les explications ci-dessous.',
-        bgClass: 'tier-progression',
-        ringColor: '#FBBF24',
-        trackColor: 'rgba(251, 191, 36, 0.24)',
+        stamp: 'قريب',
+        verdict: 'قريب، الأخطاء قليلة. راجع الشرح لتحت.',
+        accentVar: 'var(--warning)',
+        softVar: 'var(--warning-soft)',
       };
     }
     return {
       label: 'À retravailler',
-      caption: 'Relisez le cours correspondant puis retentez la série.',
-      bgClass: 'tier-retravailler',
-      ringColor: '#FF9A9A',
-      trackColor: 'rgba(255, 154, 154, 0.24)',
+      stamp: 'خاصها إعادة',
+      verdict: 'هاد الدرس خاصو إعادة وقراءة سريعة.',
+      accentVar: 'var(--mistake)',
+      softVar: 'var(--mistake-soft)',
     };
   }, [percentScore]);
 
@@ -421,249 +421,235 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // Animated circular SVG percentage ring metrics
-  const radius = 48;
-  const circumference = 2 * Math.PI * radius;
-  const dashOffset = circumference * (1 - percentScore / 100);
-
   return (
-    <div className="min-h-dvh bg-[var(--bg)] text-[var(--ink)]">
-      {/* Sticky Deep Emerald Focus Header (#063226) with safe-area top padding */}
+    <div data-section="exercices" className="min-h-dvh bg-[var(--bg)] text-[var(--ink)]">
+      {/* Calm Paper Sticky Header with safe-area top padding */}
       <header
         style={{ paddingTop: 'env(safe-area-inset-top)' }}
-        className="sticky top-0 z-40 bg-[#063226] text-[#FFFEFA] shadow-md"
+        className="sticky top-0 z-40 border-b border-[var(--outline)] bg-[var(--surface-warm)]/95 text-[var(--ink)] backdrop-blur-md"
       >
-        <div className="mx-auto flex max-w-[860px] items-center justify-between gap-3 px-4 py-3 sm:px-6">
+        <div className="mx-auto flex max-w-[820px] items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
               onClick={requestExit}
               aria-label="Quitter le quiz (Échap)"
               title="Retour"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/10 text-[#FFFEFA] transition hover:bg-white/20"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] border border-[var(--outline)] bg-[var(--surface)] text-[var(--ink)] transition hover:bg-[var(--surface-variant)] active:scale-95"
             >
-              <ArrowLeft className="h-5 w-5" />
+              <ArrowLeft className="h-4.5 w-4.5" strokeWidth={1.8} />
             </button>
             <div className="min-w-0">
-              <h1 className="truncate font-display text-sm sm:text-base font-bold text-[#FFFEFA]">
+              <h1 className="truncate text-sm sm:text-[15px] font-semibold text-[var(--ink)]">
                 {session.title}
               </h1>
-              <p className="text-xs text-[#E1EFE7]/80 tabular-nums">
+              <p className="text-xs text-[var(--muted)] tabular-nums">
                 {answeredCount} / {total} répondue{answeredCount > 1 ? 's' : ''}
                 {session.subtitle ? ` · ${session.subtitle}` : ''}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             {session.isMockExam && !submitted && (
               <div
-                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-3 font-mono-num text-sm font-bold tabular-nums ${
+                className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-[10px] border px-2.5 font-mono-num text-xs font-bold tabular-nums ${
                   secondsLeft <= 120
-                    ? 'bg-[#B33232] text-white'
-                    : 'bg-white/12 text-[#F2D79A]'
+                    ? 'border-[var(--mistake)] bg-[var(--mistake-soft)] text-[var(--mistake)]'
+                    : 'border-[var(--outline)] bg-[var(--surface)] text-[var(--ink)]'
                 }`}
               >
-                <Clock className="h-4 w-4" />
+                <Clock className="h-3.5 w-3.5" strokeWidth={1.8} />
                 <span>{formatCountdown(secondsLeft)}</span>
               </div>
             )}
           </div>
         </div>
 
-        {/* Smooth Gold Progress Bar */}
-        <div className="h-1 w-full bg-white/12">
+        {/* Thin Fixed Exercices Progress Bar */}
+        <div className="h-[3px] w-full bg-[var(--surface-variant)]">
           <div
-            className="h-full bg-gradient-to-r from-[#D4AF6A] to-[#F5D892] transition-all duration-300"
+            className="h-full bg-[var(--exercices)] transition-all duration-300"
             style={{ width: `${submitted ? 100 : progressPct}%` }}
           />
         </div>
       </header>
 
-      {/* Main Quiz Stack (max-width: 820px centered) */}
-      <main className={`mx-auto max-w-[820px] space-y-5 px-4 py-6 sm:px-6 ${!submitted ? 'pb-28' : 'pb-16'}`}>
-        {/* 4-Tier Semantic Score Summary Dashboard on Submit */}
+      {/* Main Quiz Stack */}
+      <main className={`mx-auto max-w-[780px] space-y-5 px-4 py-6 sm:px-6 ${!submitted ? 'pb-32' : 'pb-16'}`}>
+        {/* Quiet Corrected Notebook Paper Result Summary (ONE subtle stamp, NO confetti/heavy gradient) */}
         {submitted && (
           <section
             ref={summaryRef}
-            className={`${tier.bgClass} mc-animate-in rounded-[28px] p-6 sm:p-8 text-white shadow-xl border border-white/15`}
+            className="mc-card-hero mc-animate-in relative overflow-hidden p-6 sm:p-8 text-center"
           >
-            <div className="flex flex-col items-center gap-6 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex flex-col items-center gap-5 sm:flex-row">
-                {/* Animated Circular SVG Percentage Ring */}
-                <div className="relative h-28 w-28 shrink-0">
-                  <svg className="h-28 w-28 -rotate-90" viewBox="0 0 112 112" aria-hidden="true">
-                    <circle
-                      cx="56"
-                      cy="56"
-                      r={radius}
-                      fill="none"
-                      stroke={tier.trackColor}
-                      strokeWidth="10"
-                    />
-                    <circle
-                      cx="56"
-                      cy="56"
-                      r={radius}
-                      fill="none"
-                      stroke={tier.ringColor}
-                      strokeWidth="10"
-                      strokeLinecap="round"
-                      strokeDasharray={circumference}
-                      strokeDashoffset={dashOffset}
-                      style={{ transition: 'stroke-dashoffset 700ms cubic-bezier(0.16, 1, 0.3, 1)' }}
-                    />
-                  </svg>
-                  <div className="absolute inset-0 flex flex-col items-center justify-center">
-                    <span className="font-mono-num text-2xl font-bold text-white tabular-nums">
-                      {percentScore}%
-                    </span>
-                  </div>
-                </div>
+            <p className="text-xs font-medium tracking-wide text-[var(--subtle)]">
+              Bilan de la session
+            </p>
 
-                <div className="text-center sm:text-left">
-                  <p className="text-xs font-semibold tracking-wide text-white/80">
-                    Bilan de la session
-                  </p>
-                  <h2 className="mt-1 flex items-center justify-center gap-2 font-display text-2xl sm:justify-start sm:text-3xl font-bold text-white">
-                    {percentScore >= 60 && (
-                      <LevelUpChevrons
-                        size={24}
-                        animate={justSubmitted}
-                        className="text-[#F5D892]"
-                      />
-                    )}
-                    <span>{tier.label}</span>
-                  </h2>
-                  <p className="mt-1 max-w-sm text-sm text-white/85">{tier.caption}</p>
-                  <p className="mt-2 font-mono-num text-lg sm:text-xl font-bold text-[#F5D892] tabular-nums">
-                    {outcomes.exact} bonne{outcomes.exact > 1 ? 's' : ''} réponse
-                    {outcomes.exact > 1 ? 's' : ''} sur {total} · Note : {grade20}
-                  </p>
-                  <p className="mt-1 text-[11.5px] text-white/75">
-                    Calcul : {outcomes.exact} ÷ {total} × 20 · Les questions sans réponse comptent
-                    comme 0.
-                  </p>
-                </div>
+            {/* Centered Score + Single Tilted Semantic Stamp */}
+            <div className="mt-4 flex flex-col items-center justify-center gap-3">
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                <p className="font-mono-num text-[38px] sm:text-[46px] font-bold leading-none text-[var(--ink)] tabular-nums">
+                  {grade20}
+                </p>
+                <span
+                  dir="rtl"
+                  className="mc-stamp inline-flex items-center px-3 py-1 font-hand text-[17px] font-bold select-none"
+                  style={{
+                    color: tier.accentVar,
+                    borderColor: tier.accentVar,
+                    backgroundColor: tier.softVar,
+                  }}
+                >
+                  {tier.stamp}
+                </span>
               </div>
 
-              {(outcomes.wrong > 0 || outcomes.idk > 0 || outcomes.skipped > 0) && (
-                <button
-                  type="button"
-                  onClick={scrollToFirstError}
-                  className="inline-flex min-h-[48px] shrink-0 items-center gap-2 rounded-2xl bg-white/15 px-5 py-3 text-sm font-semibold text-white backdrop-blur-sm transition hover:bg-white/25 whitespace-nowrap"
-                >
-                  <ArrowDown className="h-4 w-4" />
-                  <span>Revoir la 1re erreur</span>
-                </button>
-              )}
+              <p className="text-sm font-medium text-[var(--muted)] tabular-nums">
+                {outcomes.exact} bonne{outcomes.exact > 1 ? 's' : ''} réponse{outcomes.exact > 1 ? 's' : ''} sur{' '}
+                {total} · {percentScore}%
+              </p>
+
+              <p dir="rtl" className="font-arabic text-[15px] font-medium text-[var(--ink)]">
+                {tier.verdict}
+              </p>
             </div>
 
-            {/* Proportional Distribution Bar */}
-            <div className="mt-6 flex h-3 w-full overflow-hidden rounded-full bg-black/25">
+            {/* Quiet Proportional Bar */}
+            <div className="mx-auto mt-5 flex h-2 max-w-[420px] overflow-hidden rounded-full bg-[var(--surface-variant)]">
               {outcomes.exact > 0 && (
                 <div
-                  className="h-full bg-[#4ADE80] transition-all duration-500"
+                  className="h-full bg-[var(--success)] transition-all duration-500"
                   style={{ width: `${(outcomes.exact / Math.max(1, total)) * 100}%` }}
                   title={`Exactes: ${outcomes.exact}`}
                 />
               )}
               {outcomes.wrong > 0 && (
                 <div
-                  className="h-full bg-[#FF6B6B] transition-all duration-500"
+                  className="h-full bg-[var(--mistake)] transition-all duration-500"
                   style={{ width: `${(outcomes.wrong / Math.max(1, total)) * 100}%` }}
                   title={`Erreurs: ${outcomes.wrong}`}
                 />
               )}
               {outcomes.idk > 0 && (
                 <div
-                  className="h-full bg-[#C4B5FD] transition-all duration-500"
+                  className="h-full bg-[var(--profil)] transition-all duration-500"
                   style={{ width: `${(outcomes.idk / Math.max(1, total)) * 100}%` }}
                   title={`Je ne sais pas: ${outcomes.idk}`}
                 />
               )}
               {outcomes.skipped > 0 && (
                 <div
-                  className="h-full bg-[#FBBF24] transition-all duration-500"
+                  className="h-full bg-[var(--warning)] transition-all duration-500"
                   style={{ width: `${(outcomes.skipped / Math.max(1, total)) * 100}%` }}
                   title={`Sans réponse: ${outcomes.skipped}`}
                 />
               )}
             </div>
 
-            {/* Metric Tiles */}
-            <div className={`mt-4 grid gap-3 ${outcomes.idk > 0 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'}`}>
-              <div className="rounded-2xl bg-white/12 p-3.5 text-center backdrop-blur-sm">
-                <p className="font-mono-num text-xl sm:text-2xl font-bold text-[#86EFAC] tabular-nums">
+            {/* Quiet Breakdown Row */}
+            <div className="mx-auto mt-4 flex max-w-[520px] flex-wrap items-center justify-center gap-x-5 gap-y-2 border-y border-[var(--outline)] py-3 text-xs tabular-nums">
+              <span className="font-medium text-[var(--muted)]">
+                Correct :{' '}
+                <strong className="font-mono-num text-sm font-bold text-[var(--success)]">
                   {outcomes.exact}
-                </p>
-                <p className="mt-0.5 text-xs font-medium text-white/85">Exactes</p>
-              </div>
-              <div className="rounded-2xl bg-white/12 p-3.5 text-center backdrop-blur-sm">
-                <p className="font-mono-num text-xl sm:text-2xl font-bold text-[#FCA5A5] tabular-nums">
+                </strong>
+              </span>
+              <span className="font-medium text-[var(--muted)]">
+                Faux :{' '}
+                <strong className="font-mono-num text-sm font-bold text-[var(--mistake)]">
                   {outcomes.wrong}
-                </p>
-                <p className="mt-0.5 text-xs font-medium text-white/85">Erreurs</p>
-              </div>
-              {outcomes.idk > 0 && (
-                <div className="rounded-2xl bg-white/12 p-3.5 text-center backdrop-blur-sm">
-                  <p className="font-mono-num text-xl sm:text-2xl font-bold text-[#DDD6FE] tabular-nums">
-                    {outcomes.idk}
-                  </p>
-                  <p className="mt-0.5 text-xs font-medium text-white/85">Je ne sais pas</p>
-                </div>
+                </strong>
+              </span>
+              <span className="font-medium text-[var(--muted)]">
+                Je ne sais pas :{' '}
+                <strong className="font-mono-num text-sm font-bold text-[var(--profil)]">
+                  {outcomes.idk}
+                </strong>
+              </span>
+              {outcomes.skipped > 0 && (
+                <span className="font-medium text-[var(--muted)]">
+                  Sans réponse :{' '}
+                  <strong className="font-mono-num text-sm font-bold text-[var(--warning)]">
+                    {outcomes.skipped}
+                  </strong>
+                </span>
               )}
-              <div className="rounded-2xl bg-white/12 p-3.5 text-center backdrop-blur-sm">
-                <p className="font-mono-num text-xl sm:text-2xl font-bold text-[#FDE68A] tabular-nums">
-                  {outcomes.skipped}
-                </p>
-                <p className="mt-0.5 text-xs font-medium text-white/85">Sans réponse</p>
-              </div>
             </div>
 
-            {/* Clear Next Steps directly after Bilan */}
-            <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5 sm:justify-start">
-              {onRetryMistakesOnly && mistakeQuestions.length > 0 && (
+            {/* Clear Next Steps — ONE primary button */}
+            <div className="mt-5 flex flex-col items-center gap-2.5">
+              {onRetryMistakesOnly && mistakeQuestions.length > 0 ? (
                 <button
                   type="button"
                   onClick={() => onRetryMistakesOnly(mistakeQuestions)}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#F5D892] px-4 text-xs font-bold text-[#1B1A0D] transition hover:opacity-95 active:scale-95"
+                  className="mc-btn-primary w-full max-w-[360px]"
                 >
-                  <RotateCcw className="h-4 w-4" />
+                  <RotateCcw className="h-4 w-4" strokeWidth={1.8} />
                   <span>Revoir les erreurs ({mistakeQuestions.length})</span>
                 </button>
-              )}
-              {onNewSeriesSameLesson && (session.lessonId || session.moduleId) && (
+              ) : onNewSeriesSameLesson && (session.lessonId || session.moduleId) ? (
                 <button
                   type="button"
                   onClick={() => onNewSeriesSameLesson(session.lessonId, session.moduleId)}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-white/20 px-4 text-xs font-bold text-white backdrop-blur-sm transition hover:bg-white/28 active:scale-95"
+                  className="mc-btn-primary w-full max-w-[360px]"
                 >
-                  <span>Nouvelle série du cours</span>
+                  <span>Nouvelle série</span>
                 </button>
-              )}
-              {canOpenCourse && (
+              ) : (
                 <button
                   type="button"
-                  onClick={() => onReadCourse?.(session.lessonId, session.moduleId)}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-white/15 px-4 text-xs font-bold text-white backdrop-blur-sm transition hover:bg-white/24 active:scale-95"
+                  onClick={onBackToModules || onExit}
+                  className="mc-btn-primary w-full max-w-[360px]"
                 >
-                  <BookOpen className="h-4 w-4" />
-                  <span>Retour au cours</span>
+                  <span>Retour aux modules</span>
                 </button>
               )}
-              <button
-                type="button"
-                onClick={onBackToModules || onExit}
-                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-white/25 bg-white/8 px-4 text-xs font-bold text-white transition hover:bg-white/18 active:scale-95"
-              >
-                <ArrowLeft className="h-4 w-4" />
-                <span>Retour aux modules</span>
-              </button>
+
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5">
+                {onRetryMistakesOnly && mistakeQuestions.length > 0 && onNewSeriesSameLesson && (session.lessonId || session.moduleId) && (
+                  <button
+                    type="button"
+                    onClick={() => onNewSeriesSameLesson(session.lessonId, session.moduleId)}
+                    className="mc-btn-secondary"
+                  >
+                    <span>Nouvelle série</span>
+                  </button>
+                )}
+                {canOpenCourse && (
+                  <button
+                    type="button"
+                    onClick={() => onReadCourse?.(session.lessonId, session.moduleId)}
+                    className="mc-btn-secondary"
+                  >
+                    <BookOpen className="h-4 w-4" strokeWidth={1.8} />
+                    <span>Retour au cours</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onBackToModules || onExit}
+                  className="mc-btn-secondary"
+                >
+                  <ArrowLeft className="h-4 w-4" strokeWidth={1.8} />
+                  <span>Retour aux modules</span>
+                </button>
+                {(outcomes.wrong > 0 || outcomes.idk > 0 || outcomes.skipped > 0) && (
+                  <button
+                    type="button"
+                    onClick={scrollToFirstError}
+                    className="inline-flex min-h-[40px] items-center gap-1 rounded-[10px] px-3 text-xs font-semibold text-[var(--exercices)] hover:bg-[var(--exercices-soft)]"
+                  >
+                    <ArrowDown className="h-3.5 w-3.5" strokeWidth={1.8} />
+                    <span>Voir la 1re erreur</span>
+                  </button>
+                )}
+              </div>
             </div>
 
             {saveNotice && (
-              <p role="status" aria-live="polite" className="mt-4 text-center text-xs text-white/80">
+              <p role="status" aria-live="polite" className="mt-4 text-xs text-[var(--subtle)]">
                 {saving ? 'Enregistrement en cours…' : saveNotice}
               </p>
             )}
@@ -686,15 +672,17 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
 
           const isIdk = idkIds.has(q.id);
           const isSaved = Boolean(bookmarkedQuestionIds?.has(q.id));
-          const topStripeColor = submitted
+
+          // Subtle side vertical accent bar ONLY after submit (never painting whole card red/green)
+          const sideStripeStyle = submitted
             ? outcome === 'exact'
-              ? 'bg-[var(--success)]'
+              ? { borderInlineStart: '3.5px solid var(--success)' }
               : outcome === 'wrong'
-              ? 'bg-[var(--danger)]'
+              ? { borderInlineStart: '3.5px solid var(--mistake)' }
               : outcome === 'idk'
-              ? 'bg-[var(--violet)]'
-              : 'bg-[var(--warning)]'
-            : 'bg-transparent';
+              ? { borderInlineStart: '3.5px solid var(--profil)' }
+              : { borderInlineStart: '3.5px solid var(--warning)' }
+            : undefined;
 
           const correctLetters = q.correctIndices
             .slice()
@@ -707,12 +695,12 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
             .map((i) => indexToLetter(i))
             .join(', ');
 
-          const diffBadgeClass =
+          const diffColorClass =
             q.difficulty === 'Facile'
-              ? 'bg-[var(--success-soft)] text-[var(--success)]'
+              ? 'text-[var(--success)]'
               : q.difficulty === 'Difficile'
-              ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
-              : 'bg-[var(--warning-soft)] text-[var(--warning)]';
+              ? 'text-[var(--mistake)]'
+              : 'text-[var(--warning)]';
 
           return (
             <article
@@ -721,76 +709,68 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
               ref={(el) => {
                 cardRefs.current[qIdx] = el;
               }}
-              className={`mc-card overflow-hidden rounded-[26px] transition-shadow duration-300 ${
+              style={sideStripeStyle}
+              className={`mc-card overflow-hidden transition-shadow duration-300 ${
                 highlightedQId === q.id
-                  ? 'ring-2 ring-[var(--warning)] shadow-[0_0_0_4px_rgba(212,175,106,0.28)]'
+                  ? 'ring-2 ring-[var(--warning)]/60'
                   : ''
               }`}
             >
-              {/* Top 4px Semantic Stripe after submit */}
-              <div className={`h-1 w-full transition-colors duration-300 ${topStripeColor}`} />
-
-              <div className="p-5 sm:p-7">
-                {/* Chips Row */}
+              <div className="p-5 sm:p-6">
+                {/* Quiet Unboxed Question Header */}
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="rounded-lg bg-[var(--surface-variant)] px-2.5 py-1 font-mono-num text-xs font-bold text-[var(--ink)] tabular-nums">
-                      Q{qIdx + 1}/{total}
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs tabular-nums">
+                    <span className="font-mono-num font-bold text-[var(--ink)]">
+                      Question {qIdx + 1} / {total}
                     </span>
-
-                    <span
-                      className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${
-                        isQcm
-                          ? 'bg-[var(--violet-soft)] text-[var(--violet)]'
-                          : 'bg-[var(--info-soft)] text-[var(--info)]'
-                      }`}
-                    >
-                      {isQcm ? 'QCM (multiples)' : 'QCU (1 choix)'}
+                    <span className="text-[var(--outline)]" aria-hidden="true">·</span>
+                    <span className="font-medium text-[var(--exercices)]">
+                      {isQcm ? 'QCM (plusieurs choix)' : 'QCU (1 choix)'}
                     </span>
-
-                    <span className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${diffBadgeClass}`}>
+                    <span className="text-[var(--outline)]" aria-hidden="true">·</span>
+                    <span className={`font-medium ${diffColorClass}`}>
                       {q.difficulty}
                     </span>
                   </div>
 
-                  {/* Live Selection or Final Outcome Badge + Bookmark */}
-                  <div className="flex items-center gap-1.5">
+                  {/* Live Selection or Final Outcome Label + Bookmark */}
+                  <div className="flex items-center gap-2">
                     {!submitted ? (
                       isIdk ? (
-                        <span className="inline-flex items-center gap-1 rounded-lg bg-[var(--violet-soft)] px-2.5 py-1 text-xs font-semibold text-[var(--violet)]">
-                          <HelpCircle className="h-3.5 w-3.5" />
+                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--profil)]">
+                          <HelpCircle className="h-3.5 w-3.5" strokeWidth={1.8} />
                           Je ne sais pas
                         </span>
                       ) : selected.length > 0 ? (
-                        <span className="rounded-lg bg-[var(--primary-soft)] px-2.5 py-1 text-xs font-semibold text-[var(--primary)] tabular-nums">
+                        <span className="text-xs font-semibold text-[var(--exercices)] tabular-nums">
                           {isQcm
                             ? `${selected.length} choisie${selected.length > 1 ? 's' : ''}`
                             : 'Choisie'}
                         </span>
                       ) : null
                     ) : outcome === 'exact' ? (
-                      <span className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--success-soft)] px-2.5 py-1 text-xs font-bold text-[var(--success)]">
+                      <span className="inline-flex items-center gap-1 text-xs font-bold text-[var(--success)]">
                         <VerifyCheckIcon
                           size={14}
                           done
                           animate={justSubmitted}
-                          withTicks={justSubmitted && percentScore >= 85}
+                          withTicks={false}
                         />
                         Exact
                       </span>
                     ) : outcome === 'wrong' ? (
-                      <span className="inline-flex items-center gap-1 rounded-lg bg-[var(--danger-soft)] px-2.5 py-1 text-xs font-bold text-[var(--danger)]">
-                        <XCircle className="h-3.5 w-3.5" />
+                      <span className="inline-flex items-center gap-1 text-xs font-bold text-[var(--mistake)]">
+                        <XCircle className="h-3.5 w-3.5" strokeWidth={1.8} />
                         Erreur
                       </span>
                     ) : outcome === 'idk' ? (
-                      <span className="inline-flex items-center gap-1 rounded-lg bg-[var(--violet-soft)] px-2.5 py-1 text-xs font-bold text-[var(--violet)]">
-                        <HelpCircle className="h-3.5 w-3.5" />
+                      <span className="inline-flex items-center gap-1 text-xs font-bold text-[var(--profil)]">
+                        <HelpCircle className="h-3.5 w-3.5" strokeWidth={1.8} />
                         Je ne sais pas
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 rounded-lg bg-[var(--warning-soft)] px-2.5 py-1 text-xs font-bold text-[var(--warning)]">
-                        <MinusCircle className="h-3.5 w-3.5" />
+                      <span className="inline-flex items-center gap-1 text-xs font-bold text-[var(--warning)]">
+                        <MinusCircle className="h-3.5 w-3.5" strokeWidth={1.8} />
                         Sans réponse
                       </span>
                     )}
@@ -801,13 +781,13 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
                         onClick={() => onToggleQuestionBookmark(q)}
                         aria-label={isSaved ? 'Retirer des favoris' : 'Enregistrer la question'}
                         title={isSaved ? 'Question enregistrée' : 'Enregistrer pour revoir'}
-                        className={`flex h-8 w-8 items-center justify-center rounded-lg border transition active:scale-95 ${
+                        className={`flex h-8 w-8 items-center justify-center rounded-[10px] border transition active:scale-95 ${
                           isSaved
-                            ? 'border-[var(--primary)]/40 bg-[var(--primary-soft)] text-[var(--primary)]'
-                            : 'border-[var(--outline-soft)] bg-[var(--surface)] text-[var(--subtle)] hover:text-[var(--ink)]'
+                            ? 'border-[var(--exercices)]/45 bg-[var(--exercices-soft)] text-[var(--exercices)]'
+                            : 'border-[var(--outline)] bg-[var(--surface)] text-[var(--subtle)] hover:text-[var(--ink)]'
                         }`}
                       >
-                        <Bookmark className="h-4 w-4" fill={isSaved ? 'currentColor' : 'none'} />
+                        <Bookmark className="h-3.5 w-3.5" strokeWidth={1.8} fill={isSaved ? 'currentColor' : 'none'} />
                       </button>
                     )}
                   </div>
@@ -815,25 +795,25 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
 
                 {/* Source lesson context when reviewing mistakes */}
                 {session.isMistakeReview && (q.lessonTitle || q.moduleTitle) && (
-                  <p className="mt-2.5 text-[11.5px] font-semibold text-[var(--primary)]">
+                  <p className="mt-2 text-xs font-medium text-[var(--exercices)]">
                     Cours : {q.lessonTitle || q.moduleTitle}
                   </p>
                 )}
 
                 {/* Question Prompt */}
-                <h3 className="mt-3.5 font-display text-[17px] sm:text-lg font-bold leading-snug text-[var(--ink)]">
+                <h3 className="mt-3 text-[16.5px] sm:text-[17.5px] font-semibold leading-snug text-[var(--ink)]">
                   {q.prompt}
                 </h3>
 
-                {/* Answer Options (min-height 54px) */}
-                <div className="mt-5 space-y-2.5">
+                {/* Answer Options (aligned circles/squares, clear selected state) */}
+                <div className="mt-4 space-y-2">
                   {q.options.map((optText, optIdx) => {
                     const isChosen = selected.includes(optIdx);
                     const isCorrect = q.correctIndices.includes(optIdx);
                     const letter = indexToLetter(optIdx);
 
                     let cardStateClass =
-                      'border-[var(--outline-soft)] bg-[var(--surface)] hover:border-[var(--primary)]/50';
+                      'border-[var(--outline)] bg-[var(--surface)] hover:border-[var(--exercices)]/55';
                     let badgeClass = 'bg-[var(--surface-variant)] text-[var(--muted)]';
                     let rightTag: string | null = null;
                     let rightTagClass = '';
@@ -841,30 +821,30 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
                     if (!submitted) {
                       if (isChosen) {
                         cardStateClass =
-                          'border-[var(--primary)] bg-[var(--primary-soft)] shadow-sm';
-                        badgeClass = 'bg-[var(--primary)] text-[var(--on-primary)]';
+                          'border-[var(--exercices)] bg-[var(--exercices-soft)]';
+                        badgeClass = 'bg-[var(--exercices)] text-white dark:text-[#0E1511]';
                       }
                     } else if (isChosen && isCorrect) {
                       cardStateClass =
-                        'border-[var(--success)] bg-[var(--success-soft)]';
-                      badgeClass = 'bg-[var(--success)] text-white';
+                        'border-[var(--success)]/70 bg-[var(--success-soft)]/70';
+                      badgeClass = 'bg-[var(--success)] text-white dark:text-[#0E1511]';
                       rightTag = 'Exact';
                       rightTagClass = 'text-[var(--success)]';
                     } else if (!isChosen && isCorrect) {
                       cardStateClass =
-                        'border-[var(--success)]/70 border-dashed bg-[var(--success-soft)]/45';
-                      badgeClass = 'bg-[var(--success)]/18 text-[var(--success)]';
+                        'border-[var(--success)]/60 border-dashed bg-[var(--success-soft)]/35';
+                      badgeClass = 'bg-[var(--success)]/15 text-[var(--success)]';
                       rightTag = 'Attendue';
                       rightTagClass = 'text-[var(--success)]';
                     } else if (isChosen && !isCorrect) {
                       cardStateClass =
-                        'border-[var(--danger)] bg-[var(--danger-soft)]';
-                      badgeClass = 'bg-[var(--danger)] text-white';
+                        'border-[var(--mistake)]/70 bg-[var(--mistake-soft)]/70';
+                      badgeClass = 'bg-[var(--mistake)] text-white';
                       rightTag = 'Ton choix';
-                      rightTagClass = 'text-[var(--danger)]';
+                      rightTagClass = 'text-[var(--mistake)]';
                     } else {
-                      cardStateClass = 'border-[var(--outline)]/80 bg-[var(--surface)]';
-                      badgeClass = 'bg-[var(--surface-variant)] text-[var(--ink)]';
+                      cardStateClass = 'border-[var(--outline)] bg-[var(--surface)] opacity-80';
+                      badgeClass = 'bg-[var(--surface-variant)] text-[var(--subtle)]';
                     }
 
                     return (
@@ -873,36 +853,35 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
                         type="button"
                         disabled={submitted}
                         onClick={() => toggleOption(q, optIdx)}
-                        className={`flex min-h-[54px] w-full items-center gap-3.5 rounded-2xl border-2 px-4 py-3 text-left transition-all duration-150 ${cardStateClass} ${
-                          !submitted ? 'active:scale-[0.995]' : 'cursor-default'
+                        className={`flex min-h-[52px] w-full items-center gap-3 rounded-[14px] border px-3.5 py-2.5 text-left transition-colors duration-150 ${cardStateClass} ${
+                          !submitted ? 'active:scale-[0.99]' : 'cursor-default'
                         }`}
                       >
-                        {/* Letter Badge: Circular for QCU, Rounded Square (8px) for QCM */}
+                        {/* Letter Badge: Circle for QCU, Rounded Square for QCM */}
                         <span
-                          className={`flex h-8 w-8 shrink-0 items-center justify-center font-mono-num text-xs font-bold transition-colors ${
+                          className={`flex h-7.5 w-7.5 shrink-0 items-center justify-center font-mono-num text-xs font-bold transition-colors ${
                             isQcm ? 'rounded-[8px]' : 'rounded-full'
                           } ${badgeClass}`}
                         >
                           {letter}
                         </span>
 
-                        <span className="flex-1 text-[15px] leading-snug text-[var(--ink)]">
+                        <span className="flex-1 text-[14.5px] leading-snug text-[var(--ink)]">
                           {optText}
                         </span>
 
                         {/* Right Indicator */}
                         {submitted ? (
                           rightTag ? (
-                            <span className={`shrink-0 text-xs font-bold whitespace-nowrap ${rightTagClass}`}>
+                            <span className={`shrink-0 text-xs font-semibold whitespace-nowrap ${rightTagClass}`}>
                               {rightTag}
                             </span>
                           ) : null
                         ) : isQcm ? (
-                          /* Checkbox for QCM */
                           <span
-                            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px] border-2 transition-colors ${
+                            className={`flex h-5.5 w-5.5 shrink-0 items-center justify-center rounded-[6px] border-2 transition-colors ${
                               isChosen
-                                ? 'border-[var(--primary)] bg-[var(--primary)] text-[var(--on-primary)]'
+                                ? 'border-[var(--exercices)] bg-[var(--exercices)] text-white dark:text-[#0E1511]'
                                 : 'border-[var(--outline)]'
                             }`}
                             aria-hidden="true"
@@ -910,18 +889,15 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
                             {isChosen && <Check className="h-3.5 w-3.5 stroke-[3]" />}
                           </span>
                         ) : (
-                          /* Radio circle for QCU */
                           <span
-                            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 transition-colors ${
+                            className={`flex h-5.5 w-5.5 shrink-0 items-center justify-center rounded-full border-2 transition-colors ${
                               isChosen
-                                ? 'border-[var(--primary)]'
+                                ? 'border-[var(--exercices)] bg-[var(--exercices)] text-white dark:text-[#0E1511]'
                                 : 'border-[var(--outline)]'
                             }`}
                             aria-hidden="true"
                           >
-                            {isChosen && (
-                              <span className="h-3 w-3 rounded-full bg-[var(--primary)]" />
-                            )}
+                            {isChosen && <Check className="h-3 w-3 stroke-[3]" />}
                           </span>
                         )}
                       </button>
@@ -929,51 +905,40 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
                   })}
                 </div>
 
-                {/* "Je ne sais pas" / "ما عرفتش" option toggle while solving */}
+                {/* Calm distinct "Je ne sais pas · ما عرفتش" option toggle */}
                 {!submitted && (
                   <div className="mt-3 flex justify-end">
                     <button
                       type="button"
                       onClick={() => toggleIdk(q)}
                       aria-pressed={isIdk}
-                      className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition active:scale-[0.98] ${
+                      className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-[12px] border px-3 text-xs font-semibold transition active:scale-[0.98] ${
                         isIdk
-                          ? 'border-[var(--violet)] bg-[var(--violet-soft)] text-[var(--violet)]'
-                          : 'border-[var(--outline-soft)] bg-[var(--bg)] text-[var(--subtle)] hover:border-[var(--violet)]/60 hover:text-[var(--ink)]'
+                          ? 'border-[var(--profil)] bg-[var(--profil-soft)] text-[var(--profil)]'
+                          : 'border-[var(--outline)] bg-[var(--bg)] text-[var(--muted)] hover:border-[var(--profil)]/60 hover:text-[var(--ink)]'
                       }`}
                     >
-                      <HelpCircle className="h-3.5 w-3.5" />
+                      <HelpCircle className="h-3.5 w-3.5" strokeWidth={1.8} />
                       <span>Je ne sais pas · ما عرفتش</span>
                     </button>
                   </div>
                 )}
 
-                {/* Adaptive Explanation Card after submit */}
+                {/* Calm Explanation Block separated by a clean hairline divider */}
                 {submitted && parsedExp && (
-                  <div
-                    className={`mt-5 overflow-hidden rounded-2xl border ${
-                      outcome === 'exact'
-                        ? 'border-[var(--success)]/40 bg-[var(--success-soft)]/55'
-                        : outcome === 'wrong'
-                        ? 'border-[var(--danger)]/40 bg-[var(--danger-soft)]/55'
-                        : outcome === 'idk'
-                        ? 'border-[var(--violet)]/40 bg-[var(--violet-soft)]/55'
-                        : 'border-[var(--warning)]/40 bg-[var(--warning-soft)]/55'
-                    }`}
-                  >
-                    {/* Header adapts to real outcome */}
-                    <div
-                      className={`flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs font-bold ${
-                        outcome === 'exact'
-                          ? 'text-[var(--success)]'
-                          : outcome === 'wrong'
-                          ? 'text-[var(--danger)]'
-                          : outcome === 'idk'
-                          ? 'text-[var(--violet)]'
-                          : 'text-[var(--warning)]'
-                      }`}
-                    >
-                      <span>
+                  <div className="mt-5 border-t border-[var(--outline)] pt-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span
+                        className={`font-semibold ${
+                          outcome === 'exact'
+                            ? 'text-[var(--success)]'
+                            : outcome === 'wrong'
+                            ? 'text-[var(--mistake)]'
+                            : outcome === 'idk'
+                            ? 'text-[var(--profil)]'
+                            : 'text-[var(--warning)]'
+                        }`}
+                      >
                         {outcome === 'exact'
                           ? 'Bien joué · Explication'
                           : outcome === 'wrong'
@@ -982,106 +947,104 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
                           ? 'À apprendre · Je ne sais pas'
                           : 'À retenir · Sans réponse'}
                       </span>
-                      <span className="rounded-md bg-[var(--surface)]/80 px-2 py-0.5 font-mono-num text-[11px] font-bold text-[var(--ink)]">
-                        Rép. {correctLetters || '—'}
+                      <span className="font-mono-num text-[11px] font-semibold text-[var(--muted)]">
+                        Rép. <strong className="text-[var(--ink)]">{correctLetters || '—'}</strong>
                       </span>
                     </div>
 
-                    <div className="space-y-3 border-t border-black/5 bg-[var(--surface)]/75 px-4 py-3.5 dark:border-white/10">
-                      {/* Contrast strip when wrong & not skipped */}
-                      {outcome === 'wrong' && (
-                        <div className="rounded-xl bg-[var(--surface-variant)]/75 px-3 py-2 font-mono-num text-xs font-semibold text-[var(--ink)]">
-                          Ton choix : <span className="text-[var(--danger)]">{chosenLetters}</span>
-                          <span className="mx-2 text-[var(--subtle)]">→</span>
-                          Attendue : <span className="text-[var(--success)]">{correctLetters}</span>
-                        </div>
-                      )}
+                    {/* Contrast strip when wrong */}
+                    {outcome === 'wrong' && (
+                      <div className="rounded-[12px] bg-[var(--surface-variant)]/70 px-3 py-2 font-mono-num text-xs font-medium text-[var(--ink)]">
+                        Ton choix : <span className="font-bold text-[var(--mistake)]">{chosenLetters}</span>
+                        <span className="mx-2 text-[var(--subtle)]">→</span>
+                        Attendue : <span className="font-bold text-[var(--success)]">{correctLetters}</span>
+                      </div>
+                    )}
 
-                      {/* Parsed Bullet Items (FR) */}
-                      {parsedExp.items.length > 0 && (
-                        <ul className="space-y-2">
-                          {parsedExp.items.map((item, idx) => (
-                            <li key={idx} className="flex items-start gap-2.5 text-sm leading-relaxed text-[var(--muted)]">
-                              {item.letter && (
-                                <span
-                                  className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md font-mono-num text-xs font-bold ${
+                    {/* Parsed Bullet Items (FR) */}
+                    {parsedExp.items.length > 0 && (
+                      <ul className="space-y-2">
+                        {parsedExp.items.map((item, idx) => (
+                          <li key={idx} className="flex items-start gap-2.5 text-sm leading-relaxed text-[var(--muted)]">
+                            {item.letter && (
+                              <span
+                                className={`mt-0.5 flex h-5.5 w-5.5 shrink-0 items-center justify-center rounded-[6px] font-mono-num text-[11px] font-bold ${
+                                  item.isTrue === true
+                                    ? 'bg-[var(--success-soft)] text-[var(--success)]'
+                                    : item.isTrue === false
+                                    ? 'bg-[var(--mistake-soft)] text-[var(--mistake)]'
+                                    : 'bg-[var(--surface-variant)] text-[var(--ink)]'
+                                }`}
+                              >
+                                {item.letter}
+                              </span>
+                            )}
+                            <span>
+                              {item.statusLabel && (
+                                <strong
+                                  className={`mr-1 font-semibold ${
                                     item.isTrue === true
-                                      ? 'bg-[var(--success-soft)] text-[var(--success)]'
+                                      ? 'text-[var(--success)]'
                                       : item.isTrue === false
-                                      ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
-                                      : 'bg-[var(--surface-variant)] text-[var(--ink)]'
+                                      ? 'text-[var(--mistake)]'
+                                      : 'text-[var(--ink)]'
                                   }`}
                                 >
-                                  {item.letter}
-                                </span>
+                                  ({item.statusLabel})
+                                </strong>
                               )}
-                              <span>
-                                {item.statusLabel && (
-                                  <strong
-                                    className={`mr-1 font-semibold ${
-                                      item.isTrue === true
-                                        ? 'text-[var(--success)]'
-                                        : item.isTrue === false
-                                        ? 'text-[var(--danger)]'
-                                        : 'text-[var(--ink)]'
-                                    }`}
-                                  >
-                                    ({item.statusLabel})
-                                  </strong>
-                                )}
-                                {item.french}
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
+                              {item.french}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
 
-                      {/* Clean French Body */}
-                      {parsedExp.frenchBody && (
-                        <p className="whitespace-pre-line text-sm leading-relaxed text-[var(--muted)]">
-                          {parsedExp.frenchBody}
+                    {/* Clean French Body */}
+                    {parsedExp.frenchBody && (
+                      <p className="whitespace-pre-line text-sm leading-relaxed text-[var(--muted)]">
+                        {parsedExp.frenchBody}
+                      </p>
+                    )}
+
+                    {/* Fallback if no explanation stored */}
+                    {!parsedExp.frenchBody && parsedExp.items.length === 0 && !parsedExp.arabicTip && (
+                      <p className="text-sm text-[var(--subtle)] italic">
+                        La bonne réponse est {correctLetters || 'indiquée ci-dessus'}.
+                      </p>
+                    )}
+
+                    {/* Calm RTL Arabic Tip Note */}
+                    {showArabicTips && parsedExp.arabicTip && (
+                      <div
+                        dir="rtl"
+                        className="rounded-[14px] border border-[var(--gold)]/45 bg-[var(--gold-soft)] px-4 py-3 text-right text-[var(--gold-ink)]"
+                      >
+                        <p className="font-arabic text-xs font-bold opacity-85">شرح مختصر</p>
+                        <p className="mt-1 whitespace-pre-line font-arabic text-[15px] leading-[1.75]">
+                          {parsedExp.arabicTip}
                         </p>
-                      )}
+                      </div>
+                    )}
 
-                      {/* Fallback if no explanation stored */}
-                      {!parsedExp.frenchBody && parsedExp.items.length === 0 && !parsedExp.arabicTip && (
-                        <p className="text-sm text-[var(--subtle)] italic">
-                          La bonne réponse est {correctLetters || 'indiquée ci-dessus'}.
-                        </p>
-                      )}
-
-                      {/* Separate Golden RTL Arabic Tip Card */}
-                      {showArabicTips && parsedExp.arabicTip && (
-                        <div
-                          dir="rtl"
-                          className="rounded-2xl border border-[#D4AF6A] bg-[#F6EBD3] px-4 py-3 text-right text-[#33260C] dark:bg-[#2D2411] dark:text-[#F5D892]"
-                        >
-                          <p className="font-arabic text-xs font-bold opacity-85">شرح مختصر</p>
-                          <p className="mt-1 whitespace-pre-line font-arabic text-[15px] leading-[1.8]">
-                            {parsedExp.arabicTip}
-                          </p>
-                        </div>
-                      )}
-
-                      {/* Honest Lesson Source Link (never invents page/paragraph numbers) */}
-                      {(q.lessonTitle || (onReadCourse && (q.lessonId || q.moduleId))) && (
-                        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--outline-soft)] pt-2.5 text-xs">
-                          <span className="min-w-0 truncate text-[var(--subtle)]">
-                            {q.lessonTitle ? `Source : ${q.lessonTitle}` : q.moduleTitle ? `Source : ${q.moduleTitle}` : ''}
-                          </span>
-                          {onReadCourse && (q.lessonId || q.moduleId) && (
-                            <button
-                              type="button"
-                              onClick={() => onReadCourse(q.lessonId, q.moduleId)}
-                              className="inline-flex shrink-0 items-center gap-1 font-bold text-[var(--primary)] hover:underline"
-                            >
-                              <BookOpen className="h-3.5 w-3.5" />
-                              <span>Lire le cours</span>
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </div>
+                    {/* Honest Lesson Source Link */}
+                    {(q.lessonTitle || (onReadCourse && (q.lessonId || q.moduleId))) && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--outline)] pt-2.5 text-xs">
+                        <span className="min-w-0 truncate text-[var(--subtle)]">
+                          {q.lessonTitle ? `Source : ${q.lessonTitle}` : q.moduleTitle ? `Source : ${q.moduleTitle}` : ''}
+                        </span>
+                        {onReadCourse && (q.lessonId || q.moduleId) && (
+                          <button
+                            type="button"
+                            onClick={() => onReadCourse(q.lessonId, q.moduleId)}
+                            className="inline-flex shrink-0 items-center gap-1 font-semibold text-[var(--exercices)] hover:underline"
+                          >
+                            <BookOpen className="h-3.5 w-3.5" strokeWidth={1.8} />
+                            <span>Lire le cours</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -1091,50 +1054,50 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
 
         {/* Post-submit Review Footer */}
         {submitted && (
-          <div className="flex flex-wrap items-center gap-3 pt-2">
+          <div className="flex flex-wrap items-center gap-2.5 pt-2">
             {onRetryMistakesOnly && mistakeQuestions.length > 0 && (
               <button
                 type="button"
                 onClick={() => onRetryMistakesOnly(mistakeQuestions)}
-                className="flex min-h-[52px] flex-1 min-w-[200px] items-center justify-center gap-2 rounded-2xl bg-[var(--primary)] px-5 text-sm font-bold text-[var(--on-primary)] transition hover:opacity-92"
+                className="mc-btn-primary flex-1 min-w-[210px]"
               >
-                <RotateCcw className="h-4 w-4" />
-                <span>Revoir uniquement les erreurs ({mistakeQuestions.length})</span>
+                <RotateCcw className="h-4 w-4" strokeWidth={1.8} />
+                <span>Revoir les erreurs ({mistakeQuestions.length})</span>
               </button>
             )}
             {onNewSeriesSameLesson && (session.lessonId || session.moduleId) && (
               <button
                 type="button"
                 onClick={() => onNewSeriesSameLesson(session.lessonId, session.moduleId)}
-                className="flex min-h-[52px] flex-1 min-w-[180px] items-center justify-center gap-2 rounded-2xl border border-[var(--primary)]/45 bg-[var(--primary-soft)] px-5 text-sm font-bold text-[var(--primary)] transition hover:opacity-92"
+                className="mc-btn-secondary flex-1 min-w-[170px]"
               >
-                <span>Nouvelle série du même cours</span>
+                <span>Nouvelle série</span>
               </button>
             )}
             {canOpenCourse && (
               <button
                 type="button"
                 onClick={() => onReadCourse?.(session.lessonId, session.moduleId)}
-                className="flex min-h-[52px] flex-1 min-w-[160px] items-center justify-center gap-2 rounded-2xl border border-[var(--outline)] bg-[var(--surface)] px-5 text-sm font-semibold text-[var(--ink)] transition hover:border-[var(--primary)]"
+                className="mc-btn-secondary flex-1 min-w-[150px]"
               >
-                <BookOpen className="h-4 w-4" />
+                <BookOpen className="h-4 w-4" strokeWidth={1.8} />
                 <span>Retour au cours</span>
               </button>
             )}
             <button
               type="button"
               onClick={handleRestart}
-              className="flex min-h-[52px] flex-1 min-w-[150px] items-center justify-center gap-2 rounded-2xl border border-[var(--outline)] bg-[var(--surface)] px-5 text-sm font-semibold text-[var(--ink)] transition hover:border-[var(--primary)]"
+              className="mc-btn-secondary flex-1 min-w-[150px]"
             >
-              <RotateCcw className="h-4 w-4" />
+              <RotateCcw className="h-4 w-4" strokeWidth={1.8} />
               <span>Refaire la série</span>
             </button>
             <button
               type="button"
               onClick={onBackToModules || onExit}
-              className="flex min-h-[52px] flex-1 min-w-[150px] items-center justify-center gap-2 rounded-2xl border border-[var(--outline)] bg-[var(--surface)] px-5 text-sm font-semibold text-[var(--ink)] transition hover:border-[var(--primary)]"
+              className="mc-btn-secondary flex-1 min-w-[150px]"
             >
-              <ArrowLeft className="h-4 w-4" />
+              <ArrowLeft className="h-4 w-4" strokeWidth={1.8} />
               <span>Retour aux modules</span>
             </button>
           </div>
@@ -1145,15 +1108,22 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
       {!submitted && !keyboardOpen && (
         <div
           style={{ paddingBottom: 'max(14px, env(safe-area-inset-bottom))' }}
-          className="elevation-bar fixed inset-x-0 bottom-0 z-30 border-t border-[var(--outline-soft)] bg-[var(--surface)]/95 px-4 pt-3 backdrop-blur-md"
+          className="elevation-bar fixed inset-x-0 bottom-0 z-30 px-4 pt-3"
         >
-          <div className="mx-auto max-w-[820px]">
+          <div className="mx-auto flex max-w-[780px] flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <p
+              dir="rtl"
+              className="text-center font-arabic text-xs font-medium text-[var(--muted)] tabular-nums sm:text-right"
+            >
+              جاوبتي على <strong className="font-mono-num text-[var(--ink)]">{answeredCount}</strong> من{' '}
+              <strong className="font-mono-num text-[var(--ink)]">{total}</strong>
+            </p>
             <button
               type="button"
               onClick={requestSubmit}
-              className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[var(--primary)] px-6 text-base font-bold text-[var(--on-primary)] shadow-sm transition hover:opacity-92 active:scale-[0.99]"
+              className="mc-btn-primary w-full sm:w-auto sm:min-w-[260px]"
             >
-              <Send className="h-5 w-5" />
+              <Send className="h-4 w-4" strokeWidth={1.8} />
               <span className="tabular-nums">
                 Soumettre et corriger ({answeredCount}/{total})
               </span>
@@ -1169,7 +1139,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
           onDraftChange ? (
             <p>
               Vos {answeredCount} réponse{answeredCount > 1 ? 's' : ''} pour{' '}
-              <strong className="font-semibold text-[#1E2623] dark:text-[#F0F7F3]">
+              <strong className="font-semibold text-[var(--ink)]">
                 « {session.title} »
               </strong>{' '}
               sont sauvegardées localement. Vous pourrez reprendre exactement où vous étiez.
@@ -1177,7 +1147,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
           ) : (
             <p>
               Vos {answeredCount} réponse{answeredCount > 1 ? 's' : ''} en cours pour{' '}
-              <strong className="font-semibold text-[#1E2623] dark:text-[#F0F7F3]">
+              <strong className="font-semibold text-[var(--ink)]">
                 « {session.title} »
               </strong>{' '}
               ne seront pas enregistrées.
@@ -1207,7 +1177,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
           <p>
             Il reste {total - answeredCount} question{total - answeredCount > 1 ? 's' : ''} sans
             réponse dans{' '}
-            <strong className="font-semibold text-[#1E2623] dark:text-[#F0F7F3]">
+            <strong className="font-semibold text-[var(--ink)]">
               « {session.title} »
             </strong>
             . Les réponses envoyées seront corrigées immédiatement.
@@ -1237,7 +1207,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
         description={
           <p>
             Les réponses actuelles de{' '}
-            <strong className="font-semibold text-[#1E2623] dark:text-[#F0F7F3]">
+            <strong className="font-semibold text-[var(--ink)]">
               « {session.title} »
             </strong>{' '}
             seront effacées pour repartir de zéro.

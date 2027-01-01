@@ -283,7 +283,7 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
           type="button"
           onClick={handleGenerate}
           disabled={availableQuestions.length === 0 || exceedsAvailable || parsedCount < 1}
-          className="flex min-h-[54px] w-full items-center justify-center rounded-2xl bg-[var(--primary)] px-6 text-[15px] font-bold text-[var(--on-primary)] shadow-md transition active:scale-[0.985] hover:opacity-93 disabled:opacity-55"
+          className="flex min-h-[52px] w-full items-center justify-center rounded-[14px] bg-[var(--exercices)] px-6 text-[15px] font-semibold text-white transition active:scale-[0.98] hover:opacity-92 disabled:opacity-45 dark:text-[#0E1511]"
         >
           Commencer ({Math.min(Math.max(0, parsedCount), availableQuestions.length)} question
           {Math.min(Math.max(0, parsedCount), availableQuestions.length) > 1 ? 's' : ''})
@@ -292,7 +292,7 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
     >
       <div className="space-y-3.5 pt-1 pb-2">
         {/* 1. Module Selector */}
-        <div className="liquid-group rounded-2xl p-3.5">
+        <div className="rounded-[16px] border border-[var(--outline)] bg-[var(--surface)] p-3.5">
           <label
             htmlFor="qb-module-select"
             className="mb-1.5 block text-xs font-semibold text-[var(--subtle)]"
@@ -303,7 +303,7 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
             id="qb-module-select"
             value={selectedModuleId}
             onChange={(e) => handleModuleChange(e.target.value)}
-            className="min-h-[46px] w-full rounded-xl border border-[var(--outline)]/70 bg-[var(--surface)] px-3.5 text-sm font-semibold text-[var(--ink)] outline-none transition focus:border-[var(--primary)]"
+            className="min-h-[46px] w-full rounded-[12px] border border-[var(--outline)] bg-[var(--bg)] px-3.5 text-sm font-medium text-[var(--ink)] outline-none transition focus:border-[var(--exercices)]"
           >
             <option value="all">Tous les modules ({modules.length})</option>
             {modules.map((mod) => (
@@ -315,10 +315,10 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
         </div>
 
         {/* 2. Searchable Lesson Picker (same app font, non-selectable module dividers, 0-question disabled) */}
-        <div className="liquid-group rounded-2xl p-3.5">
+        <div className="rounded-[16px] border border-[var(--outline)] bg-[var(--surface)] p-3.5">
           <div className="mb-1.5 flex items-center justify-between gap-2">
             <span className="block text-xs font-semibold text-[var(--subtle)]">Cours</span>
-            <span className="font-mono-num text-[11px] font-bold text-[var(--primary)] tabular-nums">
+            <span className="font-mono-num text-[11px] font-semibold text-[var(--exercices)] tabular-nums">
               {availableQuestions.length} question{availableQuestions.length > 1 ? 's' : ''} disponible
               {availableQuestions.length > 1 ? 's' : ''}
             </span>
@@ -328,7 +328,7 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
             type="button"
             onClick={() => setLessonPickerOpen((prev) => !prev)}
             aria-expanded={lessonPickerOpen}
-            className="flex min-h-[46px] w-full items-center justify-between gap-2 rounded-xl border border-[var(--outline)]/70 bg-[var(--surface)] px-3.5 py-2 text-start text-sm font-semibold text-[var(--ink)] transition hover:border-[var(--primary)]"
+            className="flex min-h-[46px] w-full items-center justify-between gap-2 rounded-[12px] border border-[var(--outline)] bg-[var(--bg)] px-3.5 py-2 text-start text-sm font-medium text-[var(--ink)] transition hover:border-[var(--exercices)]"
           >
             <span className="min-w-0 flex-1 break-words leading-snug">
               {selectedLessonObj
@@ -341,16 +341,18 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
               className={`h-4 w-4 shrink-0 text-[var(--subtle)] transition-transform ${
                 lessonPickerOpen ? 'rotate-180' : ''
               }`}
+              strokeWidth={1.8}
             />
           </button>
 
           {lessonPickerOpen && (
-            <div className="mt-2.5 overflow-hidden rounded-xl border border-[var(--outline)] bg-[var(--surface)] shadow-sm">
+            <div className="mt-2.5 overflow-hidden rounded-[14px] border border-[var(--outline)] bg-[var(--surface)]">
               {/* Sticky Search Field */}
-              <div className="sticky top-0 z-10 border-b border-[var(--outline-soft)] bg-[var(--surface)] p-2">
+              <div className="sticky top-0 z-10 border-b border-[var(--outline)] bg-[var(--surface)] p-2">
                 <div className="relative">
                   <Search
                     className="pointer-events-none absolute top-1/2 start-3 h-3.5 w-3.5 -translate-y-1/2 text-[var(--subtle)]"
+                    strokeWidth={1.8}
                     aria-hidden="true"
                   />
                   <input
@@ -359,7 +361,7 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
                     onChange={(e) => setLessonSearch(e.target.value)}
                     placeholder="Rechercher un cours…"
                     aria-label="Rechercher un cours"
-                    className="min-h-[38px] w-full rounded-lg border border-[var(--outline-soft)] bg-[var(--bg)] pe-8 ps-8 text-sm font-normal text-[var(--ink)] placeholder:text-[var(--subtle)] outline-none focus:border-[var(--primary)]"
+                    className="min-h-[38px] w-full rounded-[10px] border border-[var(--outline)] bg-[var(--bg)] pe-8 ps-8 text-sm font-normal text-[var(--ink)] placeholder:text-[var(--subtle)] outline-none focus:border-[var(--exercices)]"
                   />
                   {lessonSearch && (
                     <button
@@ -368,7 +370,7 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
                       aria-label="Effacer la recherche"
                       className="absolute top-1/2 end-1.5 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-[var(--subtle)] hover:text-[var(--ink)]"
                     >
-                      <X className="h-3.5 w-3.5" />
+                      <X className="h-3.5 w-3.5" strokeWidth={1.8} />
                     </button>
                   )}
                 </div>
@@ -383,10 +385,10 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
                     setLessonPickerOpen(false);
                     setErrorMsg(null);
                   }}
-                  className={`flex min-h-[44px] w-full items-center justify-between gap-2 border-b border-[var(--outline-soft)] px-3.5 py-2 text-start text-sm transition ${
+                  className={`flex min-h-[44px] w-full items-center justify-between gap-2 border-b border-[var(--outline)] px-3.5 py-2 text-start text-sm transition ${
                     selectedLessonId === 'all'
-                      ? 'bg-[var(--primary-soft)] font-bold text-[var(--primary)]'
-                      : 'font-medium text-[var(--ink)] hover:bg-[var(--surface-variant)]/60'
+                      ? 'bg-[var(--exercices-soft)] font-semibold text-[var(--exercices)]'
+                      : 'font-medium text-[var(--ink)] hover:bg-[var(--surface-variant)]/55'
                   }`}
                 >
                   <span>
@@ -394,7 +396,7 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
                       ? `Tous les cours (${moduleFilteredLessons.length})`
                       : `Tous les cours du module (${moduleFilteredLessons.length})`}
                   </span>
-                  {selectedLessonId === 'all' && <Check className="h-4 w-4 shrink-0" />}
+                  {selectedLessonId === 'all' && <Check className="h-4 w-4 shrink-0" strokeWidth={2} />}
                 </button>
 
                 {groupedLessons.length === 0 ? (
@@ -407,13 +409,13 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
                       {/* Non-selectable Module Divider */}
                       <div
                         role="presentation"
-                        className="border-y border-[var(--outline-soft)] bg-[var(--surface-variant)]/75 px-3.5 py-1.5 text-[11px] font-bold tracking-wide text-[var(--muted)] uppercase select-none"
+                        className="border-y border-[var(--outline)] bg-[var(--surface-variant)]/70 px-3.5 py-1.5 text-[11px] font-semibold tracking-wide text-[var(--muted)] uppercase select-none"
                       >
                         {section.label}
                       </div>
 
                       {/* Selectable Lesson Items */}
-                      <div className="divide-y divide-[var(--outline-soft)]">
+                      <div className="divide-y divide-[var(--outline)]">
                         {section.lessons.map((lesson) => {
                           const qCount = lessonCountsForFormat.get(lesson.id) || 0;
                           const disabled = qCount === 0;
@@ -432,9 +434,9 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
                               }}
                               className={`flex min-h-[46px] w-full items-center justify-between gap-2.5 px-3.5 py-2.5 text-start text-sm transition ${
                                 disabled
-                                  ? 'cursor-not-allowed bg-[var(--surface)] text-[var(--subtle)] opacity-60'
+                                  ? 'cursor-not-allowed bg-[var(--surface)] text-[var(--subtle)] opacity-55'
                                   : active
-                                  ? 'bg-[var(--primary-soft)] font-bold text-[var(--primary)]'
+                                  ? 'bg-[var(--exercices-soft)] font-semibold text-[var(--exercices)]'
                                   : 'font-medium text-[var(--ink)] hover:bg-[var(--bg)]'
                               }`}
                             >
@@ -453,7 +455,7 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
                                 </p>
                               </div>
                               {active && !disabled && (
-                                <Check className="h-4 w-4 shrink-0 text-[var(--primary)]" />
+                                <Check className="h-4 w-4 shrink-0 text-[var(--exercices)]" strokeWidth={2} />
                               )}
                             </button>
                           );
@@ -468,7 +470,7 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
         </div>
 
         {/* 3. Nombre de questions */}
-        <div className="liquid-group rounded-2xl p-3.5">
+        <div className="rounded-[16px] border border-[var(--outline)] bg-[var(--surface)] p-3.5">
           <div className="mb-2 flex items-center justify-between gap-2">
             <label
               htmlFor="qb-count-input"
@@ -483,7 +485,7 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
                   setCountRaw(String(Math.min(20, availableQuestions.length)));
                   setErrorMsg(null);
                 }}
-                className="text-[11px] font-semibold text-[var(--primary)] hover:underline"
+                className="text-[11px] font-semibold text-[var(--exercices)] hover:underline"
               >
                 Max : {availableQuestions.length}
               </button>
@@ -495,9 +497,9 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
               type="button"
               onClick={() => handleStep(-1)}
               aria-label="Diminuer le nombre de questions"
-              className="flex h-[50px] w-[50px] shrink-0 items-center justify-center rounded-xl border border-[var(--outline)]/70 bg-[var(--surface)] text-[var(--ink)] shadow-sm transition active:scale-95 hover:border-[var(--primary)]"
+              className="flex h-[50px] w-[50px] shrink-0 items-center justify-center rounded-[12px] border border-[var(--outline)] bg-[var(--bg)] text-[var(--ink)] transition active:scale-95 hover:border-[var(--exercices)]"
             >
-              <Minus className="h-5 w-5" />
+              <Minus className="h-5 w-5" strokeWidth={1.8} />
             </button>
 
             <input
@@ -511,29 +513,29 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
               onFocus={handleInputFocus}
               placeholder="20"
               aria-label="Nombre de questions"
-              className="h-[50px] min-w-0 flex-1 rounded-xl border border-[var(--outline)]/70 bg-[var(--surface)] text-center font-mono-num text-xl font-bold text-[var(--ink)] tabular-nums outline-none transition focus:border-[var(--primary)] focus:ring-2 focus:ring-[var(--primary)]/20"
+              className="h-[50px] min-w-0 flex-1 rounded-[12px] border border-[var(--outline)] bg-[var(--bg)] text-center font-mono-num text-xl font-bold text-[var(--ink)] tabular-nums outline-none transition focus:border-[var(--exercices)] focus:ring-2 focus:ring-[var(--exercices)]/20"
             />
 
             <button
               type="button"
               onClick={() => handleStep(1)}
               aria-label="Augmenter le nombre de questions"
-              className="flex h-[50px] w-[50px] shrink-0 items-center justify-center rounded-xl border border-[var(--outline)]/70 bg-[var(--surface)] text-[var(--ink)] shadow-sm transition active:scale-95 hover:border-[var(--primary)]"
+              className="flex h-[50px] w-[50px] shrink-0 items-center justify-center rounded-[12px] border border-[var(--outline)] bg-[var(--bg)] text-[var(--ink)] transition active:scale-95 hover:border-[var(--exercices)]"
             >
-              <Plus className="h-5 w-5" />
+              <Plus className="h-5 w-5" strokeWidth={1.8} />
             </button>
           </div>
         </div>
 
         {/* 4. Type de questions : QCU / QCM / Mixte (no difficulty or timer added) */}
-        <div className="liquid-group rounded-2xl p-3.5">
+        <div className="rounded-[16px] border border-[var(--outline)] bg-[var(--surface)] p-3.5">
           <span className="mb-0.5 block text-xs font-semibold text-[var(--subtle)]">
             Type de questions
           </span>
-          <p className="mb-2 text-[11px] text-[var(--subtle)]">
+          <p className="mb-2.5 text-[11px] text-[var(--muted)]">
             QCU : 1 bonne réponse · QCM : plusieurs bonnes réponses
           </p>
-          <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-[var(--surface-variant)]/75 p-1">
+          <div className="grid grid-cols-3 gap-2">
             {(['QCU', 'QCM', 'Mixte'] as FormatChoice[]).map((opt) => {
               const active = format === opt;
               return (
@@ -556,13 +558,14 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
                     }
                   }}
                   aria-pressed={active}
-                  className={`min-h-[44px] rounded-lg text-sm font-semibold transition ${
+                  className={`flex min-h-[46px] items-center justify-center gap-1.5 rounded-[12px] border text-sm font-semibold transition active:scale-[0.98] ${
                     active
-                      ? 'bg-[var(--surface)] text-[var(--primary)] shadow-sm'
-                      : 'text-[var(--subtle)] hover:text-[var(--ink)]'
+                      ? 'border-[var(--exercices)] bg-[var(--exercices-soft)] text-[var(--exercices)]'
+                      : 'border-[var(--outline)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--ink)]'
                   }`}
                 >
-                  {opt}
+                  {active && <Check className="h-3.5 w-3.5 shrink-0" strokeWidth={2.2} />}
+                  <span>{opt}</span>
                 </button>
               );
             })}
@@ -573,7 +576,7 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
         {errorMsg && (
           <div
             role="alert"
-            className="rounded-2xl border border-[var(--danger)]/40 bg-[var(--danger-soft)] px-4 py-3 text-sm font-medium leading-snug text-[var(--danger)]"
+            className="rounded-[14px] border border-[var(--mistake)]/40 bg-[var(--mistake-soft)] px-4 py-3 text-sm font-medium leading-snug text-[var(--mistake)]"
           >
             {errorMsg}
           </div>

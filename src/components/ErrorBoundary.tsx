@@ -23,23 +23,23 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
     if (this.state.hasError) {
       return (
         <div className="flex min-h-dvh items-center justify-center bg-[var(--bg)] p-6">
-          <div className="mc-card w-full max-w-md rounded-3xl p-8 text-center">
-            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--danger-soft)] text-[var(--danger)]">
-              <AlertTriangle className="h-7 w-7" />
+          <div className="mc-card-hero w-full max-w-md p-8 text-center">
+            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-[16px] bg-[var(--mistake-soft)] text-[var(--mistake)]">
+              <AlertTriangle className="h-6 w-6" strokeWidth={1.8} />
             </div>
-            <h1 className="font-display text-xl font-bold text-[var(--ink)]">
+            <h1 className="font-editorial text-2xl font-bold text-[var(--ink)]">
               Erreur d’affichage
             </h1>
-            <p className="mt-2 text-sm text-[var(--muted)]">
+            <p className="mt-2 text-sm leading-relaxed text-[var(--muted)]">
               Rechargez l’application pour reprendre votre révision en toute sécurité.
             </p>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="mt-6 inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-[var(--primary)] px-6 py-3 text-sm font-semibold text-[var(--on-primary)] transition hover:opacity-92"
+              className="mc-btn-primary mt-6 w-full sm:w-auto"
             >
-              <RotateCcw className="h-4 w-4" />
-              Recharger Mon Cahier
+              <RotateCcw className="h-4 w-4" strokeWidth={1.8} />
+              <span>Recharger Mon Cahier</span>
             </button>
           </div>
         </div>

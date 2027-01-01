@@ -230,16 +230,16 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = ({
       style={{ width: `${targetCssWidth}px`, minHeight: rendered ? undefined : `${estimatedHeight}px` }}
       className={`relative mx-auto shrink-0 overflow-hidden bg-white ${
         focusMode
-          ? 'rounded-[4px] shadow-[0_6px_30px_rgba(0,0,0,0.45)]'
-          : 'rounded-[10px] shadow-[0_2px_14px_rgba(6,50,38,0.10)] dark:shadow-[0_4px_20px_rgba(0,0,0,0.4)]'
+          ? 'rounded-[4px] shadow-[0_6px_28px_rgba(0,0,0,0.42)]'
+          : 'rounded-[8px] shadow-[0_2px_12px_rgba(29,37,33,0.08)] dark:shadow-[0_4px_18px_rgba(0,0,0,0.4)]'
       }`}
     >
       {pageError ? (
         <div
           style={{ minHeight: `${estimatedHeight}px` }}
-          className="flex flex-col items-center justify-center gap-2 bg-[#F8F5EE] p-6 text-center text-xs text-[#9C2F2F]"
+          className="flex flex-col items-center justify-center gap-2 bg-[var(--surface-warm)] p-6 text-center text-xs text-[var(--mistake)]"
         >
-          <AlertCircle className="h-5 w-5" />
+          <AlertCircle className="h-5 w-5" strokeWidth={1.8} />
           <p className="font-semibold">Page {pageNumber} temporairement indisponible</p>
           <button
             type="button"
@@ -248,9 +248,9 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = ({
               setInView(false);
               window.setTimeout(() => setInView(true), 40);
             }}
-            className="mt-1 inline-flex items-center gap-1.5 rounded-lg bg-[#063226] px-3 py-1.5 text-[11px] font-semibold text-white"
+            className="mt-1 inline-flex items-center gap-1.5 rounded-[10px] bg-[var(--cours)] px-3 py-1.5 text-[11px] font-semibold text-white dark:text-[#0E1511]"
           >
-            <RotateCcw className="h-3.5 w-3.5" />
+            <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.8} />
             <span>Réessayer</span>
           </button>
         </div>
@@ -641,7 +641,7 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
   if (fullscreen && typeof document !== 'undefined') {
     return createPortal(
       <div
-        className="fixed inset-0 z-[120] flex h-dvh w-screen flex-col bg-[#0E1311] text-[#FFFEFA]"
+        className="fixed inset-0 z-[120] flex h-dvh w-screen flex-col bg-[#101613] text-[#EEF3EF]"
         role="dialog"
         aria-modal="true"
         aria-label={`Mode Focus — ${title}`}
@@ -652,9 +652,9 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
           onClick={() => setFullscreen(false)}
           aria-label="Fermer le mode Focus"
           style={{ top: 'max(12px, env(safe-area-inset-top))' }}
-          className="fixed right-3 z-30 inline-flex h-10 items-center gap-1.5 rounded-full border border-white/20 bg-[#06271E]/85 px-3.5 text-xs font-bold text-white shadow-xl backdrop-blur-md transition active:scale-95"
+          className="fixed right-3 z-30 inline-flex h-10 items-center gap-1.5 rounded-full border border-white/15 bg-[#171E1A]/90 px-3.5 text-xs font-semibold text-[#EEF3EF] shadow-lg backdrop-blur-md transition active:scale-95"
         >
-          <X className="h-4 w-4" />
+          <X className="h-4 w-4" strokeWidth={1.8} />
           <span>Fermer</span>
         </button>
 
@@ -726,7 +726,7 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
 
   // Standard Embedded Full-Height Reader (continuous vertical scroll + zoom/page capsule, NO duplicate Focus button!)
   return (
-    <div className="relative flex h-full min-h-0 flex-1 flex-col bg-[#E9E4D8] dark:bg-[#0B1410]">
+    <div className="relative flex h-full min-h-0 flex-1 flex-col bg-[#EDE8DD] dark:bg-[#0D1310]">
       {mode === 'canvas' ? (
         <div
           ref={scrollContainerRef}
@@ -822,7 +822,8 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
         }`}
       >
         <div
-          className={`flex items-center gap-1 rounded-full border border-[var(--outline)]/80 bg-[var(--surface)]/95 px-2.5 py-1.5 shadow-[0_8px_28px_rgba(6,50,38,0.18)] backdrop-blur-md ${
+          style={{ boxShadow: 'var(--shadow-float)' }}
+          className={`flex items-center gap-1 rounded-full border border-[var(--outline)] bg-[var(--surface-warm)]/96 px-2.5 py-1.5 backdrop-blur-md ${
             controlsVisible ? 'pointer-events-auto' : 'pointer-events-none'
           }`}
         >

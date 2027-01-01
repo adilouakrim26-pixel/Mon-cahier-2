@@ -534,13 +534,13 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
   };
 
   const lessonEndFooter = activeLesson ? (
-    <div className="flex flex-col gap-2.5 rounded-2xl border border-[var(--outline-soft)] bg-[var(--surface)] p-3.5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+    <div className="mc-card flex flex-col gap-2.5 p-3.5 sm:flex-row sm:items-center sm:justify-between">
       <button
         type="button"
         onClick={() => onPracticeLesson(activeLesson)}
-        className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl bg-[var(--primary)] px-4 text-sm font-bold text-[var(--on-primary)] transition active:scale-[0.98]"
+        className="mc-btn-primary"
       >
-        <ClipboardCheck className="h-4 w-4 shrink-0" />
+        <ClipboardCheck className="h-4 w-4 shrink-0" strokeWidth={1.8} />
         <span>Faire des exercices sur ce cours</span>
       </button>
 
@@ -548,10 +548,10 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
         <button
           type="button"
           onClick={() => handleSelectLesson(nextLesson.id)}
-          className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl border border-[var(--outline)] bg-[var(--bg)] px-4 text-sm font-semibold text-[var(--ink)] transition hover:border-[var(--primary)]"
+          className="mc-btn-secondary"
         >
           <span className="max-w-[190px] truncate">Suivant : {nextLesson.title}</span>
-          <ArrowRight className="h-4 w-4 shrink-0 text-[var(--primary)] rtl:rotate-180" />
+          <ArrowRight className="h-4 w-4 shrink-0 text-[var(--cours)] rtl:rotate-180" strokeWidth={1.8} />
         </button>
       )}
     </div>
@@ -566,15 +566,15 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
             <button
               type="button"
               onClick={onBackToModules}
-              className="mb-1.5 inline-flex items-center gap-1.5 rounded-xl border border-[var(--outline-soft)] bg-[var(--surface)] px-3 py-1.5 text-xs font-bold text-[var(--primary)] transition hover:border-[var(--primary)]/45 active:scale-95"
+              className="mb-2 inline-flex items-center gap-1.5 rounded-[12px] border border-[var(--outline)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold text-[var(--cours)] transition hover:bg-[var(--cours-soft)] active:scale-95"
             >
-              <ArrowLeft className="h-3.5 w-3.5 rtl:rotate-180" />
+              <ArrowLeft className="h-3.5 w-3.5 rtl:rotate-180" strokeWidth={1.8} />
               <span>Retour aux modules</span>
             </button>
-            <h1 className="font-editorial text-[24px] font-bold tracking-tight text-[var(--ink)] sm:text-3xl">
+            <h1 className="font-editorial text-[26px] font-bold leading-tight text-[var(--ink)] sm:text-[32px]">
               {selectedModule ? selectedModule.title : 'Lecture des cours'}
             </h1>
-            <p className="mt-0.5 text-xs text-[var(--subtle)]">
+            <p className="mt-0.5 text-xs text-[var(--muted)]">
               Touchez un cours pour le lire. Cochez « Terminé » une fois la lecture finie.
             </p>
           </div>
@@ -590,7 +590,7 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                 onChangeModuleId(e.target.value);
                 setMobileShowReader(false);
               }}
-              className="min-h-[46px] w-full rounded-2xl border border-[var(--outline)] bg-[var(--surface)] px-4 text-sm font-medium text-[var(--ink)] outline-none transition focus:border-[var(--primary)]"
+              className="min-h-[44px] w-full rounded-[14px] border border-[var(--outline)] bg-[var(--surface)] px-3.5 text-sm font-medium text-[var(--ink)] outline-none transition focus:border-[var(--cours)]"
             >
               <option value="all">Tous les modules ({lessons.length})</option>
               {modules.map((m) => {
@@ -623,7 +623,7 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Filtrer les cours…"
               aria-label="Filtrer les cours"
-              className="min-h-[46px] w-full rounded-2xl border border-[var(--outline)] bg-[var(--surface)] pe-8 ps-10 text-sm text-[var(--ink)] placeholder:text-[var(--subtle)] outline-none focus:border-[var(--primary)]"
+              className="min-h-[44px] w-full rounded-[14px] border border-[var(--outline)] bg-[var(--surface)] pe-8 ps-10 text-sm text-[var(--ink)] placeholder:text-[var(--subtle)] outline-none transition focus:border-[var(--cours)]"
             />
             {search && (
               <button
@@ -632,7 +632,7 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                 aria-label="Effacer le filtre"
                 className="absolute top-1/2 end-1.5 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-[var(--subtle)] hover:text-[var(--ink)]"
               >
-                <X className="h-3.5 w-3.5" />
+                <X className="h-3.5 w-3.5" strokeWidth={1.8} />
               </button>
             )}
           </div>
@@ -754,13 +754,13 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                     style={dragProps.style}
                     className={
                       dragProps.isDraggedItem
-                        ? 'flex min-h-[72px] w-full items-center justify-center rounded-2xl border-2 border-dashed border-[var(--primary)]/40 bg-[var(--primary-soft)]/35'
-                        : `mc-card relative flex min-h-[72px] w-full items-start gap-2 rounded-2xl p-3 select-none ${
+                        ? 'flex min-h-[72px] w-full items-center justify-center rounded-[14px] border-2 border-dashed border-[var(--cours)]/40 bg-[var(--cours-soft)]/35'
+                        : `relative flex min-h-[70px] w-full items-start gap-2 rounded-[14px] border p-3 select-none transition-colors ${
                             selected
-                              ? 'border-[var(--primary)] bg-[var(--primary-soft)]'
+                              ? 'border-[var(--cours)]/55 border-s-[3px] border-s-[var(--cours)] bg-[var(--cours-soft)]/60'
                               : isDragging
-                              ? ''
-                              : 'hover:border-[var(--primary)]/50'
+                              ? 'border-[var(--outline)] bg-[var(--surface)]'
+                              : 'border-[var(--outline)] bg-[var(--surface)] hover:bg-[var(--surface-warm)]'
                           }`
                     }
                   >
@@ -871,41 +871,41 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
         <section
           className={
             mobileShowReader
-              ? 'fixed inset-0 z-[70] flex h-dvh w-screen flex-col bg-[var(--bg)] lg:static lg:z-auto lg:h-[calc(100dvh-150px)] lg:min-h-[600px] lg:w-auto lg:overflow-hidden lg:rounded-[22px] lg:border lg:border-[var(--outline-soft)] lg:bg-[var(--surface)] lg:shadow-sm'
-              : 'hidden lg:flex lg:h-[calc(100dvh-150px)] lg:min-h-[600px] lg:flex-col lg:overflow-hidden lg:rounded-[22px] lg:border lg:border-[var(--outline-soft)] lg:bg-[var(--surface)] lg:shadow-sm'
+              ? 'fixed inset-0 z-[70] flex h-dvh w-screen flex-col bg-[var(--bg)] lg:static lg:z-auto lg:h-[calc(100dvh-150px)] lg:min-h-[600px] lg:w-auto lg:overflow-hidden lg:rounded-[18px] lg:border lg:border-[var(--outline)] lg:bg-[var(--surface)]'
+              : 'hidden lg:flex lg:h-[calc(100dvh-150px)] lg:min-h-[600px] lg:flex-col lg:overflow-hidden lg:rounded-[18px] lg:border lg:border-[var(--outline)] lg:bg-[var(--surface)]'
           }
         >
           {!activeLesson ? (
             <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
-              <FileText className="h-10 w-10 text-[var(--outline)]" />
-              <p className="mt-3 font-display text-base font-semibold text-[var(--ink)]">
+              <FileText className="h-9 w-9 text-[var(--outline)]" strokeWidth={1.6} />
+              <p className="mt-3 font-editorial text-lg font-semibold text-[var(--ink)]">
                 Sélectionnez un cours
               </p>
-              <p className="mt-1 text-sm text-[var(--subtle)]">
+              <p className="mt-1 text-sm text-[var(--muted)]">
                 Choisissez un cours dans la liste pour le lire immédiatement.
               </p>
             </div>
           ) : (
             <>
-              {/* Ultra-Slim Single-Line Reader Top Bar with Clear Action Labels */}
+              {/* Calm Warm Paper Reader Top Bar */}
               <div
                 style={{
                   paddingTop: mobileShowReader ? 'max(6px, env(safe-area-inset-top))' : undefined,
                 }}
-                className="flex shrink-0 items-center gap-1.5 border-b border-[var(--outline-soft)] bg-[var(--surface)] px-2.5 py-2 sm:gap-2 sm:px-3.5"
+                className="flex shrink-0 items-center gap-1.5 border-b border-[var(--outline)] bg-[var(--surface-warm)] px-2.5 py-2 sm:gap-2 sm:px-3.5"
               >
                 <button
                   type="button"
                   onClick={() => setMobileShowReader(false)}
                   aria-label="Fermer le lecteur"
-                  className="inline-flex h-9 shrink-0 items-center gap-1 rounded-xl bg-[var(--surface-variant)]/85 px-2.5 text-xs font-bold text-[var(--primary)] transition active:scale-95 lg:hidden"
+                  className="inline-flex h-9 shrink-0 items-center gap-1 rounded-[10px] border border-[var(--outline)] bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--cours)] transition active:scale-95 lg:hidden"
                 >
-                  <X className="h-4 w-4 shrink-0" />
+                  <X className="h-4 w-4 shrink-0" strokeWidth={1.8} />
                   <span>Fermer</span>
                 </button>
 
                 <div className="min-w-0 flex-1 px-0.5">
-                  <h2 className="line-clamp-2 text-[14px] font-bold leading-tight text-[var(--ink)] sm:text-[15px]">
+                  <h2 className="line-clamp-2 text-[14px] font-semibold leading-tight text-[var(--ink)] sm:text-[15px]">
                     {activeLesson.title}
                   </h2>
                   <p className="truncate text-[11px] font-medium text-[var(--subtle)]">
@@ -921,7 +921,7 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                     disabled={downloadingId === activeLesson.id}
                     aria-label="Enregistrer ce cours hors ligne"
                     title="Enregistrer hors ligne"
-                    className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-[var(--outline)]/70 bg-[var(--bg)] px-2.5 text-xs font-semibold text-[var(--ink)] transition active:scale-95 disabled:opacity-60"
+                    className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[10px] border border-[var(--outline)] bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--ink)] transition active:scale-95 disabled:opacity-60"
                   >
                     <InstallMotionIcon
                       size={16}
@@ -944,10 +944,10 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                   disabled={togglingId === activeLesson.id}
                   aria-label={activeIsDone ? 'Marquer comme non terminé' : 'Marquer comme terminé'}
                   title={activeIsDone ? 'Cours terminé' : 'Marquer comme terminé'}
-                  className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold transition active:scale-95 ${
+                  className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[10px] border px-2.5 text-xs font-semibold transition active:scale-95 ${
                     activeIsDone
                       ? 'border-[var(--success)]/45 bg-[var(--success-soft)] text-[var(--success)]'
-                      : 'border-[var(--outline)]/70 bg-[var(--bg)] text-[var(--muted)]'
+                      : 'border-[var(--outline)] bg-[var(--surface)] text-[var(--muted)]'
                   }`}
                 >
                   <VerifyCheckIcon
@@ -963,9 +963,9 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onPracticeLesson(activeLesson)}
-                  className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-[var(--primary)] px-2.5 text-xs font-bold text-[var(--on-primary)] transition active:scale-95 whitespace-nowrap sm:px-3"
+                  className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[10px] bg-[var(--cours)] px-2.5 text-xs font-semibold text-white transition active:scale-95 whitespace-nowrap sm:px-3 dark:text-[#0E1511]"
                 >
-                  <ClipboardCheck className="h-4 w-4 shrink-0" />
+                  <ClipboardCheck className="h-4 w-4 shrink-0" strokeWidth={1.8} />
                   <span>Exercices</span>
                 </button>
 
@@ -975,9 +975,9 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                     onClick={() => setFocusFullscreen(true)}
                     aria-label="Plein écran"
                     title="Plein écran"
-                    className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-[var(--outline)]/70 bg-[var(--bg)] px-2.5 text-xs font-semibold text-[var(--ink)] transition active:scale-95"
+                    className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[10px] border border-[var(--outline)] bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--ink)] transition active:scale-95"
                   >
-                    <Maximize2 className="h-4 w-4 shrink-0" />
+                    <Maximize2 className="h-4 w-4 shrink-0" strokeWidth={1.8} />
                     <span className="hidden sm:inline">Plein écran</span>
                   </button>
                 )}
@@ -1063,12 +1063,14 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                     />
                   ) : (
                     <div className="flex flex-1 flex-col items-center justify-center p-6 text-center">
-                      <FileText className="h-9 w-9 text-[var(--outline)]" />
-                      <p className="mt-2.5 text-sm font-semibold text-[var(--ink)]">
+                      <div className="flex h-12 w-12 items-center justify-center rounded-[14px] bg-[var(--surface-variant)] text-[var(--muted)]">
+                        <FileText className="h-5 w-5" strokeWidth={1.8} />
+                      </div>
+                      <p className="mt-3 text-sm font-semibold text-[var(--ink)]">
                         {pdfError || 'PDF indisponible pour ce cours.'}
                       </p>
                       {isAdmin && pdfDebug && (
-                        <p className="mt-3 max-w-md break-words rounded-xl bg-[var(--surface-variant)]/70 px-3 py-2 font-mono-num text-[11px] text-[var(--muted)]">
+                        <p className="mt-3 max-w-md break-words rounded-[12px] bg-[var(--surface-variant)] px-3 py-2 font-mono-num text-[11px] text-[var(--muted)]">
                           Info Admin : {pdfDebug}
                         </p>
                       )}
@@ -1101,10 +1103,13 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                             type="button"
                             onClick={() => setFocusFullscreen(false)}
                             aria-label="Quitter le mode Focus"
-                            style={{ top: 'max(12px, env(safe-area-inset-top))' }}
-                            className="fixed end-3 z-30 inline-flex h-10 items-center gap-1.5 rounded-full border border-[var(--outline)]/60 bg-[var(--surface)]/92 px-3.5 text-xs font-bold text-[var(--ink)] shadow-xl backdrop-blur-md transition active:scale-95"
+                            style={{
+                              top: 'max(12px, env(safe-area-inset-top))',
+                              boxShadow: 'var(--shadow-float)',
+                            }}
+                            className="fixed end-3 z-30 inline-flex h-10 items-center gap-1.5 rounded-full border border-[var(--outline)] bg-[var(--surface-warm)]/95 px-3.5 text-xs font-semibold text-[var(--ink)] backdrop-blur-md transition active:scale-95"
                           >
-                            <X className="h-4 w-4" />
+                            <X className="h-4 w-4" strokeWidth={1.8} />
                             <span>Fermer</span>
                           </button>
                           <div
@@ -1122,11 +1127,13 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                   </>
                 ) : (
                   <div className="flex flex-1 flex-col items-center justify-center p-6 text-center">
-                    <FileText className="h-9 w-9 text-[var(--outline)]" />
-                    <p className="mt-2.5 text-sm font-semibold text-[var(--ink)]">
+                    <div className="flex h-12 w-12 items-center justify-center rounded-[14px] bg-[var(--surface-variant)] text-[var(--muted)]">
+                      <FileText className="h-5 w-5" strokeWidth={1.8} />
+                    </div>
+                    <p className="mt-3 text-sm font-semibold text-[var(--ink)]">
                       Contenu indisponible pour ce cours
                     </p>
-                    <p className="mt-1 text-xs text-[var(--subtle)]">
+                    <p className="mt-1 text-xs text-[var(--muted)]">
                       Vous pouvez tout de même vous entraîner avec les exercices.
                     </p>
                     {lessonEndFooter && (

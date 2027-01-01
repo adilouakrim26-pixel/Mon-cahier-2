@@ -56,7 +56,7 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
     return (
       <div
         aria-label={displayName || 'Profil'}
-        className={`${sizeClass} ${roundedClass} flex shrink-0 items-center justify-center border border-[#D4AF6A]/45 bg-[#063929] font-display text-xs font-bold text-[#F2D79A] select-none ${className}`}
+        className={`${sizeClass} ${roundedClass} flex shrink-0 items-center justify-center border border-[var(--outline)] bg-[var(--cours-soft)] font-display text-xs font-bold text-[var(--cours)] select-none ${className}`}
       >
         {(initials || 'MC').slice(0, 2).toUpperCase()}
       </div>
@@ -66,7 +66,7 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
   return (
     <div
       aria-label={displayName || 'Avatar étudiant'}
-      className={`${sizeClass} ${roundedClass} relative flex shrink-0 items-center justify-center overflow-hidden border border-[#D4AF6A]/45 bg-gradient-to-br from-[#063929] via-[#0B5D43] to-[#117153] text-[#F2D79A] select-none ${className}`}
+      className={`${sizeClass} ${roundedClass} relative flex shrink-0 items-center justify-center overflow-hidden border border-[var(--outline)] bg-[#1F7A5C] text-[#FAF8F3] dark:bg-[#1D4436] select-none ${className}`}
     >
       {effectivePreset === 'scholar' && (
         <svg viewBox="0 0 40 40" className="h-full w-full" aria-hidden="true">
