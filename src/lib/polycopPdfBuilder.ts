@@ -76,13 +76,14 @@ function canvasToPngBytes(canvas: HTMLCanvasElement): Promise<Uint8Array> {
 }
 
 /**
- * Renders the decorative Mon Cahier emerald + champagne gold Cover Page (2x A4 crispness).
+ * Renders the decorative Mon Cahier Obsidian + Clinical Bordeaux + Brass Cover Page (2x A4 crispness).
  */
 async function renderCoverCanvasBytes(params: {
   selectedModulesCount: number;
   selectedLessonsCount: number;
   moduleTitles: string[];
   totalPages: number;
+  coverTitle?: string;
 }): Promise<Uint8Array> {
   const scale = 2;
   const w = Math.round(A4_WIDTH * scale);
@@ -92,51 +93,60 @@ async function renderCoverCanvasBytes(params: {
   canvas.height = h;
   const ctx = canvas.getContext('2d')!;
 
-  // Ivory archival paper background
-  ctx.fillStyle = '#F7F3EA';
+  // Warm Bone Ivory archival paper background
+  ctx.fillStyle = '#F6F1E9';
   ctx.fillRect(0, 0, w, h);
 
-  // Subtle decorative emerald header panel
+  // Rich Obsidian-to-Bordeaux editorial header panel
   const grad = ctx.createLinearGradient(0, 0, w, h * 0.48);
-  grad.addColorStop(0, '#052B21');
-  grad.addColorStop(0.6, '#0A4A36');
-  grad.addColorStop(1, '#0D5B42');
+  grad.addColorStop(0, '#1A1114');
+  grad.addColorStop(0.55, '#4B101D');
+  grad.addColorStop(1, '#781528');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h * 0.43);
 
-  // Outer fine gold ornamental border
-  ctx.strokeStyle = '#C9A255';
+  // Subtle left book spine fold
+  const spineGrad = ctx.createLinearGradient(0, 0, 24, 0);
+  spineGrad.addColorStop(0, 'rgba(15, 8, 10, 0.28)');
+  spineGrad.addColorStop(1, 'rgba(15, 8, 10, 0)');
+  ctx.fillStyle = spineGrad;
+  ctx.fillRect(0, 0, 24, h);
+
+  // Outer fine antique brass ornamental border
+  ctx.strokeStyle = '#C99A4E';
   ctx.lineWidth = 3;
   ctx.strokeRect(36, 36, w - 72, h - 72);
-  ctx.strokeStyle = 'rgba(201, 162, 85, 0.45)';
+  ctx.strokeStyle = 'rgba(201, 154, 78, 0.45)';
   ctx.lineWidth = 1.5;
   ctx.strokeRect(48, 48, w - 96, h - 96);
 
-  // Top gold track badge
-  ctx.fillStyle = 'rgba(212, 175, 106, 0.16)';
+  // Top brass track badge
+  ctx.fillStyle = 'rgba(201, 154, 78, 0.16)';
   ctx.fillRect(88, 102, 340, 44);
-  ctx.strokeStyle = 'rgba(242, 215, 154, 0.55)';
+  ctx.strokeStyle = 'rgba(230, 188, 115, 0.58)';
   ctx.lineWidth = 1.5;
   ctx.strokeRect(88, 102, 340, 44);
 
-  ctx.fillStyle = '#F2D79A';
+  ctx.fillStyle = '#E6BC73';
   ctx.font = '700 22px "Plus Jakarta Sans", system-ui, sans-serif';
   ctx.fillText('PROGRAMME IPS1 · UM6SS', 110, 132);
 
   // Main Editorial Title
-  ctx.fillStyle = '#FFFEFA';
+  ctx.fillStyle = '#FAF5EC';
   ctx.font = '700 78px "Playfair Display", Georgia, serif';
   ctx.fillText('Mon Cahier', 88, 250);
 
-  ctx.fillStyle = '#DFEFE6';
-  ctx.font = '600 34px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText('Polycopié de Révision A4', 88, 308);
+  const subtitle = (params.coverTitle || '').trim() || 'Polycopié de Révision A4';
+  ctx.fillStyle = '#F3E5D8';
+  ctx.font = '600 32px "Plus Jakarta Sans", system-ui, sans-serif';
+  const subLines = wrapCanvasText(ctx, subtitle, w - 180);
+  ctx.fillText(subLines[0] || subtitle, 88, 308);
 
-  // Gold divider accent inside emerald header
-  ctx.fillStyle = '#D4AF6A';
+  // Brass divider accent inside obsidian-bordeaux header
+  ctx.fillStyle = '#C99A4E';
   ctx.fillRect(88, 344, 150, 5);
 
-  ctx.fillStyle = '#E1EFE7';
+  ctx.fillStyle = '#F5EAE0';
   ctx.font = '500 23px "DM Sans", system-ui, sans-serif';
   ctx.fillText(
     `${params.selectedModulesCount} module(s) · ${params.selectedLessonsCount} cours · ${params.totalPages} pages numérotées`,
@@ -144,31 +154,31 @@ async function renderCoverCanvasBytes(params: {
     396
   );
 
-  // Middle white card listing included modules
+  // Middle crisp paper card listing included modules
   const cardY = h * 0.48;
   const cardH = h * 0.36;
-  ctx.fillStyle = '#FFFEFA';
+  ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(88, cardY, w - 176, cardH);
-  ctx.strokeStyle = 'rgba(195, 182, 155, 0.65)';
+  ctx.strokeStyle = 'rgba(202, 189, 170, 0.72)';
   ctx.lineWidth = 2;
   ctx.strokeRect(88, cardY, w - 176, cardH);
 
-  ctx.fillStyle = '#063226';
+  ctx.fillStyle = '#171214';
   ctx.font = '700 26px "Plus Jakarta Sans", system-ui, sans-serif';
   ctx.fillText('Modules inclus dans ce recueil', 124, cardY + 56);
 
-  ctx.fillStyle = '#C9A255';
+  ctx.fillStyle = '#C99A4E';
   ctx.fillRect(124, cardY + 74, 80, 3);
 
   let y = cardY + 124;
   ctx.font = '600 23px "DM Sans", system-ui, sans-serif';
   for (const modTitle of params.moduleTitles.slice(0, 9)) {
-    ctx.fillStyle = '#0A4A36';
+    ctx.fillStyle = '#9B1B30';
     ctx.beginPath();
     ctx.arc(134, y - 8, 6, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = '#1E2623';
+    ctx.fillStyle = '#171214';
     const lines = wrapCanvasText(ctx, modTitle, w - 300);
     ctx.fillText(lines[0] || modTitle, 156, y);
     y += 46;
@@ -176,7 +186,7 @@ async function renderCoverCanvasBytes(params: {
   }
 
   if (params.moduleTitles.length > 9) {
-    ctx.fillStyle = '#4A5F56';
+    ctx.fillStyle = '#655A5D';
     ctx.font = 'italic 20px "DM Sans", system-ui, sans-serif';
     ctx.fillText(`+ ${params.moduleTitles.length - 9} autre(s) module(s)`, 156, y);
   }
@@ -187,11 +197,11 @@ async function renderCoverCanvasBytes(params: {
     month: 'long',
     year: 'numeric',
   });
-  ctx.fillStyle = '#4A5F56';
+  ctx.fillStyle = '#655A5D';
   ctx.font = '500 20px "DM Sans", system-ui, sans-serif';
   ctx.fillText(`Édition imprimable A4 · Générée le ${dateStr}`, 88, h - 96);
 
-  ctx.fillStyle = '#0A4A36';
+  ctx.fillStyle = '#9B1B30';
   ctx.font = '700 20px "Noto Sans Arabic", "DM Sans", sans-serif';
   ctx.textAlign = 'right';
   ctx.fillText('بالتوفيق والنجاح · Mon Cahier', w - 88, h - 96);
@@ -221,23 +231,23 @@ async function renderTocCanvasesBytes(entries: TocEntry[]): Promise<Uint8Array[]
     canvas.height = h;
     const ctx = canvas.getContext('2d')!;
 
-    ctx.fillStyle = '#FFFEFA';
+    ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, w, h);
 
-    // Top emerald accent bar
-    ctx.fillStyle = '#063226';
+    // Top bordeaux accent bar
+    ctx.fillStyle = '#6E1222';
     ctx.fillRect(0, 0, w, 18);
 
     // Header: Sommaire / الفهرس
-    ctx.fillStyle = '#063226';
+    ctx.fillStyle = '#171214';
     ctx.font = '700 44px "Playfair Display", Georgia, serif';
     ctx.fillText('Sommaire · ', 84, 118);
     const leftW = ctx.measureText('Sommaire · ').width;
-    ctx.fillStyle = '#9A6F1E';
+    ctx.fillStyle = '#B6833A';
     ctx.font = '700 40px "Noto Sans Arabic", sans-serif';
     ctx.fillText('الفهرس', 84 + leftW, 118);
 
-    ctx.fillStyle = '#4A5F56';
+    ctx.fillStyle = '#655A5D';
     ctx.font = '500 20px "DM Sans", sans-serif';
     ctx.fillText(
       chunks.length > 1 ? `Index des cours (${pageIdx + 1}/${chunks.length})` : 'Index des cours inclus',
@@ -245,7 +255,7 @@ async function renderTocCanvasesBytes(entries: TocEntry[]): Promise<Uint8Array[]
       154
     );
 
-    ctx.fillStyle = '#C9A255';
+    ctx.fillStyle = '#C99A4E';
     ctx.fillRect(84, 174, w - 168, 3);
 
     let y = 232;
@@ -254,7 +264,7 @@ async function renderTocCanvasesBytes(entries: TocEntry[]): Promise<Uint8Array[]
     for (const row of slice) {
       if (row.moduleTitle !== lastMod) {
         lastMod = row.moduleTitle;
-        ctx.fillStyle = '#0A4A36';
+        ctx.fillStyle = '#9B1B30';
         ctx.font = '700 21px "Plus Jakarta Sans", sans-serif';
         ctx.fillText(row.moduleTitle.toUpperCase().slice(0, 68), 84, y);
         y += 38;
@@ -264,18 +274,18 @@ async function renderTocCanvasesBytes(entries: TocEntry[]): Promise<Uint8Array[]
       const titleText = row.lessonTitle.length > 64 ? `${row.lessonTitle.slice(0, 62)}…` : row.lessonTitle;
       const pageStr = `p. ${String(row.startPage).padStart(2, '0')}`;
 
-      ctx.fillStyle = '#1E2623';
+      ctx.fillStyle = '#171214';
       ctx.font = '500 21px "DM Sans", sans-serif';
       ctx.fillText(titleText, 102, y);
 
-      ctx.fillStyle = '#0A4A36';
+      ctx.fillStyle = '#9B1B30';
       ctx.font = '700 21px "IBM Plex Mono", monospace';
       ctx.textAlign = 'right';
       ctx.fillText(pageStr, w - 84, y);
       ctx.textAlign = 'left';
 
       // Subtle hairline separator
-      ctx.strokeStyle = 'rgba(195, 182, 155, 0.35)';
+      ctx.strokeStyle = 'rgba(202, 189, 170, 0.45)';
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(102, y + 12);
@@ -286,7 +296,7 @@ async function renderTocCanvasesBytes(entries: TocEntry[]): Promise<Uint8Array[]
     }
 
     // Bottom footer
-    ctx.fillStyle = '#4A5F56';
+    ctx.fillStyle = '#655A5D';
     ctx.font = '500 18px "DM Sans", sans-serif';
     ctx.fillText('Mon Cahier · Polycopié IPS1 — UM6SS', 84, h - 56);
 
@@ -321,32 +331,32 @@ async function renderSummaryLessonCanvases(
     canvas.width = w;
     canvas.height = h;
     const ctx = canvas.getContext('2d')!;
-    ctx.fillStyle = '#FFFEFA';
+    ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, w, h);
 
-    // Top thin header stripe
-    ctx.fillStyle = '#063226';
+    // Top thin bordeaux header stripe
+    ctx.fillStyle = '#6E1222';
     ctx.fillRect(0, 0, w, 12);
 
     let y = 84;
     if (isFirst) {
-      ctx.fillStyle = '#0A4A36';
+      ctx.fillStyle = '#9B1B30';
       ctx.font = '700 20px "Plus Jakarta Sans", sans-serif';
       ctx.fillText(moduleTitle.toUpperCase().slice(0, 62), marginX, y);
       y += 42;
 
-      ctx.fillStyle = '#0A1B15';
+      ctx.fillStyle = '#171214';
       ctx.font = '700 34px "Playfair Display", Georgia, serif';
       const titleLines = wrapCanvasText(ctx, lessonTitle, maxTextW);
       for (const tl of titleLines) {
         ctx.fillText(tl, marginX, y);
         y += 42;
       }
-      ctx.fillStyle = '#C9A255';
+      ctx.fillStyle = '#C99A4E';
       ctx.fillRect(marginX, y - 16, 120, 4);
       y += 28;
     } else {
-      ctx.fillStyle = '#4A5F56';
+      ctx.fillStyle = '#655A5D';
       ctx.font = '600 18px "DM Sans", sans-serif';
       ctx.fillText(lessonTitle.slice(0, 74), marginX, 66);
       y = 112;
@@ -370,7 +380,7 @@ async function renderSummaryLessonCanvases(
         cur = startNewPage(false);
         cur.ctx.font = '400 22px "DM Sans", "Noto Sans Arabic", sans-serif';
       }
-      cur.ctx.fillStyle = '#1E2623';
+      cur.ctx.fillStyle = '#171214';
       cur.ctx.fillText(wl, marginX, cur.y);
       cur.y += 32;
     }
@@ -466,10 +476,11 @@ export async function buildPrintablePolycopPdf(params: {
   selectedLessons: Lesson[];
   modules: CourseModule[];
   ecoBw?: boolean;
+  coverTitle?: string;
   onProgress?: (p: PolycopBuildProgress) => void;
   signal?: AbortSignal;
 }): Promise<PolycopBuildResult> {
-  const { selectedLessons, modules, ecoBw = false, onProgress, signal } = params;
+  const { selectedLessons, modules, ecoBw = false, coverTitle, onProgress, signal } = params;
   throwIfAborted(signal);
   const modMap = new Map(modules.map((m) => [m.id, m]));
 
@@ -603,6 +614,7 @@ export async function buildPrintablePolycopPdf(params: {
       selectedLessonsCount: shiftedTocEntries.length,
       moduleTitles: uniqueModTitles.length > 0 ? uniqueModTitles : ['Aucun cours PDF/Résumé'],
       totalPages,
+      coverTitle,
     }),
     renderTocCanvasesBytes(shiftedTocEntries),
   ]);
@@ -648,7 +660,7 @@ export async function buildPrintablePolycopPdf(params: {
         y: 16,
         size: 8.5,
         font: finalFont || helvetica,
-        color: rgb(0.04, 0.29, 0.21),
+        color: rgb(0.43, 0.07, 0.13),
       });
     }
   }

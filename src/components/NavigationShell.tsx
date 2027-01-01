@@ -138,7 +138,7 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
   return (
     <div data-section={sectionKey} className="min-h-dvh bg-[var(--bg)] text-[var(--ink)]">
       {/* Desktop Fixed Start Solid Sidebar (>= 1024px) */}
-      <aside className="fixed inset-y-0 start-0 z-40 hidden w-[264px] flex-col border-e border-[var(--outline)] bg-[var(--surface-warm)] lg:flex">
+      <aside className="fixed inset-y-0 start-0 z-40 hidden w-[264px] flex-col border-e border-[var(--outline)] bg-[var(--surface)] lg:flex">
         <div className="flex h-full flex-col px-5 py-6">
           <button
             type="button"
@@ -242,7 +242,7 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
       {/* Tablet Auto-Hiding Solid Top Bar (640px – 1023px) */}
       <header
         style={{ paddingTop: 'env(safe-area-inset-top)' }}
-        className={`sticky top-0 z-30 hidden border-b border-[var(--outline)] bg-[var(--surface-warm)] transition-transform duration-200 ease-out sm:block lg:hidden ${
+        className={`sticky top-0 z-30 hidden border-b border-[var(--outline)] bg-[var(--surface)] transition-transform duration-200 ease-out sm:block lg:hidden ${
           headerHidden ? '-translate-y-full pointer-events-none' : 'translate-y-0'
         }`}
       >

@@ -140,16 +140,16 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
           type="button"
           onClick={openAndFocusSearch}
           aria-label="Ouvrir la recherche"
-          className="inline-flex h-10 items-center gap-2 rounded-full border border-[var(--outline)] bg-[var(--surface)] px-3.5 text-xs font-semibold text-[var(--ink)] shadow-xs transition hover:border-[var(--accent)] active:scale-[0.97]"
+          className="inline-flex h-10 items-center gap-2 rounded-full border border-[var(--outline)] bg-[var(--surface)] px-3.5 text-xs font-bold text-[var(--ink)] shadow-xs transition hover:border-[var(--primary)] hover:bg-[var(--surface-warm)] active:scale-[0.97]"
         >
-          <Search className="h-4 w-4 shrink-0 text-[var(--primary)]" strokeWidth={2} aria-hidden="true" />
+          <Search className="h-4 w-4 shrink-0 text-[var(--primary)]" strokeWidth={2.1} aria-hidden="true" />
           <span>Rechercher</span>
         </button>
       ) : (
         <div className="relative w-full">
           <Search
             className="pointer-events-none absolute top-1/2 start-3.5 h-4 w-4 -translate-y-1/2 text-[var(--primary)]"
-            strokeWidth={1.9}
+            strokeWidth={2}
             aria-hidden="true"
           />
           <input
@@ -181,7 +181,7 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
             }}
             placeholder={placeholder}
             aria-label="Recherche globale intelligente"
-            className="min-h-[46px] w-full rounded-[14px] border border-[var(--accent)] bg-[var(--surface)] pe-10 ps-10 text-sm text-[var(--ink)] placeholder:text-[var(--muted)] outline-none transition-colors"
+            className="min-h-[48px] w-full rounded-[16px] border-2 border-[var(--primary)]/50 bg-[var(--surface)] pe-10 ps-10 text-sm font-medium text-[var(--ink)] placeholder:text-[var(--muted)] shadow-[var(--shadow-float)] outline-none transition-all focus:border-[var(--primary)]"
           />
           <button
             type="button"
@@ -205,7 +205,7 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
       {showDropdown && (
         <div
           onMouseDown={(e) => e.preventDefault()}
-          className="elevation-2 absolute inset-x-0 top-[calc(100%+6px)] max-h-[68vh] overflow-y-auto overscroll-contain rounded-[18px] p-2.5"
+          className="elevation-2 absolute inset-x-0 top-[calc(100%+8px)] max-h-[68vh] overflow-y-auto overscroll-contain rounded-[20px] p-3"
         >
           {!trimmed ? (
             <div className="space-y-2.5">

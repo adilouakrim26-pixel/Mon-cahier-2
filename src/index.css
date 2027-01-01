@@ -2,145 +2,153 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* ============================================================================
-   Mon Cahier — "الدفتر الحي" (The Living Notebook) Design System
-   Day/Night calm editorial notebook palette, section accents, typography & shapes.
+   Mon Cahier — "Atelier Vivant" Design System
+   High-contrast Warm Ivory, Deep Obsidian & Clinical Bordeaux palette
+   with tactile book/studio surfaces and contextual specialty accents.
    ============================================================================ */
 
 :root {
-  /* ~70% Neutral warm paper canvas */
-  --bg: #FAF8F3;
+  /* ~65% Warm Bone Ivory canvas */
+  --bg: #F6F1E9;
   --surface: #FFFFFF;
-  --surface-warm: #FFFDF8;
-  --surface-variant: #F1EDE4;
-  --outline: #E6E0D4;
-  --outline-soft: #E6E0D4;
+  --surface-warm: #FCF9F3;
+  --surface-variant: #ECE4D7;
+  --outline: #E2D8C8;
+  --outline-soft: #EAE1D3;
 
   /* Typography ink hierarchy */
-  --ink: #1D2521;
-  --muted: #68736C;
-  --subtle: #5C6760; /* readable >= 4.9:1 on #FAF8F3 even outdoors */
+  --ink: #171214;
+  --muted: #655A5D;
+  --subtle: #5A4F52;
 
-  /* ~10% Section accents (used strictly for icon, heading, ribbon, active tab & primary CTA) */
-  --cours: #1F7A5C;
-  --cours-deep: #175C45;
-  --cours-soft: #E7F2EC;
-
-  --exercices: #2F6FAD;
-  --exercices-deep: #24578A;
-  --exercices-soft: #EAF1F8;
-
-  --polycop: #C46A35;
-  --polycop-deep: #9F5327;
-  --polycop-soft: #F8EEE6;
-
-  --profil: #665C7A;
-  --profil-deep: #4F4760;
-  --profil-soft: #EFEDF4;
-
-  --mistake: #C24B5A;
-  --mistake-soft: #FAECEE;
-
-  /* Default primary = Cours calm green; sections override --accent / --accent-soft */
-  --primary: #1F7A5C;
-  --primary-deep: #175C45;
-  --primary-soft: #E7F2EC;
+  /* Signature Clinical Bordeaux / Crimson & Obsidian Studio Contrast */
+  --primary: #9B1B30;
+  --primary-deep: #6E1120;
+  --primary-soft: #F9E8EB;
   --on-primary: #FFFFFF;
-  --accent: var(--cours);
-  --accent-soft: var(--cours-soft);
 
-  /* Distinct quiet success green (brighter leaf-green vs Cours #1F7A5C) */
-  --success: #16803C;
-  --success-soft: #E4F4E9;
-  --warning: #A16207;
-  --warning-soft: #FBF3E1;
-  --danger: #C24B5A;
-  --danger-soft: #FAECEE;
-  --violet: #665C7A;
-  --violet-soft: #EFEDF4;
-  --info: #2F6FAD;
-  --info-soft: #EAF1F8;
+  --hero-surface: #1A1114;
+  --hero-surface-accent: #6E1222;
+  --hero-ink: #FAF5EC;
+  --hero-muted: rgba(250, 245, 236, 0.74);
 
-  /* Quiet brass accent kept strictly for rare subtle highlights (e.g. bookmark ribbon/stamp) */
-  --gold: #B0883E;
-  --gold-soft: #F7F0E0;
-  --gold-ink: #644A18;
+  /* Contextual section accents */
+  --cours: #9B1B30;
+  --cours-deep: #6E1120;
+  --cours-soft: #F9E8EB;
 
-  /* Restrained shadow palette (only for hero card & floating overlays) */
-  --shadow-hero: 0 6px 24px rgba(29, 37, 33, 0.06), 0 1px 3px rgba(29, 37, 33, 0.04);
-  --shadow-float: 0 8px 28px rgba(29, 37, 33, 0.09), 0 1px 4px rgba(29, 37, 33, 0.05);
-  --shadow-nav: 0 -2px 16px rgba(29, 37, 33, 0.06), 0 6px 22px rgba(29, 37, 33, 0.07);
+  --exercices: #1D4ED8;
+  --exercices-deep: #1E3A8A;
+  --exercices-soft: #EAF0FF;
 
-  /* Legacy vars mapped cleanly to paper surfaces for unmigrated screens */
-  --glass-bg: rgba(255, 253, 248, 0.94);
-  --glass-rim: #E6E0D4;
+  --polycop: #B45309;
+  --polycop-deep: #78350F;
+  --polycop-soft: #FEF3C7;
+
+  --profil: #6D28D9;
+  --profil-deep: #4C1D95;
+  --profil-soft: #F3E8FF;
+
+  --accent: var(--primary);
+  --accent-soft: var(--primary-soft);
+
+  /* Semantic state colors */
+  --mistake: #C81E3A;
+  --mistake-soft: #FCE7EB;
+  --success: #15803D;
+  --success-soft: #E6F5EC;
+  --warning: #B45309;
+  --warning-soft: #FEF3C7;
+  --danger: #C81E3A;
+  --danger-soft: #FCE7EB;
+  --violet: #6D28D9;
+  --violet-soft: #F3E8FF;
+  --info: #1D4ED8;
+  --info-soft: #EAF0FF;
+
+  /* Warm antique brass highlight */
+  --gold: #B6833A;
+  --gold-soft: #F7EBD6;
+  --gold-ink: #6D4B1B;
+
+  /* Crisp tactile shadows */
+  --shadow-hero: 0 14px 36px rgba(23, 18, 20, 0.14), 0 2px 6px rgba(23, 18, 20, 0.08);
+  --shadow-float: 0 12px 32px rgba(23, 18, 20, 0.10), 0 2px 6px rgba(23, 18, 20, 0.05);
+  --shadow-nav: 0 -2px 18px rgba(23, 18, 20, 0.07), 0 8px 24px rgba(23, 18, 20, 0.09);
+
+  --glass-bg: rgba(255, 255, 255, 0.96);
+  --glass-rim: #E2D8C8;
   --glass-shadow: var(--shadow-float);
 }
 
 .dark {
-  /* Deep quiet botanical ink canvas */
-  --bg: #101613;
-  --surface: #171E1A;
-  --surface-warm: #1A221D;
-  --surface-variant: #1E2721;
-  --outline: rgba(238, 243, 239, 0.11);
-  --outline-soft: rgba(238, 243, 239, 0.08);
+  /* Deep Velvet Obsidian canvas */
+  --bg: #100D0E;
+  --surface: #181315;
+  --surface-warm: #1F181B;
+  --surface-variant: #261E21;
+  --outline: rgba(246, 241, 233, 0.12);
+  --outline-soft: rgba(246, 241, 233, 0.08);
 
-  --ink: #EEF3EF;
-  --muted: #A7B3AA;
-  --subtle: #98A69B;
+  --ink: #F5EFE6;
+  --muted: #B2A6A9;
+  --subtle: #9E9195;
 
-  /* Softer section accents in dark mode */
-  --cours: #4BA888;
-  --cours-deep: #1D4436;
-  --cours-soft: rgba(75, 168, 136, 0.14);
+  --primary: #E04B65;
+  --primary-deep: #5B1422;
+  --primary-soft: rgba(224, 75, 101, 0.16);
+  --on-primary: #FFFFFF;
 
-  --exercices: #6EA4D6;
-  --exercices-deep: #1D3750;
-  --exercices-soft: rgba(110, 164, 214, 0.14);
+  --hero-surface: #1F1216;
+  --hero-surface-accent: #5D1221;
+  --hero-ink: #FAF5EC;
+  --hero-muted: rgba(250, 245, 236, 0.72);
 
-  --polycop: #DB9062;
-  --polycop-deep: #4A2D1C;
-  --polycop-soft: rgba(219, 144, 98, 0.14);
+  --cours: #E04B65;
+  --cours-deep: #5B1422;
+  --cours-soft: rgba(224, 75, 101, 0.16);
 
-  --profil: #A79BC0;
-  --profil-deep: #322C3E;
-  --profil-soft: rgba(167, 155, 192, 0.15);
+  --exercices: #60A5FA;
+  --exercices-deep: #1E3A5F;
+  --exercices-soft: rgba(96, 165, 250, 0.15);
 
-  --mistake: #E07D89;
-  --mistake-soft: rgba(224, 125, 137, 0.14);
+  --polycop: #F59E0B;
+  --polycop-deep: #4A2E0B;
+  --polycop-soft: rgba(245, 158, 11, 0.15);
 
-  --primary: #4BA888;
-  --primary-deep: #1B3B30;
-  --primary-soft: rgba(75, 168, 136, 0.14);
-  --on-primary: #0D1712;
-  --accent: var(--cours);
-  --accent-soft: var(--cours-soft);
+  --profil: #C084FC;
+  --profil-deep: #3B1D5E;
+  --profil-soft: rgba(192, 132, 252, 0.15);
 
-  --success: #4CC876;
-  --success-soft: rgba(76, 200, 118, 0.14);
-  --warning: #E5B95C;
-  --warning-soft: rgba(229, 185, 92, 0.14);
-  --danger: #E07D89;
-  --danger-soft: rgba(224, 125, 137, 0.14);
-  --violet: #A79BC0;
-  --violet-soft: rgba(167, 155, 192, 0.15);
-  --info: #6EA4D6;
-  --info-soft: rgba(110, 164, 214, 0.14);
+  --accent: var(--primary);
+  --accent-soft: var(--primary-soft);
 
-  --gold: #D3B474;
-  --gold-soft: rgba(211, 180, 116, 0.13);
-  --gold-ink: #EBD39D;
+  --mistake: #FB7185;
+  --mistake-soft: rgba(251, 113, 133, 0.16);
+  --success: #4ADE80;
+  --success-soft: rgba(74, 222, 128, 0.15);
+  --warning: #FBBF24;
+  --warning-soft: rgba(251, 191, 36, 0.15);
+  --danger: #FB7185;
+  --danger-soft: rgba(251, 113, 133, 0.16);
+  --violet: #C084FC;
+  --violet-soft: rgba(192, 132, 252, 0.15);
+  --info: #60A5FA;
+  --info-soft: rgba(96, 165, 250, 0.15);
 
-  --shadow-hero: 0 8px 24px rgba(0, 0, 0, 0.34);
-  --shadow-float: 0 12px 32px rgba(0, 0, 0, 0.48);
-  --shadow-nav: 0 -4px 18px rgba(0, 0, 0, 0.32), 0 8px 24px rgba(0, 0, 0, 0.36);
+  --gold: #E0B46A;
+  --gold-soft: rgba(224, 180, 106, 0.15);
+  --gold-ink: #F5DCAC;
 
-  --glass-bg: rgba(23, 30, 26, 0.94);
-  --glass-rim: rgba(238, 243, 239, 0.10);
+  --shadow-hero: 0 14px 36px rgba(0, 0, 0, 0.45);
+  --shadow-float: 0 14px 34px rgba(0, 0, 0, 0.52);
+  --shadow-nav: 0 -4px 20px rgba(0, 0, 0, 0.4), 0 10px 28px rgba(0, 0, 0, 0.46);
+
+  --glass-bg: rgba(24, 19, 21, 0.96);
+  --glass-rim: rgba(246, 241, 233, 0.11);
   --glass-shadow: var(--shadow-float);
 }
 
-/* Section accent scoping */
 [data-section="cours"] {
   --accent: var(--cours);
   --accent-soft: var(--cours-soft);
@@ -208,6 +216,12 @@
     text-wrap: balance;
   }
 
+  .font-condensed {
+    font-family: "Barlow Condensed", "Plus Jakarta Sans", "Noto Sans Arabic", sans-serif;
+    letter-spacing: 0.01em;
+    text-wrap: balance;
+  }
+
   /* Strictly for ONE tiny margin note per page max */
   .font-hand {
     font-family: "Aref Ruqaa", "Caveat", cursive;
@@ -236,13 +250,21 @@
 }
 
 /* ============================================================================
-   Core Living Notebook Surfaces & Controls
-   Radius scale: Hero 24px · Card 18px · Button/Input 14px · Chip/Capsule full
+   Living Editorial Atelier Surfaces & Controls
    ============================================================================ */
 
-/* Primary focal card (single shadow allowed per viewport) */
+/* Primary dark-contrast focal stage (inspired by rich crimson/obsidian editorial bands) */
+.mc-stage-dark {
+  background: linear-gradient(135deg, var(--hero-surface) 0%, var(--hero-surface-accent) 100%);
+  color: var(--hero-ink);
+  border: 1px solid rgba(250, 245, 236, 0.14);
+  border-radius: 24px;
+  box-shadow: var(--shadow-hero);
+}
+
+/* Primary focal card */
 .mc-card-hero {
-  background-color: var(--surface-warm);
+  background-color: var(--surface);
   border: 1px solid var(--outline);
   border-radius: 24px;
   color: var(--ink);
@@ -326,7 +348,7 @@
 
 /* Calm frosted paper capsule for mobile bottom nav */
 .frosted-glass-nav {
-  background-color: rgba(255, 253, 248, 0.96);
+  background-color: rgba(252, 249, 243, 0.96);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border: 1px solid var(--outline);
@@ -334,23 +356,23 @@
 }
 
 .dark .frosted-glass-nav {
-  background-color: rgba(23, 30, 26, 0.96);
+  background-color: rgba(24, 19, 21, 0.96);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border: 1px solid var(--outline);
   box-shadow: var(--shadow-nav);
 }
 
-/* Calm solid primary hero surface (no loud gradients) */
+/* Primary editorial stage utility */
 .hero-emerald {
-  background-color: var(--cours);
-  color: #FFFFFF;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: linear-gradient(135deg, var(--hero-surface) 0%, var(--hero-surface-accent) 100%);
+  color: var(--hero-ink);
+  border: 1px solid rgba(250, 245, 236, 0.14);
 }
 
 .dark .hero-emerald {
-  background-color: var(--surface-warm);
-  color: var(--ink);
+  background: linear-gradient(135deg, var(--hero-surface) 0%, var(--hero-surface-accent) 100%);
+  color: var(--hero-ink);
   border: 1px solid var(--outline);
 }
 
@@ -373,7 +395,7 @@
 }
 
 .dark .mc-btn-primary {
-  color: #0E1511;
+  color: #140F11;
 }
 
 .mc-btn-primary:hover:not(:disabled) {

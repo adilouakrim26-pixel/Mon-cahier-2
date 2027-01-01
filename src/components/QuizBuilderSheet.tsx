@@ -200,6 +200,17 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
     [lessons, selectedLessonId]
   );
 
+  const livePlannedCount = useMemo(() => {
+    if (availableQuestions.length === 0) return 0;
+    return Math.min(Math.max(1, parsedCount || 0), availableQuestions.length);
+  }, [availableQuestions.length, parsedCount]);
+
+  const liveScopeLabel = selectedLessonObj
+    ? selectedLessonObj.title
+    : selectedModule
+    ? `${selectedModule.code ? `${selectedModule.code} · ` : ''}${selectedModule.shortTitle || selectedModule.title}`
+    : `Tout le programme (${modules.length} modules)`;
+
   const handleModuleChange = (nextModId: string) => {
     setSelectedModuleId(nextModId);
     setSelectedLessonId('all');
@@ -302,15 +313,15 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
     <GlassSheet
       open={open}
       onClose={onClose}
-      title="Entraînement personnalisé"
-      subtitle="Choisissez le module, le cours, le nombre et le type de questions."
-      maxWidthClass="max-w-[440px]"
+      title="Compose Ta Séance"
+      subtitle="Ajustez le module, le cours, le nombre et le format en direct."
+      maxWidthClass="max-w-[460px]"
       footer={
         <button
           type="button"
           onClick={handleGenerate}
           disabled={availableQuestions.length === 0 || exceedsAvailable || parsedCount < 1}
-          className="flex min-h-[52px] w-full items-center justify-center rounded-[14px] bg-[var(--exercices)] px-6 text-[15px] font-semibold text-white transition active:scale-[0.98] hover:opacity-92 disabled:opacity-45 dark:text-[#0E1511]"
+          className="flex min-h-[52px] w-full items-center justify-center rounded-[14px] bg-[var(--exercices)] px-6 text-[15px] font-bold text-white transition active:scale-[0.98] hover:opacity-92 disabled:opacity-45 dark:text-[#140F11]"
         >
           Commencer ({Math.min(Math.max(0, parsedCount), availableQuestions.length)} question
           {Math.min(Math.max(0, parsedCount), availableQuestions.length) > 1 ? 's' : ''})
@@ -318,6 +329,39 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
       }
     >
       <div className="space-y-3.5 pt-1 pb-2">
+        {/* Live Interactive "Ma Séance" Preview Card (updates instantly with every tap) */}
+        <div className="mc-stage-dark relative overflow-hidden rounded-[20px] p-4">
+          <div className="pointer-events-none absolute -end-8 -top-8 h-28 w-28 rounded-full bg-[#60A5FA]/20 blur-2xl" />
+          <div className="relative flex items-center justify-between gap-3">
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-condensed text-[11px] font-bold tracking-[0.14em] text-[#E6BC73] uppercase">
+                  Ma séance en direct
+                </span>
+                <span className="rounded-md border border-white/15 bg-white/10 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-[#FAF5EC]">
+                  {format}
+                </span>
+              </div>
+              <p className="line-clamp-2 font-editorial text-[16px] font-bold leading-snug text-[#FAF5EC]">
+                {liveScopeLabel}
+              </p>
+              <p className="text-[11px] font-medium text-[#FAF5EC]/75 tabular-nums">
+                {availableQuestions.length > 0
+                  ? `${availableQuestions.length} question${availableQuestions.length > 1 ? 's' : ''} disponible${availableQuestions.length > 1 ? 's' : ''} dans cette sélection`
+                  : 'Aucune question disponible pour cette combinaison'}
+              </p>
+            </div>
+
+            <div className="flex shrink-0 flex-col items-center justify-center rounded-[14px] border border-white/15 bg-white/10 px-3.5 py-2 text-center">
+              <span className="font-condensed text-[30px] font-extrabold leading-none text-[#FAF5EC] tabular-nums">
+                {livePlannedCount}
+              </span>
+              <span className="mt-0.5 font-condensed text-[10px] font-bold tracking-[0.12em] text-[#E6BC73] uppercase">
+                Ques.
+              </span>
+            </div>
+          </div>
+        </div>
         {/* 1. Module Selector */}
         <div className="rounded-[16px] border border-[var(--outline)] bg-[var(--surface)] p-3.5">
           <label
@@ -496,7 +540,7 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
           )}
         </div>
 
-        {/* 3. Nombre de questions */}
+        {/* 3. Nombre de questions + quick 1-tap presets */}
         <div className="rounded-[16px] border border-[var(--outline)] bg-[var(--surface)] p-3.5">
           <div className="mb-2 flex items-center justify-between gap-2">
             <label
@@ -506,18 +550,53 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
               Nombre de questions
             </label>
             {availableQuestions.length > 0 && (
+              <span className="font-mono-num text-[11px] font-semibold text-[var(--exercices)] tabular-nums">
+                Max : {availableQuestions.length}
+              </span>
+            )}
+          </div>
+
+          {/* 1-tap preset chips */}
+          {availableQuestions.length > 0 && (
+            <div className="mb-2.5 grid grid-cols-4 gap-1.5">
+              {[10, 20, 30].map((preset) => {
+                const disabled = preset > availableQuestions.length;
+                const active = parsedCount === preset && !disabled;
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => {
+                      setCountRaw(String(preset));
+                      setErrorMsg(null);
+                    }}
+                    className={`min-h-[34px] rounded-[10px] border font-mono-num text-xs font-bold tabular-nums transition active:scale-95 disabled:opacity-35 ${
+                      active
+                        ? 'border-[var(--exercices)] bg-[var(--exercices-soft)] text-[var(--exercices)]'
+                        : 'border-[var(--outline)] bg-[var(--bg)] text-[var(--ink)] hover:border-[var(--exercices)]/60'
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                );
+              })}
               <button
                 type="button"
                 onClick={() => {
-                  setCountRaw(String(Math.min(20, availableQuestions.length)));
+                  setCountRaw(String(availableQuestions.length));
                   setErrorMsg(null);
                 }}
-                className="text-[11px] font-semibold text-[var(--exercices)] hover:underline"
+                className={`min-h-[34px] rounded-[10px] border font-mono-num text-xs font-bold tabular-nums transition active:scale-95 ${
+                  parsedCount === availableQuestions.length
+                    ? 'border-[var(--exercices)] bg-[var(--exercices-soft)] text-[var(--exercices)]'
+                    : 'border-[var(--outline)] bg-[var(--bg)] text-[var(--exercices)] hover:border-[var(--exercices)]/60'
+                }`}
               >
-                Max : {availableQuestions.length}
+                Max
               </button>
-            )}
-          </div>
+            </div>
+          )}
 
           <div className="flex items-center justify-between gap-3">
             <button

@@ -433,34 +433,24 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
         </div>
       )}
 
-      {/* Mes erreurs (Focal Hero Card when mistakes exist) — Signature handwritten margin note ONCE */}
+      {/* Mes erreurs (Focal Hero Card when mistakes exist) */}
       {onReviewMistakes && (
         <section
           className={`relative ${
             mistakeCount > 0
-              ? 'mc-card-hero border-l-[3.5px] border-l-[var(--mistake)] px-5 py-4.5 sm:px-6'
+              ? 'mc-card-hero border-[var(--mistake)]/25 px-5 py-4.5 sm:px-6'
               : 'mc-card px-5 py-3.5'
           }`}
         >
           <div className="flex flex-col gap-3.5 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
-              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-                <p
-                  className={`text-xs font-semibold tracking-wide ${
-                    mistakeCount > 0 ? 'text-[var(--mistake)]' : 'text-[var(--subtle)]'
-                  }`}
-                >
-                  Mes erreurs
-                </p>
-                {mistakeCount > 0 && (
-                  <span
-                    dir="rtl"
-                    className="font-hand text-[15px] text-[var(--mistake)] -rotate-2 inline-block select-none"
-                  >
-                    هادي خاصها مراجعة
-                  </span>
-                )}
-              </div>
+              <p
+                className={`text-xs font-semibold tracking-wide ${
+                  mistakeCount > 0 ? 'text-[var(--mistake)]' : 'text-[var(--subtle)]'
+                }`}
+              >
+                {mistakeCount > 0 ? 'À revoir en priorité' : 'Mes erreurs'}
+              </p>
               {mistakeCount > 0 ? (
                 <p className="mt-1 font-editorial text-[20px] sm:text-[22px] font-bold leading-snug text-[var(--ink)] tabular-nums">
                   {mistakeCount} question{mistakeCount > 1 ? 's' : ''} à revoir
@@ -476,7 +466,7 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
               <button
                 type="button"
                 onClick={onReviewMistakes}
-                className="inline-flex min-h-[52px] shrink-0 items-center justify-center rounded-[14px] bg-[var(--mistake)] px-6 text-[15px] font-semibold text-white transition hover:opacity-92 active:scale-[0.98]"
+                className="inline-flex min-h-[48px] shrink-0 items-center justify-center rounded-[14px] bg-[var(--mistake)] px-5 text-[14.5px] font-semibold text-white transition hover:opacity-92 active:scale-[0.98]"
               >
                 Réviser ({mistakeCount})
               </button>

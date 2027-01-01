@@ -9,6 +9,8 @@ import {
   ClipboardCheck,
   Download,
   Edit3,
+  LayoutGrid,
+  List,
   Pin,
   RotateCcw,
   Search,
@@ -32,7 +34,7 @@ import { ActionPopoverMenu, type PopoverMenuItem } from './ActionPopoverMenu';
 import { ConfirmDialog } from './ConfirmDialog';
 import { RenameDialog } from './AdminQuickModals';
 import { GlobalSearchBar, type SearchTarget } from './GlobalSearchBar';
-import { ModuleArtwork } from './ModuleArtwork';
+import { getModuleTone, ModuleArtwork } from './ModuleArtwork';
 import { MilestoneFlagIcon, TriSpinLoader, VerifyCheckIcon } from './MicroMotions';
 
 interface ModulesViewProps {
@@ -131,6 +133,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
   onNotify,
 }) => {
   const [query, setQuery] = useState('');
+  const [viewMode, setViewMode] = useState<'cards' | 'list'>('cards');
   const [confirmAbandonDraft, setConfirmAbandonDraft] = useState(false);
   const [justToggledLessonId, setJustToggledLessonId] = useState<string | null>(null);
   const [justCompletedModuleId, setJustCompletedModuleId] = useState<string | null>(null);
@@ -444,22 +447,40 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
 
   return (
     <div className="space-y-6 mc-animate-in">
-      {/* Editorial Header: Serif title + short human Darija line + quiet count */}
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="font-editorial text-[30px] sm:text-[34px] font-bold leading-tight text-[var(--ink)]">
-            Cours
-          </h1>
-          <p dir="rtl" className="mt-1 font-arabic text-[14.5px] text-[var(--muted)]">
-            شنو غادي نكملو اليوم؟
-          </p>
+      {/* Editorial Header: Condensed eyebrow + Serif title + compact search trigger + progress */}
+      <header className="space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="font-condensed text-xs font-bold tracking-[0.14em] text-[var(--primary)] uppercase">
+              Programme IPS1 · UM6SS
+            </p>
+            <h1 className="mt-0.5 font-editorial text-[29px] sm:text-[36px] font-bold leading-[1.08] text-[var(--ink)]">
+              Cours &amp; Modules
+            </h1>
+            <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs font-medium text-[var(--muted)] tabular-nums">
+              <span>{modules.length} modules</span>
+              <span aria-hidden="true">·</span>
+              <span>
+                {totalCompleted}/{lessons.length} leçons lues ({overallPercent}%)
+              </span>
+            </div>
+          </div>
+          {onSelectSearchTarget && (
+            <GlobalSearchBar
+              modules={modules}
+              lessons={lessons}
+              quizzes={quizzes}
+              questions={questions}
+              lessonQuestionCounts={lessonQuestionCounts}
+              recentItems={recentItems}
+              uid={uid}
+              onSelectTarget={onSelectSearchTarget}
+            />
+          )}
         </div>
-        <p className="text-xs font-medium text-[var(--muted)] tabular-nums">
-          {modules.length} modules · {totalCompleted}/{lessons.length} lus
-        </p>
       </header>
 
-      {/* Single Priority-Based Hero Card (ONE state shown at a time) */}
+      {/* Single Priority-Based Dark Contrast Hero Stage (ONE state shown at a time) */}
       {!filterActive && (() => {
         const hasDraft = Boolean(activeQuizDraft && activeQuizDraft.session.questions.length > 0);
         const draftAnswered = activeQuizDraft
@@ -479,16 +500,22 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
         // Priority 1: Incomplete quiz draft
         if (hasDraft && activeQuizDraft) {
           return (
-            <section className="mc-card-hero p-5 sm:p-6">
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0 space-y-1">
-                  <p dir="rtl" className="font-arabic text-xs font-semibold text-[var(--cours)]">
-                    استأنف السلسلة
-                  </p>
-                  <h2 className="truncate text-[17px] font-bold text-[var(--ink)]">
+            <section className="mc-stage-dark relative overflow-hidden p-5 sm:p-6">
+              <div className="pointer-events-none absolute -end-10 -top-12 h-40 w-40 rounded-full bg-[#B6833A]/18 blur-2xl" />
+              <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-condensed text-[11px] font-bold tracking-[0.14em] text-[#E6BC73] uppercase">
+                      Série en cours
+                    </span>
+                    <span dir="rtl" className="font-arabic text-xs font-semibold text-[#FAF5EC]/80">
+                      · استأنف السلسلة
+                    </span>
+                  </div>
+                  <h2 className="truncate font-editorial text-[21px] sm:text-[24px] font-bold leading-snug text-[#FAF5EC]">
                     {activeQuizDraft.session.title}
                   </h2>
-                  <p className="text-xs text-[var(--muted)] tabular-nums">
+                  <p className="text-xs font-medium text-[#FAF5EC]/75 tabular-nums">
                     {draftAnswered}/{activeQuizDraft.session.questions.length} questions répondues
                   </p>
                 </div>
@@ -496,14 +523,14 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onResumeDraft?.()}
-                    className="mc-btn-primary"
+                    className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-[14px] bg-[#FAF5EC] px-5 text-sm font-bold text-[#171214] shadow-sm transition hover:bg-white active:scale-[0.98]"
                   >
                     <span>Reprendre</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setConfirmAbandonDraft(true)}
-                    className="mc-btn-secondary min-h-[52px] text-[var(--muted)] hover:text-[var(--mistake)]"
+                    className="inline-flex min-h-[48px] items-center justify-center rounded-[14px] border border-[#FAF5EC]/25 bg-[#FAF5EC]/10 px-4 text-xs font-semibold text-[#FAF5EC] transition hover:bg-[#FAF5EC]/18 active:scale-[0.98]"
                   >
                     Abandonner
                   </button>
@@ -516,24 +543,29 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
         // Priority 2: Many mistakes (>= 5)
         if (onOpenMistakes && mistakeCount >= 5) {
           return (
-            <section className="mc-card-hero p-5 sm:p-6">
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0 space-y-1">
-                  <p dir="rtl" className="font-arabic text-xs font-semibold text-[var(--mistake)]">
-                    عندك {mistakeCount} أخطاء خاصهم مراجعة
-                  </p>
-                  <h2 className="text-[17px] font-bold text-[var(--ink)]">
+            <section className="mc-stage-dark relative overflow-hidden p-5 sm:p-6">
+              <div className="pointer-events-none absolute -end-10 -top-12 h-40 w-40 rounded-full bg-[#E04B65]/22 blur-2xl" />
+              <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-condensed text-[11px] font-bold tracking-[0.14em] text-[#F7B2BE] uppercase">
+                      Priorité révision
+                    </span>
+                    <span dir="rtl" className="font-arabic text-xs font-semibold text-[#F7B2BE]">
+                      · عندك {mistakeCount} أخطاء خاصهم مراجعة
+                    </span>
+                  </div>
+                  <h2 className="font-editorial text-[21px] sm:text-[24px] font-bold leading-snug text-[#FAF5EC]">
                     Revoir mes erreurs
                   </h2>
-                  <p className="text-xs text-[var(--muted)]">
-                    Chaque question sort de la liste après 2 bonnes réponses.
+                  <p className="text-xs text-[#FAF5EC]/75">
+                    Chaque question sort de la liste après 2 bonnes réponses consécutives.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={onOpenMistakes}
-                  style={{ backgroundColor: 'var(--mistake)' }}
-                  className="mc-btn-primary shrink-0"
+                  className="inline-flex min-h-[48px] shrink-0 items-center justify-center rounded-[14px] bg-[#FAF5EC] px-5 text-sm font-bold text-[#9B1B30] shadow-sm transition hover:bg-white active:scale-[0.98] tabular-nums"
                 >
                   <span>Réviser ({mistakeCount})</span>
                 </button>
@@ -545,25 +577,31 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
         // Priority 3: Partially read lesson (with page number)
         if (lastLesson && hasPartialPage && pageProg) {
           return (
-            <section className="mc-card-hero p-5 sm:p-6">
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0 space-y-1">
-                  <p dir="rtl" className="font-arabic text-xs font-semibold text-[var(--cours)]">
-                    أكمل من حيث توقفت
-                  </p>
-                  <h2 className="truncate text-[17px] font-bold text-[var(--ink)]">
+            <section className="mc-stage-dark relative overflow-hidden p-5 sm:p-6">
+              <div className="pointer-events-none absolute -end-10 -top-12 h-40 w-40 rounded-full bg-[#B6833A]/18 blur-2xl" />
+              <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-condensed text-[11px] font-bold tracking-[0.14em] text-[#E6BC73] uppercase">
+                      Reprendre la lecture
+                    </span>
+                    <span dir="rtl" className="font-arabic text-xs font-semibold text-[#FAF5EC]/80">
+                      · أكمل من حيث توقفت
+                    </span>
+                  </div>
+                  <h2 className="truncate font-editorial text-[21px] sm:text-[24px] font-bold leading-snug text-[#FAF5EC]">
                     {lastLesson.title}
                   </h2>
-                  <p className="text-xs text-[var(--muted)] tabular-nums">
+                  <p className="text-xs font-medium text-[#FAF5EC]/75 tabular-nums">
                     Page {pageProg.page} sur {pageProg.numPages}
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => onOpenLesson(lastLesson)}
-                  className="mc-btn-primary shrink-0"
+                  className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-2 rounded-[14px] bg-[#FAF5EC] px-5 text-sm font-bold text-[#171214] shadow-sm transition hover:bg-white active:scale-[0.98]"
                 >
-                  <BookOpen className="h-[18px] w-[18px]" strokeWidth={1.8} />
+                  <BookOpen className="h-[18px] w-[18px]" strokeWidth={1.9} />
                   <span>Continuer</span>
                 </button>
               </div>
@@ -574,21 +612,27 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
         // Priority 4: Weak / stale lesson suggestion
         if (weakSuggestion && onQuickReview) {
           return (
-            <section className="mc-card-hero p-5 sm:p-6">
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0 space-y-1">
-                  <p dir="rtl" className="font-arabic text-xs font-semibold text-[var(--cours)]">
-                    راجع أضعف دروسك
-                  </p>
-                  <h2 className="truncate text-[17px] font-bold text-[var(--ink)]">
+            <section className="mc-stage-dark relative overflow-hidden p-5 sm:p-6">
+              <div className="pointer-events-none absolute -end-10 -top-12 h-40 w-40 rounded-full bg-[#B6833A]/18 blur-2xl" />
+              <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-condensed text-[11px] font-bold tracking-[0.14em] text-[#E6BC73] uppercase">
+                      Coup de rappel
+                    </span>
+                    <span dir="rtl" className="font-arabic text-xs font-semibold text-[#FAF5EC]/80">
+                      · راجع أضعف دروسك
+                    </span>
+                  </div>
+                  <h2 className="truncate font-editorial text-[21px] sm:text-[24px] font-bold leading-snug text-[#FAF5EC]">
                     {weakSuggestion.lesson.title}
                   </h2>
-                  <p className="text-xs text-[var(--muted)]">{weakSuggestion.reason}</p>
+                  <p className="text-xs text-[#FAF5EC]/75">{weakSuggestion.reason}</p>
                 </div>
                 <button
                   type="button"
                   onClick={() => onPracticeLesson(weakSuggestion.lesson)}
-                  className="mc-btn-primary shrink-0"
+                  className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-2 rounded-[14px] bg-[#FAF5EC] px-5 text-sm font-bold text-[#171214] shadow-sm transition hover:bg-white active:scale-[0.98]"
                 >
                   <span>Réviser</span>
                 </button>
@@ -609,25 +653,31 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
         if (startedMod && nextInStartedMod) {
           const counts = lessonCounts.get(startedMod.id)!;
           return (
-            <section className="mc-card-hero p-5 sm:p-6">
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0 space-y-1">
-                  <p dir="rtl" className="font-arabic text-xs font-semibold text-[var(--cours)]">
-                    كمّل الوحدة اللي بديتي
-                  </p>
-                  <h2 className="truncate text-[17px] font-bold text-[var(--ink)]">
+            <section className="mc-stage-dark relative overflow-hidden p-5 sm:p-6">
+              <div className="pointer-events-none absolute -end-10 -top-12 h-40 w-40 rounded-full bg-[#B6833A]/18 blur-2xl" />
+              <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-condensed text-[11px] font-bold tracking-[0.14em] text-[#E6BC73] uppercase">
+                      Prochain cours
+                    </span>
+                    <span dir="rtl" className="font-arabic text-xs font-semibold text-[#FAF5EC]/80">
+                      · كمّل الوحدة اللي بديتي
+                    </span>
+                  </div>
+                  <h2 className="truncate font-editorial text-[21px] sm:text-[24px] font-bold leading-snug text-[#FAF5EC]">
                     {nextInStartedMod.title}
                   </h2>
-                  <p className="text-xs text-[var(--muted)] tabular-nums">
+                  <p className="text-xs font-medium text-[#FAF5EC]/75 tabular-nums">
                     {startedMod.shortTitle || startedMod.title} · {counts.done}/{counts.total} cours terminés
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => onOpenLesson(nextInStartedMod)}
-                  className="mc-btn-primary shrink-0"
+                  className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-2 rounded-[14px] bg-[#FAF5EC] px-5 text-sm font-bold text-[#171214] shadow-sm transition hover:bg-white active:scale-[0.98]"
                 >
-                  <BookOpen className="h-[18px] w-[18px]" strokeWidth={1.8} />
+                  <BookOpen className="h-[18px] w-[18px]" strokeWidth={1.9} />
                   <span>Continuer</span>
                 </button>
               </div>
@@ -642,25 +692,31 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
 
         if (totalCompleted === 0 && firstUnreadLesson) {
           return (
-            <section className="mc-card-hero p-5 sm:p-6">
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0 space-y-1">
-                  <p dir="rtl" className="font-arabic text-xs font-semibold text-[var(--cours)]">
-                    بدا بهاد الدرس المهم
-                  </p>
-                  <h2 className="truncate text-[17px] font-bold text-[var(--ink)]">
+            <section className="mc-stage-dark relative overflow-hidden p-5 sm:p-6">
+              <div className="pointer-events-none absolute -end-10 -top-12 h-40 w-40 rounded-full bg-[#B6833A]/18 blur-2xl" />
+              <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-condensed text-[11px] font-bold tracking-[0.14em] text-[#E6BC73] uppercase">
+                      Point de départ
+                    </span>
+                    <span dir="rtl" className="font-arabic text-xs font-semibold text-[#FAF5EC]/80">
+                      · بدا بهاد الدرس المهم
+                    </span>
+                  </div>
+                  <h2 className="truncate font-editorial text-[21px] sm:text-[24px] font-bold leading-snug text-[#FAF5EC]">
                     {firstUnreadLesson.title}
                   </h2>
-                  <p className="text-xs text-[var(--muted)]">
+                  <p className="text-xs text-[#FAF5EC]/75">
                     {firstUnreadLesson.moduleTitle || 'Premier cours du programme'}
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => onOpenLesson(firstUnreadLesson)}
-                  className="mc-btn-primary shrink-0"
+                  className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-2 rounded-[14px] bg-[#FAF5EC] px-5 text-sm font-bold text-[#171214] shadow-sm transition hover:bg-white active:scale-[0.98]"
                 >
-                  <BookOpen className="h-[18px] w-[18px]" strokeWidth={1.8} />
+                  <BookOpen className="h-[18px] w-[18px]" strokeWidth={1.9} />
                   <span>Commencer</span>
                 </button>
               </div>
@@ -668,15 +724,17 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
           );
         }
 
-        // Priority 6: Offline calm state or default resume last lesson
+        // Priority 7: Offline calm state or default resume last lesson
         if (!isOnline && !lastLesson) {
           return (
-            <section className="mc-card-hero p-5 sm:p-6">
-              <p className="text-xs font-semibold text-[var(--cours)]">Mode hors ligne</p>
-              <h2 className="mt-1 text-[17px] font-bold text-[var(--ink)]">
+            <section className="mc-stage-dark p-5 sm:p-6">
+              <p className="font-condensed text-xs font-bold tracking-[0.14em] text-[#E6BC73] uppercase">
+                Mode hors ligne
+              </p>
+              <h2 className="mt-1 font-editorial text-[21px] font-bold text-[#FAF5EC]">
                 Ouvrez vos cours enregistrés sur cet appareil
               </h2>
-              <p className="mt-1 text-xs text-[var(--muted)]">
+              <p className="mt-1 text-xs text-[#FAF5EC]/75">
                 Les modules déjà téléchargés restent lisibles sans connexion.
               </p>
             </section>
@@ -684,25 +742,31 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
         }
 
         return lastLesson ? (
-          <section className="mc-card-hero p-5 sm:p-6">
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="min-w-0 space-y-1">
-                <p dir="rtl" className="font-arabic text-xs font-semibold text-[var(--cours)]">
-                  أكمل من حيث توقفت
-                </p>
-                <h2 className="truncate text-[17px] font-bold text-[var(--ink)]">
+          <section className="mc-stage-dark relative overflow-hidden p-5 sm:p-6">
+            <div className="pointer-events-none absolute -end-10 -top-12 h-40 w-40 rounded-full bg-[#B6833A]/18 blur-2xl" />
+            <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0 space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-condensed text-[11px] font-bold tracking-[0.14em] text-[#E6BC73] uppercase">
+                    Dernier cours ouvert
+                  </span>
+                  <span dir="rtl" className="font-arabic text-xs font-semibold text-[#FAF5EC]/80">
+                    · أكمل من حيث توقفت
+                  </span>
+                </div>
+                <h2 className="truncate font-editorial text-[21px] sm:text-[24px] font-bold leading-snug text-[#FAF5EC]">
                   {lastLesson.title}
                 </h2>
-                <p className="text-xs text-[var(--muted)]">
-                  {lastLesson.moduleTitle || 'Dernier cours ouvert'}
+                <p className="text-xs text-[#FAF5EC]/75">
+                  {lastLesson.moduleTitle || 'Module IPS1'}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => onOpenLesson(lastLesson)}
-                className="mc-btn-primary shrink-0"
+                className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-2 rounded-[14px] bg-[#FAF5EC] px-5 text-sm font-bold text-[#171214] shadow-sm transition hover:bg-white active:scale-[0.98]"
               >
-                <BookOpen className="h-[18px] w-[18px]" strokeWidth={1.8} />
+                <BookOpen className="h-[18px] w-[18px]" strokeWidth={1.9} />
                 <span>Continuer</span>
               </button>
             </div>
@@ -710,19 +774,102 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
         ) : null;
       })()}
 
-      {/* Unified Smart Search Bar */}
-      {onSelectSearchTarget ? (
-        <GlobalSearchBar
-          modules={modules}
-          lessons={lessons}
-          quizzes={quizzes}
-          questions={questions}
-          lessonQuestionCounts={lessonQuestionCounts}
-          recentItems={recentItems}
-          uid={uid}
-          onSelectTarget={onSelectSearchTarget}
-        />
-      ) : (
+      {/* Tactile Numbered Module Deck (01..0N — horizontal snap carousel) */}
+      {!filterActive && filteredModules.length > 0 && (
+        <section aria-label="Accès rapide par spécialité" className="space-y-2.5">
+          <div className="flex items-baseline justify-between px-0.5">
+            <div>
+              <h2 className="font-condensed text-xs font-bold tracking-[0.14em] text-[var(--muted)] uppercase">
+                Exploration tactile · Modules 01–{String(filteredModules.length).padStart(2, '0')}
+              </h2>
+            </div>
+            <span className="text-[11px] font-medium text-[var(--subtle)]">
+              Glisser →
+            </span>
+          </div>
+
+          <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0">
+            {filteredModules.map((mod, idx) => {
+              const counts = lessonCounts.get(mod.id) || { total: 0, done: 0 };
+              const pct = counts.total > 0 ? Math.round((counts.done / counts.total) * 100) : 0;
+              const tone = getModuleTone(mod.artworkKey, mod.code, mod.title);
+              const chapterNum = String(idx + 1).padStart(2, '0');
+
+              return (
+                <article
+                  key={`deck_${mod.id}`}
+                  style={{
+                    background: `linear-gradient(150deg, ${tone.deep} 0%, #161113 100%)`,
+                  }}
+                  className="relative flex w-[232px] shrink-0 snap-start flex-col justify-between overflow-hidden rounded-[22px] border border-white/10 p-4 text-[#FAF5EC] shadow-[var(--shadow-hero)] sm:w-[248px]"
+                >
+                  <div
+                    className="pointer-events-none absolute -end-8 -top-8 h-28 w-28 rounded-full opacity-35 blur-xl"
+                    style={{ backgroundColor: tone.accent }}
+                    aria-hidden="true"
+                  />
+
+                  <div className="relative space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="font-condensed text-[34px] font-extrabold leading-none tracking-tight text-[#FAF5EC]/92 tabular-nums">
+                        {chapterNum}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {pinnedSet.has(mod.id) && (
+                          <Pin className="h-3.5 w-3.5 text-[#E6BC73]" strokeWidth={2} />
+                        )}
+                        <span className="rounded-md border border-white/15 bg-white/10 px-2 py-0.5 font-mono-num text-[10px] font-bold tracking-wider text-[#FAF5EC]/90 uppercase">
+                          {mod.code || `M${chapterNum}`}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <h3 className="line-clamp-2 font-editorial text-[16px] font-bold leading-snug text-[#FAF5EC]">
+                        {mod.shortTitle || mod.title}
+                      </h3>
+                      <p className="text-[11px] font-medium text-[#FAF5EC]/70 tabular-nums">
+                        {counts.done}/{counts.total} cours · {pct}% lu
+                      </p>
+                    </div>
+
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/12">
+                      <div
+                        className="h-full rounded-full transition-all duration-300"
+                        style={{
+                          width: `${Math.max(pct, counts.total > 0 ? 4 : 0)}%`,
+                          backgroundColor: pct === 100 ? '#4ADE80' : '#E6BC73',
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="relative mt-4 flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onOpenModule(mod.id)}
+                      className="flex min-h-[40px] flex-1 items-center justify-center rounded-[11px] bg-[#FAF5EC] px-3 text-xs font-bold text-[#171214] transition hover:bg-white active:scale-[0.97]"
+                    >
+                      Ouvrir
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onPracticeModule(mod.id)}
+                      aria-label={`QCM pour ${mod.title}`}
+                      className="flex min-h-[40px] items-center justify-center rounded-[11px] border border-white/20 bg-white/10 px-3 text-xs font-semibold text-[#FAF5EC] transition hover:bg-white/18 active:scale-[0.97]"
+                    >
+                      QCM
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Fallback local filter input only when GlobalSearchBar isn't passed */}
+      {!onSelectSearchTarget && (
         <div className="relative">
           <Search
             className="pointer-events-none absolute top-1/2 start-3.5 h-4 w-4 -translate-y-1/2 text-[var(--muted)]"
@@ -950,136 +1097,293 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
           )}
         </div>
       ) : filteredModules.length > 0 ? (
-        <section aria-label="Liste des modules" className="space-y-1">
-          <div className="mb-2 flex items-center justify-between px-0.5">
-            <h2 className="text-xs font-semibold text-[var(--muted)]">
+        <section aria-label="Liste des modules" className="space-y-3">
+          <div className="flex items-center justify-between gap-2 px-0.5">
+            <h2 className="font-condensed text-xs font-bold tracking-[0.14em] text-[var(--muted)] uppercase">
               Modules du programme
             </h2>
+
+            <div
+              role="group"
+              aria-label="Affichage des modules"
+              className="inline-flex items-center rounded-[12px] border border-[var(--outline)] bg-[var(--surface)] p-0.5"
+            >
+              <button
+                type="button"
+                onClick={() => setViewMode('cards')}
+                aria-pressed={viewMode === 'cards'}
+                className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-[9px] px-2.5 text-xs font-semibold transition ${
+                  viewMode === 'cards'
+                    ? 'bg-[var(--primary)] text-white shadow-xs dark:text-[#140F11]'
+                    : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                }`}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" strokeWidth={1.9} />
+                <span>Cartes</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('list')}
+                aria-pressed={viewMode === 'list'}
+                className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-[9px] px-2.5 text-xs font-semibold transition ${
+                  viewMode === 'list'
+                    ? 'bg-[var(--primary)] text-white shadow-xs dark:text-[#140F11]'
+                    : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                }`}
+              >
+                <List className="h-3.5 w-3.5" strokeWidth={1.9} />
+                <span>Liste</span>
+              </button>
+            </div>
           </div>
 
-          <div className="divide-y divide-[var(--outline)] border-y border-[var(--outline)]">
-            {filteredModules.map((mod, idx) => {
-              const counts = lessonCounts.get(mod.id) || { total: 0, done: 0 };
-              const pct = counts.total > 0 ? Math.round((counts.done / counts.total) * 100) : 0;
-              const isModuleComplete = counts.total > 0 && counts.done === counts.total;
-              const animateMilestone = justCompletedModuleId === mod.id;
-              const dragProps = getItemProps(mod.id, idx);
-              const chapterNum = String(idx + 1).padStart(2, '0');
+          {viewMode === 'cards' ? (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {filteredModules.map((mod, idx) => {
+                const counts = lessonCounts.get(mod.id) || { total: 0, done: 0 };
+                const pct = counts.total > 0 ? Math.round((counts.done / counts.total) * 100) : 0;
+                const isModuleComplete = counts.total > 0 && counts.done === counts.total;
+                const animateMilestone = justCompletedModuleId === mod.id;
+                const dragProps = getItemProps(mod.id, idx);
+                const chapterNum = String(idx + 1).padStart(2, '0');
+                const tone = getModuleTone(mod.artworkKey, mod.code, mod.title);
 
-              return (
-                <div
-                  key={mod.id}
-                  ref={dragProps.ref}
-                  onPointerDown={dragProps.onPointerDown}
-                  onContextMenu={dragProps.onContextMenu}
-                  style={dragProps.style}
-                  className={
-                    dragProps.isDraggedItem
-                      ? 'flex min-h-[78px] items-center justify-center rounded-[14px] border border-dashed border-[var(--cours)]/50 bg-[var(--cours-soft)]/50'
-                      : 'relative flex items-center gap-3 py-3.5 select-none transition-colors hover:bg-[var(--surface-warm)]/80'
-                  }
-                >
-                  {!dragProps.isDraggedItem && (
-                    <>
-                      {/* Cours Signature: thin vertical colored chapter ribbon */}
-                      <span
-                        aria-hidden="true"
-                        className="h-11 w-[3.5px] shrink-0 rounded-full"
-                        style={{
-                          backgroundColor: isModuleComplete
-                            ? 'var(--success)'
-                            : pinnedSet.has(mod.id)
-                            ? 'var(--gold)'
-                            : 'var(--cours)',
-                          opacity: pct === 0 && !pinnedSet.has(mod.id) ? 0.35 : 0.9,
-                        }}
-                      />
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (shouldSuppressClick()) return;
-                          onOpenModule(mod.id);
-                        }}
-                        className="flex min-w-0 flex-1 items-start gap-3.5 text-start transition-transform active:scale-[0.99]"
-                      >
-                        <span className="mt-0.5 w-7 shrink-0 font-mono-num text-[14px] font-semibold text-[var(--muted)] tabular-nums">
-                          {chapterNum}
-                        </span>
-
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
-                            {pinnedSet.has(mod.id) && (
-                              <Pin
-                                className="h-3.5 w-3.5 shrink-0 text-[var(--gold)]"
-                                strokeWidth={1.8}
-                                aria-label="Épinglé"
+                return (
+                  <div
+                    key={mod.id}
+                    ref={dragProps.ref}
+                    onPointerDown={dragProps.onPointerDown}
+                    onContextMenu={dragProps.onContextMenu}
+                    style={dragProps.style}
+                    className={
+                      dragProps.isDraggedItem
+                        ? 'flex min-h-[164px] items-center justify-center rounded-[20px] border border-dashed border-[var(--primary)]/50 bg-[var(--primary-soft)]/50'
+                        : 'flex flex-col justify-between rounded-[20px] border border-[var(--outline)] bg-[var(--surface)] p-4 select-none transition-colors hover:border-[var(--primary)]/55'
+                    }
+                  >
+                    {!dragProps.isDraggedItem && (
+                      <>
+                        <div>
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-center gap-2.5">
+                              <ModuleArtwork
+                                artworkKey={mod.artworkKey}
+                                code={mod.code}
+                                title={mod.title}
+                                size="md"
                               />
-                            )}
-                            <h3 className="truncate text-[15.5px] font-semibold leading-snug text-[var(--ink)]">
-                              {mod.title}
-                            </h3>
-                          </div>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                  <span
+                                    style={{ color: tone.accent }}
+                                    className="font-condensed text-[15px] font-extrabold leading-none tabular-nums"
+                                  >
+                                    {chapterNum}
+                                  </span>
+                                  {mod.code && (
+                                    <span className="font-mono-num text-[11px] font-bold text-[var(--muted)] uppercase">
+                                      · {mod.code}
+                                    </span>
+                                  )}
+                                  {pinnedSet.has(mod.id) && (
+                                    <Pin
+                                      className="h-3.5 w-3.5 shrink-0 text-[var(--gold)]"
+                                      strokeWidth={1.9}
+                                      aria-label="Épinglé"
+                                    />
+                                  )}
+                                </div>
+                                <p className="mt-0.5 text-[11.5px] text-[var(--muted)] tabular-nums">
+                                  {counts.total} cours ·{' '}
+                                  {isModuleComplete ? (
+                                    <span className="inline-flex items-center gap-1 font-semibold text-[var(--success)]">
+                                      <MilestoneFlagIcon size={12} animate={animateMilestone} />
+                                      <span>Terminé</span>
+                                    </span>
+                                  ) : pct === 0 ? (
+                                    'À commencer'
+                                  ) : (
+                                    `${counts.done}/${counts.total} (${pct}%)`
+                                  )}
+                                </p>
+                              </div>
+                            </div>
 
-                          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-[var(--muted)] tabular-nums">
-                            <span>{counts.total} cours</span>
-                            <span aria-hidden="true">·</span>
-                            {isModuleComplete ? (
-                              <span className="inline-flex items-center gap-1 font-medium text-[var(--success)]">
-                                <MilestoneFlagIcon size={13} animate={animateMilestone} />
-                                <span>Terminé</span>
-                              </span>
-                            ) : pct === 0 ? (
-                              <span dir="rtl" className="font-arabic text-[12px] text-[var(--muted)]">
-                                ما بديتيش
-                              </span>
-                            ) : (
-                              <span>{pct}% lu</span>
-                            )}
-                          </div>
-
-                          {counts.total > 0 && pct > 0 && (
-                            <div className="mt-2 h-[3px] w-full max-w-[320px] overflow-hidden rounded-full bg-[var(--surface-variant)]">
-                              <div
-                                className="h-full rounded-full transition-all duration-260"
-                                style={{
-                                  width: `${pct}%`,
-                                  backgroundColor: isModuleComplete
-                                    ? 'var(--success)'
-                                    : 'var(--cours)',
-                                }}
+                            <div data-no-drag="true" className="shrink-0">
+                              <ActionPopoverMenu
+                                menuId={`mod_${mod.id}`}
+                                ariaLabel={`Actions pour ${mod.title}`}
+                                items={buildModuleMenuItems(mod, idx)}
                               />
                             </div>
-                          )}
-                        </div>
-                      </button>
+                          </div>
 
-                      <div
-                        data-no-drag="true"
-                        className="flex shrink-0 items-center gap-1"
-                      >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (shouldSuppressClick()) return;
+                              onOpenModule(mod.id);
+                            }}
+                            className="mt-3 block w-full text-start"
+                          >
+                            <h3 className="line-clamp-2 text-[15.5px] font-bold leading-snug text-[var(--ink)] transition-colors hover:text-[var(--primary)]">
+                              {mod.title}
+                            </h3>
+                          </button>
+
+                          <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-variant)]">
+                            <div
+                              className="h-full rounded-full transition-all duration-300"
+                              style={{
+                                width: `${pct}%`,
+                                backgroundColor: isModuleComplete ? 'var(--success)' : tone.accent,
+                              }}
+                            />
+                          </div>
+                        </div>
+
+                        <div data-no-drag="true" className="mt-3.5 flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (shouldSuppressClick()) return;
+                              onOpenModule(mod.id);
+                            }}
+                            style={{ backgroundColor: tone.soft, color: tone.accent }}
+                            className="flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-[12px] px-3 text-xs font-bold transition hover:opacity-90 active:scale-[0.98]"
+                          >
+                            <BookOpen className="h-3.5 w-3.5" strokeWidth={2} />
+                            <span>Ouvrir</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onPracticeModule(mod.id)}
+                            aria-label={`Exercices pour ${mod.title}`}
+                            className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-[12px] border border-[var(--outline)] bg-[var(--bg)] px-3 text-xs font-semibold text-[var(--ink)] transition hover:border-[var(--primary)]/50 active:scale-[0.98]"
+                          >
+                            <ClipboardCheck className="h-3.5 w-3.5 text-[var(--exercices)]" strokeWidth={1.9} />
+                            <span>QCM</span>
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="overflow-hidden rounded-[18px] border border-[var(--outline)] bg-[var(--surface)] divide-y divide-[var(--outline)]">
+              {filteredModules.map((mod, idx) => {
+                const counts = lessonCounts.get(mod.id) || { total: 0, done: 0 };
+                const pct = counts.total > 0 ? Math.round((counts.done / counts.total) * 100) : 0;
+                const isModuleComplete = counts.total > 0 && counts.done === counts.total;
+                const animateMilestone = justCompletedModuleId === mod.id;
+                const dragProps = getItemProps(mod.id, idx);
+                const chapterNum = String(idx + 1).padStart(2, '0');
+                const tone = getModuleTone(mod.artworkKey, mod.code, mod.title);
+
+                return (
+                  <div
+                    key={mod.id}
+                    ref={dragProps.ref}
+                    onPointerDown={dragProps.onPointerDown}
+                    onContextMenu={dragProps.onContextMenu}
+                    style={dragProps.style}
+                    className={
+                      dragProps.isDraggedItem
+                        ? 'flex min-h-[78px] items-center justify-center border border-dashed border-[var(--primary)]/50 bg-[var(--primary-soft)]/50'
+                        : 'relative flex items-center gap-3 px-4 py-3.5 select-none transition-colors hover:bg-[var(--surface-warm)] sm:px-5'
+                    }
+                  >
+                    {!dragProps.isDraggedItem && (
+                      <>
                         <button
                           type="button"
-                          onClick={() => onPracticeModule(mod.id)}
-                          aria-label={`Exercices pour ${mod.title}`}
-                          title="Exercices de ce module"
-                          className="hidden sm:inline-flex min-h-[38px] items-center gap-1.5 rounded-[12px] px-2.5 text-xs font-medium text-[var(--exercices)] transition hover:bg-[var(--exercices-soft)] active:scale-95"
+                          onClick={() => {
+                            if (shouldSuppressClick()) return;
+                            onOpenModule(mod.id);
+                          }}
+                          className="flex min-w-0 flex-1 items-start gap-3.5 text-start transition-transform active:scale-[0.99]"
                         >
-                          <ClipboardCheck className="h-3.5 w-3.5" strokeWidth={1.8} />
-                          <span>Exercices</span>
+                          <span
+                            style={{ color: tone.accent }}
+                            className="mt-0.5 w-7 shrink-0 font-condensed text-[16px] font-extrabold tabular-nums"
+                          >
+                            {chapterNum}
+                          </span>
+
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2">
+                              {pinnedSet.has(mod.id) && (
+                                <Pin
+                                  className="h-3.5 w-3.5 shrink-0 text-[var(--gold)]"
+                                  strokeWidth={1.8}
+                                  aria-label="Épinglé"
+                                />
+                              )}
+                              <h3 className="truncate text-[15px] font-semibold leading-snug text-[var(--ink)]">
+                                {mod.title}
+                              </h3>
+                            </div>
+
+                            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-[var(--muted)] tabular-nums">
+                              <span>{counts.total} cours</span>
+                              <span aria-hidden="true">·</span>
+                              {isModuleComplete ? (
+                                <span className="inline-flex items-center gap-1 font-medium text-[var(--success)]">
+                                  <MilestoneFlagIcon size={13} animate={animateMilestone} />
+                                  <span>Terminé</span>
+                                </span>
+                              ) : pct === 0 ? (
+                                <span>À commencer</span>
+                              ) : (
+                                <span>{counts.done}/{counts.total} lus ({pct}%)</span>
+                              )}
+                            </div>
+
+                            {counts.total > 0 && pct > 0 && (
+                              <div className="mt-2 h-[3px] w-full max-w-[320px] overflow-hidden rounded-full bg-[var(--surface-variant)]">
+                                <div
+                                  className="h-full rounded-full transition-all duration-260"
+                                  style={{
+                                    width: `${pct}%`,
+                                    backgroundColor: isModuleComplete
+                                      ? 'var(--success)'
+                                      : tone.accent,
+                                  }}
+                                />
+                              </div>
+                            )}
+                          </div>
                         </button>
-                        <ActionPopoverMenu
-                          menuId={`mod_${mod.id}`}
-                          ariaLabel={`Actions pour ${mod.title}`}
-                          items={buildModuleMenuItems(mod, idx)}
-                        />
-                      </div>
-                    </>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+
+                        <div
+                          data-no-drag="true"
+                          className="flex shrink-0 items-center gap-1"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => onPracticeModule(mod.id)}
+                            aria-label={`Exercices pour ${mod.title}`}
+                            title="Exercices de ce module"
+                            className="hidden sm:inline-flex min-h-[38px] items-center gap-1.5 rounded-[12px] px-2.5 text-xs font-medium text-[var(--primary)] transition hover:bg-[var(--primary-soft)] active:scale-95"
+                          >
+                            <ClipboardCheck className="h-3.5 w-3.5" strokeWidth={1.8} />
+                            <span>Exercices</span>
+                          </button>
+                          <ActionPopoverMenu
+                            menuId={`mod_${mod.id}`}
+                            ariaLabel={`Actions pour ${mod.title}`}
+                            items={buildModuleMenuItems(mod, idx)}
+                          />
+                        </div>
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </section>
       ) : null}
 
