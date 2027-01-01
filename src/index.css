@@ -2,150 +2,150 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* ============================================================================
-   Mon Cahier — "Atelier Vivant" Design System
-   High-contrast Warm Ivory, Deep Obsidian & Clinical Bordeaux palette
-   with tactile book/studio surfaces and contextual specialty accents.
+   Mon Cahier — "Atelier Émeraude" Unified Design System
+   Deep Velvet Forest & Luminous Mint-Emerald with frosted glass surfaces
+   and harmoniously derived Jade-Teal & Warm Gold accents.
    ============================================================================ */
 
 :root {
-  /* ~65% Warm Bone Ivory canvas */
-  --bg: #F6F1E9;
+  /* ~65% Fresh Mint-Pearl Botanical Canvas */
+  --bg: #F2F8F4;
   --surface: #FFFFFF;
-  --surface-warm: #FCF9F3;
-  --surface-variant: #ECE4D7;
-  --outline: #E2D8C8;
-  --outline-soft: #EAE1D3;
+  --surface-warm: #F7FBF8;
+  --surface-variant: #E4EFE8;
+  --outline: #CFE2D6;
+  --outline-soft: #DFECE4;
 
-  /* Typography ink hierarchy */
-  --ink: #171214;
-  --muted: #655A5D;
-  --subtle: #5A4F52;
+  /* Deep Forest Typography Ink */
+  --ink: #0B1F14;
+  --muted: #456051;
+  --subtle: #536E5E;
 
-  /* Signature Clinical Bordeaux / Crimson & Obsidian Studio Contrast */
-  --primary: #9B1B30;
-  --primary-deep: #6E1120;
-  --primary-soft: #F9E8EB;
+  /* Unified Primary: Vibrant Clinical Emerald Green */
+  --primary: #15803D;
+  --primary-deep: #0B4D25;
+  --primary-soft: #DCFCE7;
   --on-primary: #FFFFFF;
 
-  --hero-surface: #1A1114;
-  --hero-surface-accent: #6E1222;
-  --hero-ink: #FAF5EC;
-  --hero-muted: rgba(250, 245, 236, 0.74);
+  --hero-surface: #072013;
+  --hero-surface-accent: #15803D;
+  --hero-ink: #F2FAF5;
+  --hero-muted: rgba(242, 250, 245, 0.78);
 
-  /* Harmonized Atelier Vivant section accents */
-  --cours: #9B1B30;
-  --cours-deep: #6E1120;
-  --cours-soft: #F9E8EB;
+  /* Harmonized Section Accents Derived from Emerald & Mint */
+  --cours: #15803D;
+  --cours-deep: #0B4D25;
+  --cours-soft: #DCFCE7;
 
-  --exercices: #2E4A7D;
-  --exercices-deep: #1D3156;
-  --exercices-soft: #EAEFF8;
+  --exercices: #0F766E;
+  --exercices-deep: #094E48;
+  --exercices-soft: #CCFBF1;
 
-  --polycop: #A15C27;
-  --polycop-deep: #6E3B16;
-  --polycop-soft: #F8ECE2;
+  --polycop: #9A6B16;
+  --polycop-deep: #624108;
+  --polycop-soft: #FEF3C7;
 
-  --profil: #6B3468;
-  --profil-deep: #461F44;
-  --profil-soft: #F4EAF3;
+  --profil: #166534;
+  --profil-deep: #0D4221;
+  --profil-soft: #E2F5EA;
 
   --accent: var(--primary);
   --accent-soft: var(--primary-soft);
 
   /* Semantic state colors */
-  --mistake: #B8203B;
-  --mistake-soft: #FCE8EC;
-  --success: #1F6B46;
-  --success-soft: #E7F3EC;
-  --warning: #9A601B;
-  --warning-soft: #F9EFE0;
-  --danger: #B8203B;
-  --danger-soft: #FCE8EC;
-  --violet: #6B3468;
-  --violet-soft: #F4EAF3;
-  --info: #2E4A7D;
-  --info-soft: #EAEFF8;
+  --mistake: #DC2626;
+  --mistake-soft: #FEE2E2;
+  --success: #16A34A;
+  --success-soft: #DCFCE7;
+  --warning: #B45309;
+  --warning-soft: #FEF3C7;
+  --danger: #DC2626;
+  --danger-soft: #FEE2E2;
+  --violet: #3B5998;
+  --violet-soft: #EBF0FA;
+  --info: #0F766E;
+  --info-soft: #CCFBF1;
 
-  /* Warm antique brass highlight */
-  --gold: #B6833A;
-  --gold-soft: #F7EBD6;
-  --gold-ink: #6D4B1B;
+  /* Warm antique gold highlight */
+  --gold: #C2912E;
+  --gold-soft: #FEF3C7;
+  --gold-ink: #714E0D;
 
   /* Crisp tactile shadows */
-  --shadow-hero: 0 14px 36px rgba(23, 18, 20, 0.14), 0 2px 6px rgba(23, 18, 20, 0.08);
-  --shadow-float: 0 12px 32px rgba(23, 18, 20, 0.10), 0 2px 6px rgba(23, 18, 20, 0.05);
-  --shadow-nav: 0 -2px 18px rgba(23, 18, 20, 0.07), 0 8px 24px rgba(23, 18, 20, 0.09);
+  --shadow-hero: 0 16px 40px rgba(7, 32, 19, 0.16), 0 2px 6px rgba(7, 32, 19, 0.08);
+  --shadow-float: 0 12px 32px rgba(11, 31, 20, 0.10), 0 2px 6px rgba(11, 31, 20, 0.05);
+  --shadow-nav: 0 -2px 20px rgba(11, 31, 20, 0.08), 0 10px 28px rgba(11, 31, 20, 0.10);
 
-  --glass-bg: rgba(255, 255, 255, 0.96);
-  --glass-rim: #E2D8C8;
+  --glass-bg: rgba(255, 255, 255, 0.92);
+  --glass-rim: #CFE2D6;
   --glass-shadow: var(--shadow-float);
 }
 
 .dark {
-  /* Deep Velvet Obsidian canvas */
-  --bg: #100D0E;
-  --surface: #181315;
-  --surface-warm: #1F181B;
-  --surface-variant: #261E21;
-  --outline: rgba(246, 241, 233, 0.12);
-  --outline-soft: rgba(246, 241, 233, 0.08);
+  /* Deep Velvet Forest canvas inspired by Atelier Émeraude */
+  --bg: #071A10;
+  --surface: #0D2619;
+  --surface-warm: #123121;
+  --surface-variant: #173D2A;
+  --outline: rgba(110, 231, 183, 0.15);
+  --outline-soft: rgba(110, 231, 183, 0.09);
 
-  --ink: #F5EFE6;
-  --muted: #B2A6A9;
-  --subtle: #9E9195;
+  --ink: #ECFDF3;
+  --muted: #A1C4B0;
+  --subtle: #88AE99;
 
-  --primary: #E04B65;
-  --primary-deep: #5B1422;
-  --primary-soft: rgba(224, 75, 101, 0.16);
-  --on-primary: #FFFFFF;
+  --primary: #4ADE80;
+  --primary-deep: #0E4A26;
+  --primary-soft: rgba(74, 222, 128, 0.16);
+  --on-primary: #071A10;
 
-  --hero-surface: #1F1216;
-  --hero-surface-accent: #5D1221;
-  --hero-ink: #FAF5EC;
-  --hero-muted: rgba(250, 245, 236, 0.72);
+  --hero-surface: #072013;
+  --hero-surface-accent: #135A31;
+  --hero-ink: #ECFDF3;
+  --hero-muted: rgba(236, 253, 243, 0.76);
 
-  --cours: #E04B65;
-  --cours-deep: #5B1422;
-  --cours-soft: rgba(224, 75, 101, 0.16);
+  --cours: #4ADE80;
+  --cours-deep: #0E4A26;
+  --cours-soft: rgba(74, 222, 128, 0.16);
 
-  --exercices: #7AA2F7;
-  --exercices-deep: #243861;
-  --exercices-soft: rgba(122, 162, 247, 0.15);
+  --exercices: #2DD4BF;
+  --exercices-deep: #0F4B44;
+  --exercices-soft: rgba(45, 212, 191, 0.16);
 
-  --polycop: #E6A96C;
-  --polycop-deep: #4D2C12;
-  --polycop-soft: rgba(230, 169, 108, 0.16);
+  --polycop: #FACC15;
+  --polycop-deep: #4A3908;
+  --polycop-soft: rgba(250, 204, 21, 0.16);
 
-  --profil: #CFA0CD;
-  --profil-deep: #3E213D;
-  --profil-soft: rgba(207, 160, 205, 0.15);
+  --profil: #6EE7B7;
+  --profil-deep: #134A34;
+  --profil-soft: rgba(110, 231, 183, 0.16);
 
   --accent: var(--primary);
   --accent-soft: var(--primary-soft);
 
   --mistake: #FB7185;
   --mistake-soft: rgba(251, 113, 133, 0.16);
-  --success: #58C48B;
-  --success-soft: rgba(88, 196, 139, 0.15);
-  --warning: #E6B062;
-  --warning-soft: rgba(230, 176, 98, 0.15);
+  --success: #4ADE80;
+  --success-soft: rgba(74, 222, 128, 0.16);
+  --warning: #FBBF24;
+  --warning-soft: rgba(251, 191, 36, 0.16);
   --danger: #FB7185;
   --danger-soft: rgba(251, 113, 133, 0.16);
-  --violet: #CFA0CD;
-  --violet-soft: rgba(207, 160, 205, 0.15);
-  --info: #7AA2F7;
-  --info-soft: rgba(122, 162, 247, 0.15);
+  --violet: #93C5FD;
+  --violet-soft: rgba(147, 197, 253, 0.16);
+  --info: #2DD4BF;
+  --info-soft: rgba(45, 212, 191, 0.16);
 
-  --gold: #E0B46A;
-  --gold-soft: rgba(224, 180, 106, 0.15);
-  --gold-ink: #F5DCAC;
+  --gold: #F5C451;
+  --gold-soft: rgba(245, 196, 81, 0.15);
+  --gold-ink: #FEF0C7;
 
-  --shadow-hero: 0 14px 36px rgba(0, 0, 0, 0.45);
-  --shadow-float: 0 14px 34px rgba(0, 0, 0, 0.52);
-  --shadow-nav: 0 -4px 20px rgba(0, 0, 0, 0.4), 0 10px 28px rgba(0, 0, 0, 0.46);
+  --shadow-hero: 0 16px 40px rgba(0, 0, 0, 0.48);
+  --shadow-float: 0 14px 36px rgba(0, 0, 0, 0.54);
+  --shadow-nav: 0 -4px 22px rgba(0, 0, 0, 0.45), 0 10px 30px rgba(0, 0, 0, 0.52);
 
-  --glass-bg: rgba(24, 19, 21, 0.96);
-  --glass-rim: rgba(246, 241, 233, 0.11);
+  --glass-bg: rgba(13, 38, 25, 0.94);
+  --glass-rim: rgba(110, 231, 183, 0.14);
   --glass-shadow: var(--shadow-float);
 }
 
@@ -346,20 +346,20 @@
   border: 1px solid var(--outline);
 }
 
-/* Calm frosted paper capsule for mobile bottom nav */
+/* Frosted emerald glass capsule for mobile bottom nav */
 .frosted-glass-nav {
-  background-color: rgba(252, 249, 243, 0.96);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background-color: rgba(255, 255, 255, 0.90);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
   border: 1px solid var(--outline);
   box-shadow: var(--shadow-nav);
 }
 
 .dark .frosted-glass-nav {
-  background-color: rgba(24, 19, 21, 0.96);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid var(--outline);
+  background-color: rgba(13, 38, 25, 0.92);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(110, 231, 183, 0.18);
   box-shadow: var(--shadow-nav);
 }
 
@@ -395,7 +395,7 @@
 }
 
 .dark .mc-btn-primary {
-  color: #140F11;
+  color: #0B120F;
 }
 
 .mc-btn-primary:hover:not(:disabled) {
@@ -503,21 +503,21 @@
   animation: mcStampIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-/* Calm solid score tier surfaces harmonized with Atelier Vivant */
+/* Calm solid score tier surfaces harmonized with Atelier Émeraude */
 .tier-excellence {
-  background-color: #1F6B46;
+  background-color: #15803D;
   color: #FFFFFF;
 }
 .tier-atteint {
-  background-color: #2E4A7D;
+  background-color: #0F766E;
   color: #FFFFFF;
 }
 .tier-progression {
-  background-color: #9A601B;
+  background-color: #B45309;
   color: #FFFFFF;
 }
 .tier-retravailler {
-  background-color: #9B1B30;
+  background-color: #DC2626;
   color: #FFFFFF;
 }
 

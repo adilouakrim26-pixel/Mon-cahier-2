@@ -409,7 +409,7 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
           </div>
         ) : (
           <section aria-label="Choisir un module d’exercices">
-            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-2 gap-3 sm:gap-3.5 lg:grid-cols-3">
               {modules.map((mod, idx) => {
                 const qCount = moduleStats.qCounts.get(mod.id) || 0;
                 const sCount = moduleStats.seriesCountByModule.get(mod.id) || 0;
@@ -422,25 +422,25 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
                     <div
                       key={mod.id}
                       aria-disabled="true"
-                      className="flex min-h-[120px] cursor-not-allowed flex-col justify-between rounded-[20px] border border-[var(--outline)] bg-[var(--surface-warm)]/60 p-4 opacity-55"
+                      className="flex min-h-[126px] cursor-not-allowed flex-col justify-between rounded-[22px] border border-[var(--outline)] bg-[var(--surface-warm)]/60 p-3.5 sm:p-4 opacity-55"
                     >
-                      <div className="flex items-center gap-3">
+                      <div className="flex items-center gap-2">
                         <ModuleArtwork
                           artworkKey={mod.artworkKey}
                           code={mod.code}
                           title={mod.title}
                           size="md"
                         />
-                        <div className="min-w-0 flex-1">
-                          <span className="font-condensed text-[14px] font-extrabold text-[var(--subtle)] tabular-nums">
-                            {chapterNum}
-                          </span>
-                          <p className="mt-0.5 text-xs text-[var(--subtle)]">0 question</p>
-                        </div>
+                        <span className="font-condensed text-[14px] font-extrabold text-[var(--subtle)] tabular-nums">
+                          {chapterNum}
+                        </span>
                       </div>
-                      <h2 className="mt-3 line-clamp-2 text-[15px] font-bold leading-snug text-[var(--muted)]">
-                        {mod.title}
-                      </h2>
+                      <div className="mt-3">
+                        <h2 className="line-clamp-2 min-h-[38px] text-[14.5px] font-bold leading-snug text-[var(--muted)] sm:text-[15px]">
+                          {mod.title}
+                        </h2>
+                        <p className="mt-1 text-[11.5px] text-[var(--subtle)]">0 question</p>
+                      </div>
                     </div>
                   );
                 }
@@ -451,7 +451,7 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
                     type="button"
                     onClick={() => onOpenBuilder({ moduleId: mod.id })}
                     style={{ borderColor: tone.border }}
-                    className="group relative flex min-h-[124px] flex-col justify-between overflow-hidden rounded-[20px] border-[1.5px] bg-[var(--surface)] p-4 text-start transition-transform duration-150 active:scale-[0.985]"
+                    className="group relative flex min-h-[126px] flex-col justify-between overflow-hidden rounded-[22px] border-[1.5px] bg-[var(--surface)]/95 p-3.5 sm:p-4 backdrop-blur-sm text-start transition-transform duration-150 active:scale-[0.985]"
                   >
                     <div
                       aria-hidden="true"
@@ -459,8 +459,8 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
                       className="pointer-events-none absolute inset-0"
                     />
 
-                    <div className="relative flex items-start justify-between gap-2.5">
-                      <div className="flex min-w-0 items-center gap-3">
+                    <div className="relative flex w-full items-start justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2">
                         <ModuleArtwork
                           artworkKey={mod.artworkKey}
                           code={mod.code}
@@ -468,35 +468,35 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
                           size="md"
                         />
                         <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <span
-                              style={{ color: tone.accent }}
-                              className="font-condensed text-[15px] font-extrabold leading-none tabular-nums"
-                            >
-                              {chapterNum}
+                          <span
+                            style={{ color: tone.accent }}
+                            className="block font-condensed text-[14px] font-extrabold leading-none tabular-nums"
+                          >
+                            {chapterNum}
+                          </span>
+                          {mod.code && (
+                            <span className="mt-0.5 block truncate font-mono-num text-[10px] font-bold text-[var(--muted)] uppercase">
+                              {mod.code}
                             </span>
-                            {mod.code && (
-                              <span className="font-mono-num text-[11px] font-bold text-[var(--muted)] uppercase">
-                                · {mod.code}
-                              </span>
-                            )}
-                          </div>
-                          <p className="mt-1 text-xs font-semibold text-[var(--muted)] tabular-nums">
-                            {qCount} q.{sCount > 0 ? ` · ${sCount} sér.` : ''}
-                          </p>
+                          )}
                         </div>
                       </div>
 
                       <ChevronRight
                         style={{ color: tone.accent }}
-                        className="mt-1 h-4.5 w-4.5 shrink-0 transition-transform group-hover:translate-x-0.5 rtl:rotate-180"
+                        className="mt-1 h-4 w-4 shrink-0 transition-transform group-hover:translate-x-0.5 rtl:rotate-180"
                         strokeWidth={2}
                       />
                     </div>
 
-                    <h2 className="relative mt-3 line-clamp-2 text-[15.5px] font-bold leading-snug text-[var(--ink)]">
-                      {mod.title}
-                    </h2>
+                    <div className="relative mt-3 w-full">
+                      <h2 className="line-clamp-2 min-h-[38px] text-[14.5px] font-bold leading-snug text-[var(--ink)] sm:min-h-[42px] sm:text-[15.5px]">
+                        {mod.title}
+                      </h2>
+                      <p className="mt-1 truncate text-[11.5px] font-semibold text-[var(--muted)] tabular-nums">
+                        {qCount} q.{sCount > 0 ? ` · ${sCount} sér.` : ''}
+                      </p>
+                    </div>
                   </button>
                 );
               })}

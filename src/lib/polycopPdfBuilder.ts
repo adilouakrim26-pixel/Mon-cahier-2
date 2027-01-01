@@ -174,7 +174,7 @@ function drawMedicalGeometryMotifs(
 
   // 4. Faint geometric corner honeycomb watermark at bottom right of paper
   ctx.save();
-  ctx.strokeStyle = 'rgba(155, 27, 48, 0.08)';
+  ctx.strokeStyle = 'rgba(19, 111, 78, 0.09)';
   ctx.lineWidth = 1.5;
   for (let r = 0; r < 3; r++) {
     for (let c = 0; c < 3; c++) {
@@ -203,16 +203,16 @@ async function renderCoverCanvasBytes(params: {
   canvas.height = h;
   const ctx = canvas.getContext('2d')!;
 
-  // Print-balanced Warm Ivory archival paper background
-  ctx.fillStyle = '#FAF7F2';
+  // Print-balanced crisp botanical paper background
+  ctx.fillStyle = '#F7FAF7';
   ctx.fillRect(0, 0, w, h);
 
-  // Rich Obsidian-to-Clinical-Bordeaux top cover header band
+  // Rich Deep-Velvet-Forest-to-Emerald top cover header band
   const headerH = Math.round(h * 0.41);
   const grad = ctx.createLinearGradient(0, 0, w, headerH);
-  grad.addColorStop(0, '#1A1114');
-  grad.addColorStop(0.55, '#531120');
-  grad.addColorStop(1, '#84172C');
+  grad.addColorStop(0, '#072013');
+  grad.addColorStop(0.55, '#0E4A26');
+  grad.addColorStop(1, '#15803D');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, headerH);
 
@@ -273,11 +273,11 @@ async function renderCoverCanvasBytes(params: {
   const cardH = h * 0.38;
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(88, cardY, w - 176, cardH);
-  ctx.strokeStyle = 'rgba(155, 27, 48, 0.25)';
+  ctx.strokeStyle = 'rgba(19, 111, 78, 0.25)';
   ctx.lineWidth = 2;
   ctx.strokeRect(88, cardY, w - 176, cardH);
 
-  ctx.fillStyle = '#171214';
+  ctx.fillStyle = '#111C17';
   ctx.font = '700 26px "Plus Jakarta Sans", system-ui, sans-serif';
   ctx.fillText('Modules inclus dans ce recueil', 124, cardY + 56);
 
@@ -288,11 +288,11 @@ async function renderCoverCanvasBytes(params: {
   ctx.font = '600 23px "DM Sans", system-ui, sans-serif';
   for (let i = 0; i < Math.min(9, params.moduleTitles.length); i++) {
     const modTitle = params.moduleTitles[i];
-    ctx.fillStyle = '#9B1B30';
+    ctx.fillStyle = '#136F4E';
     ctx.font = '700 19px "IBM Plex Mono", monospace';
     ctx.fillText(String(i + 1).padStart(2, '0'), 124, y);
 
-    ctx.fillStyle = '#171214';
+    ctx.fillStyle = '#111C17';
     ctx.font = '600 22px "DM Sans", system-ui, sans-serif';
     const lines = wrapCanvasText(ctx, modTitle, w - 310);
     ctx.fillText(lines[0] || modTitle, 166, y);
@@ -301,7 +301,7 @@ async function renderCoverCanvasBytes(params: {
   }
 
   if (params.moduleTitles.length > 9) {
-    ctx.fillStyle = '#655A5D';
+    ctx.fillStyle = '#4E6157';
     ctx.font = 'italic 20px "DM Sans", system-ui, sans-serif';
     ctx.fillText(`+ ${params.moduleTitles.length - 9} autre(s) module(s)`, 166, y);
   }
@@ -312,11 +312,11 @@ async function renderCoverCanvasBytes(params: {
     month: '2-digit',
     year: '2-digit',
   });
-  ctx.fillStyle = '#655A5D';
+  ctx.fillStyle = '#4E6157';
   ctx.font = '500 20px "DM Sans", system-ui, sans-serif';
   ctx.fillText(`Édition A4 · ${dateStr}`, 88, h - 92);
 
-  ctx.fillStyle = '#9B1B30';
+  ctx.fillStyle = '#136F4E';
   ctx.font = '700 20px "Noto Sans Arabic", "DM Sans", sans-serif';
   ctx.textAlign = 'right';
   ctx.fillText('بالتوفيق والنجاح · Mon Cahier', w - 88, h - 92);
@@ -339,12 +339,12 @@ async function renderModuleDividerCanvasBytes(group: ModuleTocGroup): Promise<Ui
   canvas.height = h;
   const ctx = canvas.getContext('2d')!;
 
-  // Warm ivory section divider sheet
-  ctx.fillStyle = '#FAF7F2';
+  // Botanical ivory section divider sheet
+  ctx.fillStyle = '#F7FAF7';
   ctx.fillRect(0, 0, w, h);
 
   // Subtle decorative left margin tab stripe (classic notebook divider look)
-  ctx.fillStyle = '#9B1B30';
+  ctx.fillStyle = '#136F4E';
   ctx.fillRect(0, 0, 26, h);
 
   // Clean outer double frame
@@ -354,7 +354,7 @@ async function renderModuleDividerCanvasBytes(group: ModuleTocGroup): Promise<Ui
 
   // Subtle geometric hexagons top-right
   ctx.save();
-  ctx.strokeStyle = 'rgba(155, 27, 48, 0.12)';
+  ctx.strokeStyle = 'rgba(19, 111, 78, 0.14)';
   ctx.lineWidth = 1.6;
   drawHexagon(ctx, w - 135, 130, 42);
   ctx.stroke();
@@ -364,14 +364,14 @@ async function renderModuleDividerCanvasBytes(group: ModuleTocGroup): Promise<Ui
 
   // Giant muted background chapter number accent in top-right (tasteful editorial style)
   const modNumStr = String(group.moduleIndex).padStart(2, '0');
-  ctx.fillStyle = 'rgba(155, 27, 48, 0.10)';
+  ctx.fillStyle = 'rgba(19, 111, 78, 0.11)';
   ctx.font = '800 130px "Barlow Condensed", "Plus Jakarta Sans", sans-serif';
   ctx.textAlign = 'right';
   ctx.fillText(modNumStr, w - 96, 200);
   ctx.textAlign = 'left';
 
   // Module eyebrow badge
-  ctx.fillStyle = '#9B1B30';
+  ctx.fillStyle = '#136F4E';
   ctx.font = '700 22px "IBM Plex Mono", monospace';
   const eyebrow = group.moduleCode
     ? `MODULE ${modNumStr} · ${group.moduleCode.toUpperCase()}`
@@ -379,7 +379,7 @@ async function renderModuleDividerCanvasBytes(group: ModuleTocGroup): Promise<Ui
   ctx.fillText(eyebrow, 96, 150);
 
   // Large decorated Module Title
-  ctx.fillStyle = '#171214';
+  ctx.fillStyle = '#111C17';
   ctx.font = '700 56px "Playfair Display", Georgia, serif';
   const titleLines = wrapCanvasText(ctx, group.moduleTitle, w - 210);
   let y = 236;
@@ -405,7 +405,7 @@ async function renderModuleDividerCanvasBytes(group: ModuleTocGroup): Promise<Ui
 
   // Ordered Lessons Card directly underneath the module title
   const listStartY = ruleY + 62;
-  ctx.fillStyle = '#655A5D';
+  ctx.fillStyle = '#4E6157';
   ctx.font = '700 21px "Plus Jakarta Sans", sans-serif';
   ctx.fillText(
     `COURS DU MODULE (${group.lessons.length})`,
@@ -424,26 +424,26 @@ async function renderModuleDividerCanvasBytes(group: ModuleTocGroup): Promise<Ui
       item.lessonTitle.length > 56 ? `${item.lessonTitle.slice(0, 54)}…` : item.lessonTitle;
 
     // Number pill
-    ctx.fillStyle = '#F9E8EB';
+    ctx.fillStyle = '#E5F4EE';
     ctx.fillRect(96, rowY - 24, 40, 32);
-    ctx.fillStyle = '#9B1B30';
+    ctx.fillStyle = '#136F4E';
     ctx.font = '700 18px "IBM Plex Mono", monospace';
     ctx.fillText(num, 105, rowY - 2);
 
     // Lesson title
-    ctx.fillStyle = '#171214';
+    ctx.fillStyle = '#111C17';
     ctx.font = '600 22px "DM Sans", "Noto Sans Arabic", sans-serif';
     ctx.fillText(cleanTitle, 152, rowY);
 
     // Page number right-aligned
-    ctx.fillStyle = '#9B1B30';
+    ctx.fillStyle = '#136F4E';
     ctx.font = '700 20px "IBM Plex Mono", monospace';
     ctx.textAlign = 'right';
     ctx.fillText(`p. ${String(item.startPage).padStart(2, '0')}`, w - 96, rowY);
     ctx.textAlign = 'left';
 
     // Hairline divider
-    ctx.strokeStyle = 'rgba(202, 189, 170, 0.45)';
+    ctx.strokeStyle = 'rgba(180, 200, 188, 0.52)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(96, rowY + 14);
@@ -455,7 +455,7 @@ async function renderModuleDividerCanvasBytes(group: ModuleTocGroup): Promise<Ui
   }
 
   if (group.lessons.length > displayedLessons.length) {
-    ctx.fillStyle = '#655A5D';
+    ctx.fillStyle = '#4E6157';
     ctx.font = 'italic 19px "DM Sans", sans-serif';
     ctx.fillText(
       `+ ${group.lessons.length - displayedLessons.length} autre(s) cours (voir le sommaire)`,
@@ -465,7 +465,7 @@ async function renderModuleDividerCanvasBytes(group: ModuleTocGroup): Promise<Ui
   }
 
   // Subtle bottom seal
-  ctx.fillStyle = '#655A5D';
+  ctx.fillStyle = '#4E6157';
   ctx.font = '500 18px "DM Sans", sans-serif';
   ctx.fillText(`Mon Cahier · Intercalaire de module`, 96, h - 68);
 
@@ -518,23 +518,23 @@ async function renderTocCanvasesBytes(groups: ModuleTocGroup[]): Promise<Uint8Ar
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, w, h);
 
-    // Top bordeaux accent bar & fine border frame
-    ctx.fillStyle = '#6E1222';
+    // Top emerald accent bar & fine border frame
+    ctx.fillStyle = '#0F543B';
     ctx.fillRect(0, 0, w, 16);
     ctx.strokeStyle = 'rgba(201, 154, 78, 0.45)';
     ctx.lineWidth = 1.5;
     ctx.strokeRect(42, 42, w - 84, h - 84);
 
     // Header: Sommaire / الفهرس
-    ctx.fillStyle = '#171214';
+    ctx.fillStyle = '#111C17';
     ctx.font = '700 44px "Playfair Display", Georgia, serif';
     ctx.fillText('Sommaire · ', 84, 118);
     const leftW = ctx.measureText('Sommaire · ').width;
-    ctx.fillStyle = '#B6833A';
+    ctx.fillStyle = '#136F4E';
     ctx.font = '700 40px "Noto Sans Arabic", sans-serif';
     ctx.fillText('الفهرس', 84 + leftW, 118);
 
-    ctx.fillStyle = '#655A5D';
+    ctx.fillStyle = '#4E6157';
     ctx.font = '500 20px "DM Sans", sans-serif';
     ctx.fillText(
       chunks.length > 1 ? `Table des matières (${pageIdx + 1}/${chunks.length})` : 'Table des matières du recueil',
@@ -548,10 +548,10 @@ async function renderTocCanvasesBytes(groups: ModuleTocGroup[]): Promise<Uint8Ar
     let y = 230;
     for (const row of slice) {
       if (row.kind === 'module') {
-        ctx.fillStyle = '#F9E8EB';
+        ctx.fillStyle = '#E5F4EE';
         ctx.fillRect(84, y - 26, w - 168, 38);
 
-        ctx.fillStyle = '#9B1B30';
+        ctx.fillStyle = '#136F4E';
         ctx.font = '700 20px "Plus Jakarta Sans", sans-serif';
         const modLabel = `${String(row.moduleIndex).padStart(2, '0')} · ${row.title.toUpperCase()}`;
         ctx.fillText(modLabel.slice(0, 56), 98, y);
@@ -566,17 +566,17 @@ async function renderTocCanvasesBytes(groups: ModuleTocGroup[]): Promise<Uint8Ar
         const titleText = row.title.length > 62 ? `${row.title.slice(0, 60)}…` : row.title;
         const pageStr = `p. ${String(row.page).padStart(2, '0')}`;
 
-        ctx.fillStyle = '#171214';
+        ctx.fillStyle = '#111C17';
         ctx.font = '500 20px "DM Sans", "Noto Sans Arabic", sans-serif';
         ctx.fillText(titleText, 108, y);
 
-        ctx.fillStyle = '#655A5D';
+        ctx.fillStyle = '#4E6157';
         ctx.font = '700 19px "IBM Plex Mono", monospace';
         ctx.textAlign = 'right';
         ctx.fillText(pageStr, w - 98, y);
         ctx.textAlign = 'left';
 
-        ctx.strokeStyle = 'rgba(202, 189, 170, 0.35)';
+        ctx.strokeStyle = 'rgba(180, 200, 188, 0.42)';
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(108, y + 12);
@@ -588,7 +588,7 @@ async function renderTocCanvasesBytes(groups: ModuleTocGroup[]): Promise<Uint8Ar
     }
 
     // Bottom footer
-    ctx.fillStyle = '#655A5D';
+    ctx.fillStyle = '#4E6157';
     ctx.font = '500 18px "DM Sans", sans-serif';
     ctx.fillText('Mon Cahier · Polycopié IPS1 — UM6SS', 84, h - 56);
 
@@ -626,17 +626,17 @@ async function renderSummaryLessonCanvases(
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, w, h);
 
-    ctx.fillStyle = '#6E1222';
+    ctx.fillStyle = '#0F543B';
     ctx.fillRect(0, 0, w, 12);
 
     let y = 84;
     if (isFirst) {
-      ctx.fillStyle = '#9B1B30';
+      ctx.fillStyle = '#136F4E';
       ctx.font = '700 20px "Plus Jakarta Sans", sans-serif';
       ctx.fillText(moduleTitle.toUpperCase().slice(0, 62), marginX, y);
       y += 42;
 
-      ctx.fillStyle = '#171214';
+      ctx.fillStyle = '#111C17';
       ctx.font = '700 34px "Playfair Display", Georgia, serif';
       const titleLines = wrapCanvasText(ctx, lessonTitle, maxTextW);
       for (const tl of titleLines) {
@@ -647,7 +647,7 @@ async function renderSummaryLessonCanvases(
       ctx.fillRect(marginX, y - 16, 120, 4);
       y += 28;
     } else {
-      ctx.fillStyle = '#655A5D';
+      ctx.fillStyle = '#4E6157';
       ctx.font = '600 18px "DM Sans", sans-serif';
       ctx.fillText(lessonTitle.slice(0, 74), marginX, 66);
       y = 112;
@@ -671,7 +671,7 @@ async function renderSummaryLessonCanvases(
         cur = startNewPage(false);
         cur.ctx.font = '400 22px "DM Sans", "Noto Sans Arabic", sans-serif';
       }
-      cur.ctx.fillStyle = '#171214';
+      cur.ctx.fillStyle = '#111C17';
       cur.ctx.fillText(wl, marginX, cur.y);
       cur.y += 32;
     }
@@ -1017,15 +1017,15 @@ export async function buildPrintablePolycopPdf(params: {
         y: 12,
         width: 58,
         height: 16,
-        color: rgb(0.97, 0.96, 0.93),
-        opacity: 0.85,
+        color: rgb(0.96, 0.98, 0.96),
+        opacity: 0.88,
       });
       page.drawText(label, {
         x: width - 70,
         y: 16,
         size: 8.5,
         font: finalFont || helvetica,
-        color: rgb(0.43, 0.07, 0.13),
+        color: rgb(0.07, 0.35, 0.25),
       });
     }
   }

@@ -750,7 +750,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                       <div>
                         <p className="text-[14px] font-medium text-[var(--ink)]">Mode sombre</p>
                         <p className="text-[11.5px] text-[var(--subtle)]">
-                          {darkMode ? 'Obsidienne velours' : 'Papier chaud'}
+                          {darkMode ? 'Obsidienne émeraude' : 'Papier botanique'}
                         </p>
                       </div>
                     </div>

@@ -370,9 +370,9 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
       <section aria-label="Aperçu en direct de la couverture" className="grid gap-3.5 md:grid-cols-[232px_1fr] md:items-stretch">
         <div
           style={{
-            background: 'linear-gradient(155deg, #1A1114 0%, #531120 62%, #84172C 100%)',
+            background: 'linear-gradient(155deg, #072013 0%, #0E4A26 58%, #15803D 100%)',
           }}
-          className="relative flex min-h-[218px] flex-col justify-between overflow-hidden rounded-[20px] border border-[#C99A4E]/45 p-4 ps-5 text-[#FAF5EC] shadow-[var(--shadow-hero)]"
+          className="relative flex min-h-[218px] flex-col justify-between overflow-hidden rounded-[20px] border border-[#5BE394]/40 p-4 ps-5 text-[#ECFDF3] shadow-[var(--shadow-hero)]"
         >
           {/* Left tactile book binding spine */}
           <div
@@ -380,7 +380,7 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
             aria-hidden="true"
           />
           <div
-            className="pointer-events-none absolute inset-2 rounded-[13px] border border-[#C99A4E]/35"
+            className="pointer-events-none absolute inset-2 rounded-[13px] border border-[#5BE394]/30"
             aria-hidden="true"
           />
 
@@ -388,36 +388,36 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
           <svg
             aria-hidden="true"
             viewBox="0 0 120 60"
-            className="pointer-events-none absolute end-2 top-2 h-14 w-24 opacity-30"
+            className="pointer-events-none absolute end-2 top-2 h-14 w-24 opacity-35"
             fill="none"
           >
-            <polygon points="90,8 104,16 104,32 90,40 76,32 76,16" stroke="#E6BC73" strokeWidth="1.5" />
-            <path d="M87 18 h6 v12 h-6 z M84 21 h12 v6 h-12 z" fill="#E6BC73" />
+            <polygon points="90,8 104,16 104,32 90,40 76,32 76,16" stroke="#5BE394" strokeWidth="1.5" />
+            <path d="M87 18 h6 v12 h-6 z M84 21 h12 v6 h-12 z" fill="#5BE394" />
             <path d="M4 50 H48 L54 42 L60 54 L66 32 L72 56 L78 46 L84 50 H116" stroke="#E6BC73" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
 
           <div className="relative space-y-1.5 pt-1">
-            <span className="inline-block rounded-md border border-[#E6BC73]/40 bg-[#C99A4E]/15 px-2 py-0.5 font-condensed text-[10px] font-bold tracking-[0.14em] text-[#E6BC73] uppercase">
+            <span className="inline-block rounded-md border border-[#5BE394]/40 bg-[#5BE394]/15 px-2 py-0.5 font-condensed text-[10px] font-bold tracking-[0.14em] text-[#6EE7B7] uppercase">
               IPS1 · UM6SS
             </span>
-            <h2 className="font-editorial text-[22px] font-bold leading-none text-[#FAF5EC]">
-              Mon Cahier
+            <h2 className="font-editorial text-[22px] font-bold leading-none text-white">
+              Mon <span className="text-[#5BE394]">Cahier</span>
             </h2>
-            <p className="line-clamp-2 text-xs font-semibold text-[#F3E5D8]">
+            <p className="line-clamp-2 text-xs font-semibold text-[#D1FAE5]">
               {coverTitle.trim() || 'Polycopié de Révision A4'}
             </p>
           </div>
 
-          <div className="relative mt-3 rounded-[12px] border border-white/10 bg-[#FAF5EC] p-2.5 text-[#171214]">
-            <p className="font-condensed text-[10px] font-bold tracking-[0.12em] text-[#9B1B30] uppercase">
+          <div className="relative mt-3 rounded-[12px] border border-white/15 bg-[#F2F8F4] p-2.5 text-[#0B1F14]">
+            <p className="font-condensed text-[10px] font-bold tracking-[0.12em] text-[#15803D] uppercase">
               Sommaire + Intercalaires
             </p>
             {selectedLessonsList.length === 0 ? (
-              <p className="mt-1 text-[11px] font-medium text-[#655A5D]">
+              <p className="mt-1 text-[11px] font-medium text-[#456051]">
                 Cochez au moins un module ci-dessous.
               </p>
             ) : (
-              <p className="mt-1 font-mono-num text-[11px] font-bold text-[#171214] tabular-nums">
+              <p className="mt-1 font-mono-num text-[11px] font-bold text-[#0B1F14] tabular-nums">
                 {selectedModulesCount} mod. · {selectedLessonsList.length} cours
                 {estimatedPages !== null ? ` · ≈ ${estimatedPages} p.` : ''}
               </p>

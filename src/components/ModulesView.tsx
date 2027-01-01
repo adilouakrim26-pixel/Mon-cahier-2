@@ -521,7 +521,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
         </div>
       ) : (
         <section aria-label="Liste des modules">
-          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-2 gap-3 sm:gap-3.5 lg:grid-cols-3">
             {filteredModules.map((mod, idx) => {
               const counts = lessonCounts.get(mod.id) || { total: 0, done: 0 };
               const pct = counts.total > 0 ? Math.round((counts.done / counts.total) * 100) : 0;
@@ -544,13 +544,13 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                   }}
                   className={
                     dragProps.isDraggedItem
-                      ? 'flex min-h-[156px] items-center justify-center rounded-[20px] border-2 border-dashed'
-                      : 'group relative flex flex-col justify-between overflow-hidden rounded-[20px] border-[1.5px] bg-[var(--surface)] p-4 select-none transition-transform duration-150 active:scale-[0.99]'
+                      ? 'flex min-h-[156px] items-center justify-center rounded-[22px] border-2 border-dashed'
+                      : 'group relative flex flex-col justify-between overflow-hidden rounded-[22px] border-[1.5px] bg-[var(--surface)]/95 p-3.5 sm:p-4 backdrop-blur-sm select-none transition-transform duration-150 active:scale-[0.985]'
                   }
                 >
                   {!dragProps.isDraggedItem && (
                     <>
-                      {/* Subtle harmonious top tint wash */}
+                      {/* Subtle harmonious colored wash */}
                       <div
                         aria-hidden="true"
                         style={{ backgroundColor: tone.tint }}
@@ -558,14 +558,14 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                       />
 
                       <div className="relative">
-                        <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-start justify-between gap-1.5">
                           <button
                             type="button"
                             onClick={() => {
                               if (shouldSuppressClick()) return;
                               onOpenModule(mod.id);
                             }}
-                            className="flex min-w-0 flex-1 items-center gap-3 text-start"
+                            className="flex min-w-0 flex-1 items-center gap-2 text-start"
                           >
                             <ModuleArtwork
                               artworkKey={mod.artworkKey}
@@ -573,40 +573,27 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                               title={mod.title}
                               size="md"
                             />
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-1.5">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1">
                                 <span
                                   style={{ color: tone.accent }}
-                                  className="font-condensed text-[15px] font-extrabold leading-none tabular-nums"
+                                  className="font-condensed text-[14px] font-extrabold leading-none tabular-nums"
                                 >
                                   {chapterNum}
                                 </span>
-                                {mod.code && (
-                                  <span className="font-mono-num text-[11px] font-bold text-[var(--muted)] uppercase">
-                                    · {mod.code}
-                                  </span>
-                                )}
                                 {pinnedSet.has(mod.id) && (
                                   <Pin
-                                    className="h-3.5 w-3.5 shrink-0 text-[var(--gold)]"
-                                    strokeWidth={1.9}
+                                    className="h-3 w-3 shrink-0 text-[var(--gold)]"
+                                    strokeWidth={2}
                                     aria-label="Épinglé"
                                   />
                                 )}
                               </div>
-                              <p className="mt-1 text-[11.5px] font-medium text-[var(--muted)] tabular-nums">
-                                {counts.total} cours ·{' '}
-                                {isModuleComplete ? (
-                                  <span className="inline-flex items-center gap-1 font-semibold text-[var(--success)]">
-                                    <MilestoneFlagIcon size={12} animate={animateMilestone} />
-                                    <span>Terminé</span>
-                                  </span>
-                                ) : pct === 0 ? (
-                                  'À commencer'
-                                ) : (
-                                  `${counts.done}/${counts.total} (${pct}%)`
-                                )}
-                              </p>
+                              {mod.code && (
+                                <p className="mt-0.5 truncate font-mono-num text-[10px] font-bold text-[var(--muted)] uppercase">
+                                  {mod.code}
+                                </p>
+                              )}
                             </div>
                           </button>
 
@@ -627,13 +614,23 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                           }}
                           className="mt-3 block w-full text-start"
                         >
-                          <h2 className="line-clamp-2 text-[15.5px] font-bold leading-snug text-[var(--ink)] transition-colors group-hover:text-[var(--primary)]">
+                          <h2 className="line-clamp-2 min-h-[38px] text-[14.5px] font-bold leading-snug text-[var(--ink)] transition-colors group-hover:text-[var(--primary)] sm:min-h-[42px] sm:text-[15.5px]">
                             {mod.title}
                           </h2>
+                          <p className="mt-1 truncate text-[11.5px] font-medium text-[var(--muted)] tabular-nums">
+                            {counts.total} cours
+                            {isModuleComplete ? (
+                              <span className="ms-1.5 inline-flex items-center gap-0.5 font-semibold text-[var(--success)]">
+                                · <MilestoneFlagIcon size={11} animate={animateMilestone} /> Terminé
+                              </span>
+                            ) : pct > 0 ? (
+                              ` · ${pct}%`
+                            ) : null}
+                          </p>
                         </button>
                       </div>
 
-                      <div className="relative mt-3.5">
+                      <div className="relative mt-3">
                         <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-variant)]">
                           <div
                             className="h-full rounded-full transition-all duration-300"
