@@ -147,13 +147,13 @@ export function formatFriendlyAuthError(err: unknown): string {
 export function formatFriendlyFirestoreError(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err);
   if (raw.includes('Quota exceeded')) {
-    return 'Quota Firestore dépassé pour aujourd’hui. Réessayez demain.';
+    return 'Limite temporaire atteinte pour aujourd’hui. Réessayez plus tard.';
   }
   if (raw.toLowerCase().includes('permission')) {
-    return 'Accès refusé par les règles de sécurité Firestore. Vérifiez votre compte Google.';
+    return 'Accès refusé. Vérifiez votre compte Google.';
   }
   if (raw.toLowerCase().includes('offline') || raw.toLowerCase().includes('network')) {
-    return 'Mode hors ligne actif — affichage des données en cache.';
+    return 'Mode hors ligne actif — affichage des données locales.';
   }
   return 'Erreur de synchronisation avec le serveur.';
 }

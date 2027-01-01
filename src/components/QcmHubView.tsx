@@ -45,6 +45,8 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
   const [launcherError, setLauncherError] = useState<string | null>(null);
   const [pendingExam, setPendingExam] = useState<ExamDef | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const effectiveSubTab = exams.length > 0 ? subTab : 'modules';
+  const effectiveSubTab = exams.length > 0 ? subTab : 'modules';
 
   const hasUpcomingExam = useMemo(
     () => exams.some((e) => typeof e.scheduledAtMs === 'number' && e.scheduledAtMs > Date.now()),
@@ -124,67 +126,63 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
 
   return (
     <div className="space-y-5 mc-animate-in">
-      {/* Header Row matching Android Mon Cahier aesthetic */}
+      {/* Header Row */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="font-editorial text-[28px] sm:text-[34px] font-bold leading-tight text-[var(--ink)]">
-            Entraînement & Examens
+            {exams.length > 0 ? 'Exercices & Examens' : 'Exercices'}
           </h1>
           <p className="mt-1 text-sm text-[var(--muted)]">
-            Séries ciblées par module et examens blancs corrigés.
+            {exams.length > 0
+              ? 'Entraînement personnalisé, séries prêtes et examens blancs corrigés.'
+              : 'Entraînement personnalisé par module ou séries prêtes à commencer.'}
           </p>
         </div>
-
-        <button
-          type="button"
-          onClick={() => onOpenBuilder()}
-          className="inline-flex min-h-[48px] items-center justify-center rounded-2xl bg-[var(--primary)] px-5 text-sm font-bold text-[var(--on-primary)] shadow-sm transition active:scale-[0.985] hover:opacity-93 whitespace-nowrap"
-        >
-          Créer un entraînement
-        </button>
       </div>
 
-      {/* Segmented Switcher: Modules | Examens (mirrors Android pill tab bar) */}
-      <div className="grid grid-cols-2 gap-1.5 rounded-[22px] border border-[var(--outline-soft)] bg-[var(--surface-variant)]/75 p-1.5">
-        <button
-          type="button"
-          onClick={() => setSubTab('modules')}
-          aria-pressed={subTab === 'modules'}
-          className={`flex min-h-[46px] items-center justify-center gap-2 rounded-[16px] text-sm font-semibold transition ${
-            subTab === 'modules'
-              ? 'bg-[var(--surface)] text-[var(--primary)] shadow-sm'
-              : 'text-[var(--subtle)] hover:text-[var(--ink)]'
-          }`}
-        >
-          <ListChecks className="h-4 w-4" />
-          <span className="tabular-nums">Modules ({modules.length})</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setSubTab('exams')}
-          aria-pressed={subTab === 'exams'}
-          className={`flex min-h-[46px] items-center justify-center gap-2 rounded-[16px] text-sm font-semibold transition ${
-            subTab === 'exams'
-              ? 'bg-[var(--surface)] text-[var(--primary)] shadow-sm'
-              : 'text-[var(--subtle)] hover:text-[var(--ink)]'
-          }`}
-        >
-          <GraduationCap className="h-4 w-4" />
-          <span className="tabular-nums">Examens ({exams.length})</span>
-        </button>
-      </div>
+      {/* Segmented Switcher ONLY when at least 1 exam exists */}
+      {exams.length > 0 && (
+        <div className="grid grid-cols-2 gap-1.5 rounded-[22px] border border-[var(--outline-soft)] bg-[var(--surface-variant)]/75 p-1.5">
+          <button
+            type="button"
+            onClick={() => setSubTab('modules')}
+            aria-pressed={effectiveSubTab === 'modules'}
+            className={`flex min-h-[46px] items-center justify-center gap-2 rounded-[16px] text-sm font-semibold transition ${
+              effectiveSubTab === 'modules'
+                ? 'bg-[var(--surface)] text-[var(--primary)] shadow-sm'
+                : 'text-[var(--subtle)] hover:text-[var(--ink)]'
+            }`}
+          >
+            <ListChecks className="h-4 w-4" />
+            <span className="tabular-nums">Entraînement ({modules.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('exams')}
+            aria-pressed={effectiveSubTab === 'exams'}
+            className={`flex min-h-[46px] items-center justify-center gap-2 rounded-[16px] text-sm font-semibold transition ${
+              effectiveSubTab === 'exams'
+                ? 'bg-[var(--surface)] text-[var(--primary)] shadow-sm'
+                : 'text-[var(--subtle)] hover:text-[var(--ink)]'
+            }`}
+          >
+            <GraduationCap className="h-4 w-4" />
+            <span className="tabular-nums">Examens ({exams.length})</span>
+          </button>
+        </div>
+      )}
 
-      {/* Compact Summary Strip (keeps modules & exams front and center) */}
+      {/* Compact Summary Strip */}
       <section className="hero-emerald rounded-[20px] px-4 py-3 sm:px-5 sm:py-3.5 shadow-sm">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
             <h2 className="font-editorial text-lg font-bold text-[#FFFEFA] sm:text-xl">
-              {subTab === 'modules' ? 'QCM & Exercices' : 'Examens blancs'}
+              {effectiveSubTab === 'modules' ? 'Entraînement & Séries' : 'Examens blancs'}
             </h2>
             <p className="text-xs text-[#E1EFE7]/85">
-              {subTab === 'modules'
-                ? 'Choisissez un module pour configurer votre série.'
-                : 'Simulez les conditions réelles avec chronomètre sur /20.'}
+              {effectiveSubTab === 'modules'
+                ? 'Créez un entraînement sur mesure ou lancez une série prête.'
+                : 'Simulez les conditions réelles avec chronomètre et note sur /20.'}
             </p>
           </div>
 
@@ -193,30 +191,30 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
               <strong className="font-mono-num text-sm font-bold text-[#F2D79A]">
                 {quizzes.length}
               </strong>{' '}
-              quiz partagés
+              {quizzes.length > 1 ? 'séries prêtes' : 'série prête'}
             </span>
-            <span aria-hidden="true" className="opacity-50">
-              ·
-            </span>
-            <span>
-              <strong className="font-mono-num text-sm font-bold text-[#FFFEFA]">
-                {exams.length}
-              </strong>{' '}
-              examens
-            </span>
-            {isAdmin && (
+            {exams.length > 0 && (
               <>
                 <span aria-hidden="true" className="opacity-50">
                   ·
                 </span>
                 <span>
-                  <strong className="font-mono-num text-sm font-bold text-[#52E588]">
-                    {questions.length}
+                  <strong className="font-mono-num text-sm font-bold text-[#FFFEFA]">
+                    {exams.length}
                   </strong>{' '}
-                  QCM (Admin)
+                  {exams.length > 1 ? 'examens' : 'examen'}
                 </span>
               </>
             )}
+            <span>
+              <span aria-hidden="true" className="me-3 opacity-50">
+                ·
+              </span>
+              <strong className="font-mono-num text-sm font-bold text-[#52E588]">
+                {questions.length}
+              </strong>{' '}
+              questions
+            </span>
           </div>
         </div>
       </section>
@@ -230,24 +228,37 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
         </div>
       )}
 
-      {subTab === 'modules' ? (
+      {effectiveSubTab === 'modules' ? (
         <>
-          {/* Clean "Choisis un module" cards — FULL readable titles, zero truncation */}
+          {/* 1. Entraînement personnalisé (single unified builder + direct module prefill) */}
           <section className="space-y-3">
-            <h3 className="font-display text-base font-bold text-[var(--ink)]">
-              Choisissez un module
-            </h3>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h3 className="font-display text-base font-bold text-[var(--ink)]">
+                  Entraînement personnalisé
+                </h3>
+                <p className="text-xs text-[var(--subtle)]">
+                  Choisissez le module, la leçon, le nombre et le type de questions.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onOpenBuilder()}
+                className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-2xl bg-[var(--primary)] px-4 text-xs font-bold text-[var(--on-primary)] shadow-sm transition active:scale-[0.985] hover:opacity-93 whitespace-nowrap sm:text-sm"
+              >
+                Créer un entraînement
+              </button>
+            </div>
 
             {modules.length === 0 ? (
               <div className="mc-card rounded-3xl p-8 text-center text-sm text-[var(--subtle)]">
-                Aucun module publié pour le moment.
+                Aucun module disponible pour le moment.
               </div>
             ) : (
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 {modules.map((mod) => {
                   const qCount = moduleStats.qCounts.get(mod.id) || 0;
                   const quizCount = moduleStats.quizCounts.get(mod.id) || 0;
-                  const series20 = Math.floor(qCount / 20);
                   return (
                     <button
                       key={mod.id}
@@ -261,15 +272,14 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
                           {mod.title}
                         </h4>
                         <p className="mt-1 text-xs text-[var(--subtle)] tabular-nums">
-                          {isAdmin
-                            ? `${series20} série${series20 > 1 ? 's' : ''} (20 Q) · ${qCount} QCM`
-                            : quizCount > 0
-                            ? `${quizCount} quiz partagé${quizCount > 1 ? 's' : ''}`
-                            : mod.code}
+                          {qCount} question{qCount > 1 ? 's' : ''}
+                          {quizCount > 0
+                            ? ` · ${quizCount} série${quizCount > 1 ? 's' : ''} prête${quizCount > 1 ? 's' : ''}`
+                            : ''}
                         </p>
                       </div>
                       <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--primary)]/10 text-[var(--primary)]">
-                        <ChevronRight className="h-5 w-5" />
+                        <ChevronRight className="h-5 w-5 rtl:rotate-180" />
                       </span>
                     </button>
                   );
@@ -278,14 +288,19 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
             )}
           </section>
 
-          {/* Shared Quizzes */}
+          {/* 2. Séries prêtes */}
           {quizzes.length > 0 && (
             <section className="space-y-3 pt-1">
-              <div className="flex items-center gap-2">
-                <BookOpen className="h-5 w-5 text-[var(--primary)]" />
-                <h3 className="font-display text-base font-bold text-[var(--ink)]">
-                  Quiz partagés
-                </h3>
+              <div className="flex items-start gap-2">
+                <BookOpen className="mt-0.5 h-5 w-5 shrink-0 text-[var(--primary)]" />
+                <div>
+                  <h3 className="font-display text-base font-bold text-[var(--ink)]">
+                    Séries prêtes
+                  </h3>
+                  <p className="text-xs text-[var(--subtle)]">
+                    Des séries déjà préparées, prêtes à commencer.
+                  </p>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -309,7 +324,7 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
                       <span className="font-mono-num text-[var(--muted)] tabular-nums">
                         {quiz.questionCount} questions
                       </span>
-                      <span className="font-semibold text-[var(--primary)]">Ouvrir →</span>
+                      <span className="font-semibold text-[var(--primary)]">Commencer →</span>
                     </div>
                   </button>
                 ))}
@@ -318,7 +333,7 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
           )}
         </>
       ) : (
-        /* Exams Tab */
+        /* Exams Tab (shown only when exams.length > 0) */
         <section className="space-y-3">
           <div className="flex items-center gap-2">
             <Trophy className="h-5 w-5 text-[var(--gold)]" />
@@ -415,13 +430,13 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
                         ? 'Examen blanc'
                         : att.source === 'ai'
                         ? 'Série IA'
-                        : 'Banque QCM'}
+                        : 'Entraînement'}
                       {formatDateFr(att.createdAt) ? ` · ${formatDateFr(att.createdAt)}` : ''}
                     </p>
                   </div>
                   <div className="shrink-0 text-right">
                     <p className="font-mono-num text-sm font-bold text-[var(--ink)] tabular-nums">
-                      {formatMoroccanGrade(att.score, att.total)}
+                      Note : {formatMoroccanGrade(att.score, att.total)}
                     </p>
                     <p
                       className={`font-mono-num text-xs font-semibold tabular-nums ${

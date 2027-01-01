@@ -185,6 +185,9 @@ export async function writeCachedPdfBytes(lessonId: string, bytes: Uint8Array): 
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
   await idbSet(`pdf_bytes_${lessonId}`, copy.buffer);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('mc-pdf-cache-updated', { detail: { lessonId } }));
+  }
 }
 
 export async function listCachedPdfLessonIds(): Promise<Set<string>> {

@@ -21,13 +21,15 @@ import { ActionPopoverMenu, type PopoverMenuItem } from './ActionPopoverMenu';
 import { ConfirmDialog } from './ConfirmDialog';
 import { RenameDialog } from './AdminQuickModals';
 import { ModuleArtwork } from './ModuleArtwork';
-import { GoalRing, MilestoneFlagIcon, VerifyCheckIcon } from './MicroMotions';
+import { GoalRing, MilestoneFlagIcon, TriSpinLoader, VerifyCheckIcon } from './MicroMotions';
 
 interface ModulesViewProps {
   modules: CourseModule[];
   lessons: Lesson[];
   completedLessonIds: Set<string>;
   lastLesson: Lesson | null;
+  isLoading?: boolean;
+  isOnline?: boolean;
   isAdmin?: boolean;
   lessonQuestionCounts: Map<string, number>;
   hasCustomModuleOrder: boolean;
@@ -52,6 +54,8 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
   lessons,
   completedLessonIds,
   lastLesson,
+  isLoading = false,
+  isOnline = true,
   isAdmin = false,
   lessonQuestionCounts,
   hasCustomModuleOrder,
@@ -321,6 +325,52 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
     return items.slice(0, 7);
   };
 
+  // Never display 0 modules / empty messages while data is loading
+  if (isLoading && modules.length === 0) {
+    return (
+      <div className="space-y-4 mc-animate-in">
+        <div className="mc-card flex flex-col items-center justify-center gap-3 rounded-[22px] px-6 py-10 text-center">
+          <TriSpinLoader size={28} label="Chargement de vos cours" className="text-[var(--primary)]" />
+          <p className="font-display text-base font-semibold text-[var(--ink)]">
+            Chargement de vos cours…
+          </p>
+          <p className="text-xs text-[var(--subtle)]">
+            Préparation de vos modules et leçons enregistrés.
+          </p>
+        </div>
+        <div className="mx-auto grid max-w-[960px] grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="h-24 animate-pulse rounded-[22px] bg-[var(--surface)]" />
+          <div className="h-24 animate-pulse rounded-[22px] bg-[var(--surface)]" />
+          <div className="h-24 animate-pulse rounded-[22px] bg-[var(--surface)]" />
+          <div className="h-24 animate-pulse rounded-[22px] bg-[var(--surface)]" />
+        </div>
+      </div>
+    );
+  }
+
+  // Never display 0 modules / empty messages while data is loading
+  if (isLoading && modules.length === 0) {
+    return (
+      <div className="space-y-4 mc-animate-in">
+        <div className="mc-card flex flex-col items-center justify-center gap-3 rounded-[22px] px-6 py-10 text-center">
+          <TriSpinLoader size={28} label="Chargement de vos cours" className="text-[var(--primary)]" />
+          <p className="font-display text-base font-semibold text-[var(--ink)]">
+            Chargement de vos cours…
+          </p>
+          <p className="text-xs text-[var(--subtle)]">
+            Préparation de vos modules et leçons enregistrés.
+          </p>
+        </div>
+        <div className="mx-auto grid max-w-[960px] grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="h-24 animate-pulse rounded-[22px] bg-[var(--surface)]" />
+          <div className="h-24 animate-pulse rounded-[22px] bg-[var(--surface)]" />
+          <div className="h-24 animate-pulse rounded-[22px] bg-[var(--surface)]" />
+          <div className="h-24 animate-pulse rounded-[22px] bg-[var(--surface)]" />
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4 mc-animate-in">
       {/* Compact Essential Header Card */}
@@ -485,6 +535,11 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                       <p className="truncate text-sm font-semibold text-[var(--ink)]">
                         {lesson.title}
                       </p>
+                      {isDone && (
+                        <span className="shrink-0 text-[11px] font-semibold text-[var(--success)]">
+                          Terminé
+                        </span>
+                      )}
                     </div>
                     <p className="mt-0.5 truncate text-xs text-[var(--subtle)]">
                       {lesson.moduleTitle || 'Module'}
@@ -504,15 +559,28 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
 
       {/* Module Cards — 2-column grid with top-end 3-dot menu & 400ms long-press drag */}
       {filteredModules.length === 0 && matchedLessons.length === 0 ? (
-        <div className="mc-card rounded-3xl p-10 text-center">
+        <div className="mc-card rounded-3xl p-8 text-center sm:p-10">
           <p className="font-display text-base font-semibold text-[var(--ink)]">
-            {modules.length === 0 ? 'Aucun module publié' : 'Aucun résultat trouvé'}
+            {modules.length === 0
+              ? 'Aucun cours disponible pour le moment.'
+              : 'Aucun résultat trouvé'}
           </p>
           <p className="mt-1.5 text-sm text-[var(--subtle)]">
             {modules.length === 0
-              ? 'Synchronisez pour récupérer le contenu public depuis Firestore.'
+              ? isOnline
+                ? 'Connectez-vous à Internet, puis touchez Synchroniser.'
+                : 'Vous êtes hors ligne et aucun cours n’est encore enregistré. Connectez-vous à Internet, puis touchez Synchroniser.'
               : 'Essayez avec un autre mot-clé.'}
           </p>
+          {modules.length === 0 && onRefreshData && (
+            <button
+              type="button"
+              onClick={() => void onRefreshData()}
+              className="mt-4 inline-flex min-h-[44px] items-center justify-center rounded-xl bg-[var(--primary)] px-5 text-xs font-bold text-[var(--on-primary)] transition active:scale-95"
+            >
+              Synchroniser
+            </button>
+          )}
         </div>
       ) : filteredModules.length > 0 ? (
         <div className="mx-auto grid max-w-[960px] grid-cols-1 gap-3 sm:grid-cols-2">
@@ -560,15 +628,18 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                             <>
                               <span aria-hidden="true">·</span>
                               <span className="font-semibold text-[var(--ink)] tabular-nums">
-                                {pct}%
+                                {pct}% lu
                               </span>
                             </>
                           )}
                           {isModuleComplete && (
-                            <MilestoneFlagIcon
-                              size={15}
-                              animate={animateMilestone}
-                            />
+                            <span className="inline-flex items-center gap-1 font-semibold text-[var(--success)]">
+                              <MilestoneFlagIcon
+                                size={14}
+                                animate={animateMilestone}
+                              />
+                              <span>Terminé</span>
+                            </span>
                           )}
                         </div>
                         <h2 className="mt-0.5 font-display text-[15px] font-bold leading-snug text-[var(--ink)]">
@@ -587,7 +658,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                       </div>
                     </button>
 
-                    {/* Upper-end 44x44 three-dot menu + compact QCM shortcut below (zero overlap) */}
+                    {/* Upper-end 44x44 three-dot menu + compact labeled Exercices shortcut below */}
                     <div
                       data-no-drag="true"
                       className="flex shrink-0 flex-col items-end justify-between -mt-1.5 -me-1.5"
@@ -600,11 +671,12 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                       <button
                         type="button"
                         onClick={() => onPracticeModule(mod.id)}
-                        aria-label={`Exercices ${mod.title}`}
+                        aria-label={`Exercices pour ${mod.title}`}
                         title="Exercices de ce module"
-                        className="mb-1 me-1.5 flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--primary-soft)] text-[var(--primary)] transition hover:bg-[var(--primary)] hover:text-[var(--on-primary)] active:scale-95"
+                        className="mb-1 me-1.5 inline-flex h-8 items-center gap-1 rounded-xl bg-[var(--primary-soft)] px-2.5 text-[11px] font-bold text-[var(--primary)] transition hover:bg-[var(--primary)] hover:text-[var(--on-primary)] active:scale-95"
                       >
-                        <ClipboardCheck className="h-4 w-4" />
+                        <ClipboardCheck className="h-3.5 w-3.5 shrink-0" />
+                        <span>Exercices</span>
                       </button>
                     </div>
                   </>

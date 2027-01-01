@@ -385,8 +385,8 @@ export async function loadLessonPdfFromChunks(lessonId: string): Promise<LoadedP
     return {
       bytes: null,
       fromCache: false,
-      error: 'Aucun morceau PDF trouvé dans Firestore pour ce cours.',
-      debugInfo: lastError || 'Subcollection lessons/{id}/chunks vide (0 docs).',
+      error: 'Contenu PDF introuvable pour ce cours.',
+      debugInfo: lastError || 'Aucun fragment PDF enregistré (0 docs).',
     };
   }
 

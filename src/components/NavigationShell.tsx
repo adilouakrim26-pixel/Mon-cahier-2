@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import type { NavTab, UserProfile } from '../types';
 import type { AvatarPresetId } from '../lib/avatars';
+import type { OfflineAvailabilityStats } from '../lib/offlineStatus';
 import { useScrollDirection } from '../hooks/useScrollDirection';
 import { useKeyboardOpen } from '../hooks/useKeyboardOpen';
 import { IOSInstallHint } from './IOSInstallHint';
@@ -20,6 +21,7 @@ interface NavigationShellProps {
   onSelectTab: (tab: NavTab) => void;
   isAdmin: boolean;
   isOnline: boolean;
+  offlineStats: OfflineAvailabilityStats;
   syncing: boolean;
   syncConfirmed?: boolean;
   onSync: () => void;
@@ -41,6 +43,7 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
   onSelectTab,
   isAdmin,
   isOnline,
+  offlineStats,
   syncing,
   syncConfirmed = false,
   onSync,
@@ -212,21 +215,38 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
             })}
           </nav>
 
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            aria-label="Ouvrir les paramètres"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl transition hover:opacity-90"
-          >
-            <UserAvatar
-              avatarId={avatarId}
-              photoURL={photoURL}
-              displayName={profile?.displayName}
-              initials={profile?.initials}
-              sizeClass="h-9 w-9"
-              roundedClass="rounded-xl"
-            />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onSync}
+              disabled={syncing}
+              aria-label="Synchroniser"
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[var(--outline-soft)] bg-[var(--bg)] px-2.5 text-xs font-semibold text-[var(--muted)] transition hover:text-[var(--ink)] active:scale-95 disabled:opacity-65"
+            >
+              <SyncMotionIcon size={16} syncing={syncing} confirmed={syncConfirmed} />
+              {(syncing || syncConfirmed) && (
+                <span className="whitespace-nowrap">
+                  {syncing ? 'Synchronisation…' : 'À jour'}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              aria-label="Ouvrir les paramètres"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl transition hover:opacity-90"
+            >
+              <UserAvatar
+                avatarId={avatarId}
+                photoURL={photoURL}
+                displayName={profile?.displayName}
+                initials={profile?.initials}
+                sizeClass="h-9 w-9"
+                roundedClass="rounded-xl"
+              />
+            </button>
+          </div>
         </div>
       </header>
 
@@ -260,15 +280,20 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
             </span>
           </button>
 
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={onSync}
               disabled={syncing}
-              aria-label="Synchroniser"
-              className="flex h-10 w-10 items-center justify-center rounded-xl text-[var(--muted)] transition active:scale-95 disabled:opacity-50"
+              aria-label={syncing ? 'Synchronisation en cours' : 'Synchroniser'}
+              className={`flex h-10 items-center justify-center rounded-xl text-[var(--muted)] transition active:scale-95 disabled:opacity-65 ${
+                syncing || syncConfirmed
+                  ? 'gap-1.5 border border-[var(--outline-soft)] bg-[var(--bg)] px-2.5 text-xs font-semibold text-[var(--ink)]'
+                  : 'w-10'
+              }`}
             >
               <SyncMotionIcon size={18} syncing={syncing} confirmed={syncConfirmed} />
+              {syncing && <span className="whitespace-nowrap">Synchronisation…</span>}
             </button>
 
             <button
@@ -290,14 +315,50 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
         </div>
       </header>
 
-      {/* Offline Banner */}
+      {/* Offline Status Banner (unified real numbers; calm when 100% available) */}
       {!isOnline && (
         <div className="lg:ps-[264px]">
           <div className="mx-auto max-w-[1180px] px-4 pt-3 sm:px-6 lg:px-8">
-            <div className="flex items-center gap-2.5 rounded-2xl border border-[var(--warning)]/40 bg-[var(--warning-soft)] px-4 py-2.5 text-xs font-semibold text-[var(--warning)]">
-              <WifiOff className="h-4 w-4 shrink-0" />
-              <span>Mode hors ligne — Tout est chargé depuis votre téléphone.</span>
-            </div>
+            {offlineStats.totalCount === 0 ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--outline-soft)] bg-[var(--surface)] px-3.5 py-2 text-xs text-[var(--muted)]">
+                <div className="flex items-center gap-2">
+                  <WifiOff className="h-3.5 w-3.5 shrink-0 text-[var(--subtle)]" />
+                  <span>Hors ligne · Aucun cours disponible sur cet appareil.</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={onSync}
+                  disabled={syncing}
+                  className="rounded-lg bg-[var(--primary-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--primary)] transition hover:opacity-90 disabled:opacity-50"
+                >
+                  {syncing ? 'Synchronisation…' : 'Synchroniser maintenant'}
+                </button>
+              </div>
+            ) : offlineStats.allAvailable ? (
+              <div className="flex items-center gap-2 rounded-2xl border border-[var(--outline-soft)] bg-[var(--surface)]/80 px-3.5 py-1.5 text-[11.5px] font-medium text-[var(--subtle)]">
+                <WifiOff className="h-3.5 w-3.5 shrink-0 text-[var(--success)]" />
+                <span>
+                  Hors ligne · {offlineStats.availableCount} sur {offlineStats.totalCount} cours disponibles hors ligne.
+                </span>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--warning)]/35 bg-[var(--warning-soft)]/70 px-3.5 py-2 text-xs font-medium text-[var(--ink)]">
+                <div className="flex items-center gap-2">
+                  <WifiOff className="h-3.5 w-3.5 shrink-0 text-[var(--warning)]" />
+                  <span>
+                    {offlineStats.availableCount} sur {offlineStats.totalCount} cours disponibles hors ligne. Il reste {offlineStats.remainingCount} cours à télécharger.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={onSync}
+                  disabled={syncing}
+                  className="rounded-lg bg-[var(--surface)] px-2.5 py-1 text-[11px] font-bold text-[var(--primary)] shadow-xs transition hover:opacity-90 disabled:opacity-50"
+                >
+                  {syncing ? 'Synchronisation…' : 'Synchroniser maintenant'}
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

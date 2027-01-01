@@ -38,6 +38,7 @@ import {
   clearQuotaBackoff,
   clearUserCache,
   isQuotaBackoffActive,
+  listCachedPdfLessonIds,
   readCachedAttempts,
   readCachedProfile,
   readCachedStudyBundle,
@@ -48,6 +49,7 @@ import {
   writeCachedProfile,
   writeCachedStudyBundle,
 } from './lib/localCache';
+import { computeOfflineStats } from './lib/offlineStatus';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { useBackHandler } from './hooks/useBackHandler';
@@ -79,6 +81,7 @@ import { NavigationShell } from './components/NavigationShell';
 import { SettingsSheet } from './components/SettingsSheet';
 import { QuizBuilderSheet } from './components/QuizBuilderSheet';
 import { ModulesView } from './components/ModulesView';
+import { CourseReaderView } from './components/CourseReaderView';
 import { PolycopsView } from './components/PolycopsView';
 import { QcmHubView } from './components/QcmHubView';
 import { QuizPlayer } from './components/QuizPlayer';
@@ -143,7 +146,9 @@ function MonCahierApp() {
   const [syncConfig, setSyncConfig] = useState<AppConfigSync | null>(null);
   const [attempts, setAttempts] = useState<AttemptRecord[]>([]);
   const [studentCount, setStudentCount] = useState<number | null>(null);
-  const [dataLoading, setDataLoading] = useState(false);
+  const [dataLoading, setDataLoading] = useState(true);
+  const [hasHydrated, setHasHydrated] = useState(false);
+  const [cachedOfflineIds, setCachedOfflineIds] = useState<Set<string>>(() => new Set());
   const [syncing, setSyncing] = useState(false);
   const [syncConfirmed, setSyncConfirmed] = useState(false);
   const syncConfirmedTimerRef = useRef<number | null>(null);
@@ -157,10 +162,10 @@ function MonCahierApp() {
 
   // Navigation & overlays
   const [activeTab, setActiveTab] = useState<NavTab>('modules');
-  const [polycopModuleId, setPolycopModuleId] = useState<string>('all');
+  const [courseSubView, setCourseSubView] = useState<'modules' | 'reader'>('modules');
+  const [courseModuleId, setCourseModuleId] = useState<string>('all');
   const [pendingLessonId, setPendingLessonId] = useState<string | null>(null);
   const [openReaderOnJump, setOpenReaderOnJump] = useState(false);
-  const [polycopDirectTick, setPolycopDirectTick] = useState(0);
   const [lastLessonId, setLastLessonId] = useState<string | null>(() => readLastLessonId());
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [builderOpen, setBuilderOpen] = useState(false);
@@ -191,6 +196,11 @@ function MonCahierApp() {
       window.scrollTo({ top: tabScrollRef.current.modules || 0, behavior: 'auto' });
     });
   });
+  useBackHandler(
+    activeTab === 'modules' && courseSubView === 'reader',
+    'course_reader_view',
+    () => setCourseSubView('modules')
+  );
   useBackHandler(Boolean(activeSession), 'quiz_session', () => setActiveSession(null));
   useBackHandler(builderOpen, 'quiz_builder', () => setBuilderOpen(false));
   useBackHandler(settingsOpen, 'settings_sheet', () => setSettingsOpen(false));
@@ -198,6 +208,27 @@ function MonCahierApp() {
   const completedLessonIds = useMemo(
     () => new Set(profile?.completedLessonIds || []),
     [profile?.completedLessonIds]
+  );
+
+  // Keep centralized offline availability in sync across NavigationShell, SettingsSheet, and CourseReaderView
+  useEffect(() => {
+    let active = true;
+    const refreshCachedOfflineIds = () => {
+      void listCachedPdfLessonIds().then((set) => {
+        if (active) setCachedOfflineIds(set);
+      });
+    };
+    refreshCachedOfflineIds();
+    window.addEventListener('mc-pdf-cache-updated', refreshCachedOfflineIds);
+    return () => {
+      active = false;
+      window.removeEventListener('mc-pdf-cache-updated', refreshCachedOfflineIds);
+    };
+  }, [lessons.length]);
+
+  const offlineStats = useMemo(
+    () => computeOfflineStats(lessons, cachedOfflineIds),
+    [lessons, cachedOfflineIds]
   );
 
   const orderedModules = useMemo(
@@ -346,7 +377,13 @@ function MonCahierApp() {
    */
   const loadStudyData = useCallback(
     async (currentUser: User, isManualSync = false) => {
-      if (isManualSync) setSyncing(true);
+      if (isManualSync) {
+        if (!navigator.onLine) {
+          showToast('Connectez-vous à Internet, puis touchez Synchroniser.');
+          return;
+        }
+        setSyncing(true);
+      }
       setLoadErrors([]);
 
       try {
@@ -368,6 +405,7 @@ function MonCahierApp() {
             setQuestions(cachedBundle.questions);
             setSyncConfig(cachedBundle.syncConfig);
             setDataLoading(false);
+            setHasHydrated(true);
           } else {
             setDataLoading(true);
           }
@@ -375,9 +413,10 @@ function MonCahierApp() {
           if (cachedProf) setProfile(cachedProf);
           if (cachedAtts.length > 0) setAttempts(cachedAtts);
 
-          // Offline OR Firestore quota backoff active? Serve smoothly from device cache!
+          // Offline OR quota backoff active? Serve smoothly from device cache!
           if (!navigator.onLine || (cachedBundle && cachedBundle.modules.length > 0 && isQuotaBackoffActive())) {
             setDataLoading(false);
+            setHasHydrated(true);
             return;
           }
         }
@@ -541,13 +580,10 @@ function MonCahierApp() {
             if (syncConfirmedTimerRef.current) window.clearTimeout(syncConfirmedTimerRef.current);
             syncConfirmedTimerRef.current = window.setTimeout(() => {
               setSyncConfirmed(false);
-            }, 1800);
+            }, 2200);
+          } else {
+            showToast('Synchronisation partielle — certaines données n’ont pas pu être actualisées.');
           }
-          showToast(
-            publicData.errors.length > 0
-              ? 'Synchronisation partielle — certaines collections ont échoué.'
-              : 'Données synchronisées et enregistrées hors ligne.'
-          );
         }
       } catch (err) {
         if (isManualSync) {
@@ -555,6 +591,7 @@ function MonCahierApp() {
         }
       } finally {
         setDataLoading(false);
+        setHasHydrated(true);
         setSyncing(false);
       }
     },
@@ -675,23 +712,25 @@ function MonCahierApp() {
 
   const handleOpenModule = (moduleId: string) => {
     tabScrollRef.current[activeTab] = window.scrollY;
-    setPolycopModuleId(moduleId);
+    setCourseModuleId(moduleId);
     setPendingLessonId(null);
     setOpenReaderOnJump(false);
-    setActiveTab('polycops');
-    tabScrollRef.current.polycops = 0;
+    setCourseSubView('reader');
+    setActiveTab('modules');
+    tabScrollRef.current.modules = 0;
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleOpenLessonDirect = (lesson: Lesson) => {
     tabScrollRef.current[activeTab] = window.scrollY;
-    setPolycopModuleId(lesson.moduleId || 'all');
+    setCourseModuleId(lesson.moduleId || 'all');
     setPendingLessonId(lesson.id);
     setOpenReaderOnJump(true);
     setLastLessonId(lesson.id);
     saveLastLessonId(lesson.id);
-    setActiveTab('polycops');
-    tabScrollRef.current.polycops = 0;
+    setCourseSubView('reader');
+    setActiveTab('modules');
+    tabScrollRef.current.modules = 0;
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -882,11 +921,10 @@ function MonCahierApp() {
         onSelectTab={(tab) => {
           if (tab === 'admin' && !adminAccess) return;
           if (tab === activeTab) {
-            if (tab === 'polycops') {
-              setPolycopModuleId('all');
+            if (tab === 'modules' && courseSubView === 'reader') {
+              setCourseSubView('modules');
               setPendingLessonId(null);
               setOpenReaderOnJump(false);
-              setPolycopDirectTick((prev) => prev + 1);
             }
             tabScrollRef.current[tab] = 0;
             window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -900,6 +938,7 @@ function MonCahierApp() {
         }}
         isAdmin={adminAccess}
         isOnline={isOnline}
+        offlineStats={offlineStats}
         syncing={syncing}
         syncConfirmed={syncConfirmed}
         onSync={() => void loadStudyData(user, true)}
@@ -915,7 +954,7 @@ function MonCahierApp() {
             className="mb-4 flex flex-col gap-2 rounded-2xl border border-[var(--danger)]/40 bg-[var(--danger-soft)] px-4 py-3 text-xs text-[var(--danger)] sm:flex-row sm:items-center sm:justify-between"
           >
             <div className="min-w-0">
-              <p className="font-bold">Erreur de lecture Firestore</p>
+              <p className="font-bold">Impossible de charger certains contenus</p>
               <p className="mt-0.5 break-words opacity-90">{loadErrors.join(' · ')}</p>
             </div>
             <button
@@ -928,37 +967,76 @@ function MonCahierApp() {
           </div>
         )}
 
-        {dataLoading && modules.length === 0 ? (
+        {activeTab === 'modules' ? (
+          courseSubView === 'reader' && !(dataLoading && modules.length === 0) ? (
+            <CourseReaderView
+              modules={orderedModules}
+              lessons={lessons}
+              completedLessonIds={completedLessonIds}
+              cachedOfflineIds={cachedOfflineIds}
+              selectedModuleId={courseModuleId}
+              isAdmin={adminAccess}
+              initialLessonId={pendingLessonId}
+              openReaderOnMount={openReaderOnJump}
+              lessonQuestionCounts={lessonQuestionCounts}
+              reorderHintSeen={personalPrefs.prefs.reorderHintSeen}
+              hasCustomLessonOrderForModule={personalPrefs.hasCustomLessonOrderForModule}
+              applyLessonOrder={personalPrefs.applyLessonOrder}
+              onCommitLessonOrder={(moduleId, orderedIds) =>
+                personalPrefs.commitLessonOrder(moduleId, orderedIds, true)
+              }
+              onMoveLessonByStep={personalPrefs.moveLessonByStep}
+              onResetLessonsOrderForModule={personalPrefs.resetLessonsOrderForModule}
+              onDismissReorderHint={personalPrefs.dismissReorderHint}
+              onConsumeInitialLesson={() => {
+                setPendingLessonId(null);
+                setOpenReaderOnJump(false);
+              }}
+              onLessonOpen={handleLessonOpened}
+              onChangeModuleId={setCourseModuleId}
+              onBackToModules={() => setCourseSubView('modules')}
+              onToggleComplete={handleToggleLessonComplete}
+              onPracticeLesson={handlePracticeLesson}
+              onRefreshData={() => loadStudyData(user, true)}
+              onNotify={(msg) => showToast(msg)}
+            />
+          ) : (
+            <ModulesView
+              modules={orderedModules}
+              lessons={lessons}
+              completedLessonIds={completedLessonIds}
+              lastLesson={lastLesson}
+              isLoading={dataLoading || !hasHydrated}
+              isOnline={isOnline}
+              isAdmin={adminAccess}
+              lessonQuestionCounts={lessonQuestionCounts}
+              hasCustomModuleOrder={personalPrefs.hasCustomModuleOrder}
+              hasCustomLessonOrderForModule={personalPrefs.hasCustomLessonOrderForModule}
+              reorderHintSeen={personalPrefs.prefs.reorderHintSeen}
+              onToggleLessonComplete={handleToggleLessonComplete}
+              onCommitModuleOrder={(orderedIds) => personalPrefs.commitModuleOrder(orderedIds, true)}
+              onMoveModuleByStep={personalPrefs.moveModuleByStep}
+              onResetModuleOrder={personalPrefs.resetModuleOrder}
+              onResetLessonsOrderForModule={personalPrefs.resetLessonsOrderForModule}
+              onDismissReorderHint={personalPrefs.dismissReorderHint}
+              onOpenModule={handleOpenModule}
+              onOpenLesson={handleOpenLessonDirect}
+              onPracticeModule={(moduleId) => openQuizBuilder({ moduleId })}
+              onPracticeLesson={handlePracticeLesson}
+              onRefreshData={() => loadStudyData(user, true)}
+              onNotify={(msg) => showToast(msg)}
+            />
+          )
+        ) : (dataLoading || !hasHydrated) && modules.length === 0 ? (
           <div className="space-y-4">
+            <div className="flex items-center gap-2.5 px-1 text-sm font-semibold text-[var(--muted)]">
+              <TriSpinLoader size={18} className="text-[var(--primary)]" />
+              <span>Chargement de vos cours…</span>
+            </div>
             <div className="h-40 animate-pulse rounded-[26px] bg-[var(--surface-variant)]" />
             <div className="h-22 animate-pulse rounded-[22px] bg-[var(--surface)]" />
             <div className="h-22 animate-pulse rounded-[22px] bg-[var(--surface)]" />
-            <div className="h-22 animate-pulse rounded-[22px] bg-[var(--surface)]" />
           </div>
-        ) : activeTab === 'modules' ? (
-          <ModulesView
-            modules={orderedModules}
-            lessons={lessons}
-            completedLessonIds={completedLessonIds}
-            lastLesson={lastLesson}
-            isAdmin={adminAccess}
-            lessonQuestionCounts={lessonQuestionCounts}
-            hasCustomModuleOrder={personalPrefs.hasCustomModuleOrder}
-            hasCustomLessonOrderForModule={personalPrefs.hasCustomLessonOrderForModule}
-            reorderHintSeen={personalPrefs.prefs.reorderHintSeen}
-            onToggleLessonComplete={handleToggleLessonComplete}
-            onCommitModuleOrder={(orderedIds) => personalPrefs.commitModuleOrder(orderedIds, true)}
-            onMoveModuleByStep={personalPrefs.moveModuleByStep}
-            onResetModuleOrder={personalPrefs.resetModuleOrder}
-            onResetLessonsOrderForModule={personalPrefs.resetLessonsOrderForModule}
-            onDismissReorderHint={personalPrefs.dismissReorderHint}
-            onOpenModule={handleOpenModule}
-            onOpenLesson={handleOpenLessonDirect}
-            onPracticeModule={(moduleId) => openQuizBuilder({ moduleId })}
-            onPracticeLesson={handlePracticeLesson}
-            onRefreshData={() => loadStudyData(user, true)}
-            onNotify={(msg) => showToast(msg)}
-          />
         ) : activeTab === 'qcm' ? (
           <QcmHubView
             modules={orderedModules}
@@ -978,31 +1056,6 @@ function MonCahierApp() {
             modules={orderedModules}
             lessons={lessons}
             completedLessonIds={completedLessonIds}
-            selectedModuleId={polycopModuleId}
-            isAdmin={adminAccess}
-            initialLessonId={pendingLessonId}
-            openReaderOnMount={openReaderOnJump}
-            directBuilderTrigger={polycopDirectTick}
-            lessonQuestionCounts={lessonQuestionCounts}
-            reorderHintSeen={personalPrefs.prefs.reorderHintSeen}
-            hasCustomLessonOrderForModule={personalPrefs.hasCustomLessonOrderForModule}
-            applyLessonOrder={personalPrefs.applyLessonOrder}
-            onCommitLessonOrder={(moduleId, orderedIds) =>
-              personalPrefs.commitLessonOrder(moduleId, orderedIds, true)
-            }
-            onMoveLessonByStep={personalPrefs.moveLessonByStep}
-            onResetLessonsOrderForModule={personalPrefs.resetLessonsOrderForModule}
-            onDismissReorderHint={personalPrefs.dismissReorderHint}
-            onConsumeInitialLesson={() => {
-              setPendingLessonId(null);
-              setOpenReaderOnJump(false);
-            }}
-            onLessonOpen={handleLessonOpened}
-            onChangeModuleId={setPolycopModuleId}
-            onToggleComplete={handleToggleLessonComplete}
-            onPracticeLesson={handlePracticeLesson}
-            onRefreshData={() => loadStudyData(user, true)}
-            onNotify={(msg) => showToast(msg)}
           />
         ) : activeTab === 'admin' && adminAccess ? (
           <AdminView
@@ -1051,6 +1104,7 @@ function MonCahierApp() {
         completedCount={completedLessonIds.size}
         totalLessons={lessons.length}
         attemptCount={attempts.length}
+        offlineAvailableCount={offlineStats.availableCount}
         darkMode={darkMode}
         onToggleDarkMode={handleToggleDarkMode}
         showArabicTips={showArabicTips}

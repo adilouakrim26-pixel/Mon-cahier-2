@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   ArrowUpDown,
+  ChevronRight,
   Globe,
   LogOut,
   Moon,
@@ -13,7 +14,6 @@ import {
 } from 'lucide-react';
 import type { UserProfile } from '../types';
 import { AVATAR_PRESETS, type AvatarPresetId } from '../lib/avatars';
-import { listCachedPdfLessonIds } from '../lib/localCache';
 import { IOSInstallHint } from './IOSInstallHint';
 import { GlassSheet } from './GlassSheet';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -36,6 +36,7 @@ interface SettingsSheetProps {
   completedCount: number;
   totalLessons: number;
   attemptCount: number;
+  offlineAvailableCount: number;
   darkMode: boolean;
   onToggleDarkMode: () => void;
   showArabicTips: boolean;
@@ -75,6 +76,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
   completedCount,
   totalLessons,
   attemptCount,
+  offlineAvailableCount,
   darkMode,
   onToggleDarkMode,
   showArabicTips,
@@ -94,7 +96,6 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
 }) => {
   const [showIOS, setShowIOS] = useState(false);
   const [confirmSignOut, setConfirmSignOut] = useState(false);
-  const [cachedPdfCount, setCachedPdfCount] = useState(0);
 
   // Inline Profile Editor state
   const [editingProfile, setEditingProfile] = useState(false);
@@ -112,7 +113,6 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
     setDraftName(profile?.displayName || '');
     setDraftTrack(profile?.track || 'IPS1');
     setDraftAvatar(avatarId);
-    void listCachedPdfLessonIds().then((set) => setCachedPdfCount(set.size));
   }, [open, profile?.displayName, profile?.track, avatarId]);
 
   const progressPct =
@@ -335,15 +335,18 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                 </div>
               </div>
               <div>
-                <p className="text-[11px] font-medium text-[var(--subtle)]">Tentatives</p>
+                <p className="text-[11px] font-medium text-[var(--subtle)]">Séries terminées</p>
                 <p className="mt-0.5 font-mono-num text-sm font-semibold text-[var(--ink)] tabular-nums">
                   {attemptCount}
                 </p>
               </div>
               <div>
-                <p className="text-[11px] font-medium text-[var(--subtle)]">Hors ligne</p>
+                <p className="text-[11px] font-medium text-[var(--subtle)]">Cours hors ligne</p>
                 <p className="mt-0.5 font-mono-num text-sm font-semibold text-[var(--ink)] tabular-nums">
-                  {cachedPdfCount} PDF
+                  {offlineAvailableCount}
+                  <span className="text-[11px] font-normal text-[var(--subtle)]">
+                    /{totalLessons}
+                  </span>
                 </p>
               </div>
             </div>
@@ -406,8 +409,11 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                   </p>
                 </div>
               </div>
-              <span className="shrink-0 rounded-lg bg-[var(--surface-variant)] px-2.5 py-1 text-xs font-semibold text-[var(--ink)]">
-                {showArabicTips ? 'FR + AR' : 'FR'}
+              <span className="flex shrink-0 items-center gap-1.5">
+                <span className="rounded-lg bg-[var(--surface-variant)] px-2.5 py-1 text-xs font-semibold text-[var(--ink)]">
+                  {showArabicTips ? 'FR + AR' : 'FR'}
+                </span>
+                <ChevronRight className="h-4 w-4 text-[var(--subtle)] rtl:rotate-180" />
               </span>
             </button>
 
@@ -428,8 +434,11 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                   </p>
                 </div>
               </div>
-              <span className="shrink-0 rounded-lg bg-[var(--surface-variant)] px-2.5 py-1 text-xs font-semibold text-[var(--ink)]">
-                {largeText ? 'Grand' : 'Normal'}
+              <span className="flex shrink-0 items-center gap-1.5">
+                <span className="rounded-lg bg-[var(--surface-variant)] px-2.5 py-1 text-xs font-semibold text-[var(--ink)]">
+                  {largeText ? 'Grand' : 'Normal'}
+                </span>
+                <ChevronRight className="h-4 w-4 text-[var(--subtle)] rtl:rotate-180" />
               </span>
             </button>
 
@@ -482,8 +491,11 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                       </p>
                     </div>
                   </div>
-                  <span className="shrink-0 rounded-lg bg-[var(--surface-variant)] px-2.5 py-1 text-xs font-semibold text-[var(--primary)]">
-                    Réinitialiser
+                  <span className="flex shrink-0 items-center gap-1.5">
+                    <span className="rounded-lg bg-[var(--surface-variant)] px-2.5 py-1 text-xs font-semibold text-[var(--primary)]">
+                      Réinitialiser
+                    </span>
+                    <ChevronRight className="h-4 w-4 text-[var(--subtle)] rtl:rotate-180" />
                   </span>
                 </button>
               </>

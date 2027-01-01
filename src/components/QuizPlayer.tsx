@@ -441,8 +441,13 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
                     <span>{tier.label}</span>
                   </h2>
                   <p className="mt-1 max-w-sm text-sm text-white/85">{tier.caption}</p>
-                  <p className="mt-2 font-mono-num text-xl font-bold text-[#F5D892] tabular-nums">
-                    Note : {grade20}
+                  <p className="mt-2 font-mono-num text-lg sm:text-xl font-bold text-[#F5D892] tabular-nums">
+                    {outcomes.exact} bonne{outcomes.exact > 1 ? 's' : ''} réponse
+                    {outcomes.exact > 1 ? 's' : ''} sur {total} · Note : {grade20}
+                  </p>
+                  <p className="mt-1 text-[11.5px] text-white/75">
+                    Calcul : {outcomes.exact} ÷ {total} × 20 · Les questions sans réponse comptent
+                    comme 0.
                   </p>
                 </div>
               </div>
@@ -479,7 +484,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
                 <div
                   className="h-full bg-[#FBBF24] transition-all duration-500"
                   style={{ width: `${(outcomes.skipped / Math.max(1, total)) * 100}%` }}
-                  title={`Passées: ${outcomes.skipped}`}
+                  title={`Sans réponse: ${outcomes.skipped}`}
                 />
               )}
             </div>
@@ -502,7 +507,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
                 <p className="font-mono-num text-xl sm:text-2xl font-bold text-[#FDE68A] tabular-nums">
                   {outcomes.skipped}
                 </p>
-                <p className="mt-0.5 text-xs font-medium text-white/85">Passées</p>
+                <p className="mt-0.5 text-xs font-medium text-white/85">Sans réponse</p>
               </div>
             </div>
 
@@ -616,7 +621,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
                   ) : (
                     <span className="inline-flex items-center gap-1 rounded-lg bg-[var(--warning-soft)] px-2.5 py-1 text-xs font-bold text-[var(--warning)]">
                       <MinusCircle className="h-3.5 w-3.5" />
-                      Passée
+                      Sans réponse
                     </span>
                   )}
                 </div>
@@ -757,7 +762,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
                           ? 'Bien joué · Explication'
                           : outcome === 'wrong'
                           ? 'Explication · Bonne réponse'
-                          : 'À retenir · Question passée'}
+                          : 'À retenir · Sans réponse'}
                       </span>
                       <span className="rounded-md bg-[var(--surface)]/80 px-2 py-0.5 font-mono-num text-[11px] font-bold text-[var(--ink)]">
                         Rép. {correctLetters || '—'}

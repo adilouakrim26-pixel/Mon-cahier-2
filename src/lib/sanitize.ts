@@ -62,7 +62,7 @@ export function computeInitials(name?: string | null, email?: string | null): st
 export function formatMoroccanGrade(score: number, total: number): string {
   if (total <= 0) return '0/20';
   const grade = (score / total) * 20;
-  const rounded = Math.round(grade * 2) / 2; // half-point increments
+  const rounded = Math.round(grade * 10) / 10;
   return `${Number.isInteger(rounded) ? rounded : rounded.toFixed(1).replace('.', ',')}/20`;
 }
 
