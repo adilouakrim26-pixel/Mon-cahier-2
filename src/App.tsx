@@ -43,13 +43,51 @@ import {
   readCachedProfile,
   readCachedStudyBundle,
   readLastLessonId,
+  readLastSyncTimestamp,
   saveLastLessonId,
+  saveLastSyncTimestamp,
   setQuotaBackoff,
   writeCachedAttempts,
   writeCachedProfile,
   writeCachedStudyBundle,
 } from './lib/localCache';
-import { computeOfflineStats } from './lib/offlineStatus';
+import { lessonMatchesModule } from './lib/firestoreData';
+import { cacheLessonForOffline } from './lib/lessonActions';
+import { computeOfflineStats, lessonHasPdfSource } from './lib/offlineStatus';
+import {
+  clearActiveQuizDraft,
+  computeDailyReviewSuggestions,
+  dismissReviewToday,
+  markOnboardingSeen,
+  markQuestionsSeen,
+  prioritizeQuestions,
+  pushRecentItem,
+  readActiveQuizDraft,
+  readAllLessonPageProgress,
+  readBookmarks,
+  readDarijaLabelsEnabled,
+  readDismissedReviewsToday,
+  readMistakes,
+  readOnboardingSeen,
+  readPendingSync,
+  readPinnedModuleIds,
+  readRecentItems,
+  readSeenQuestionCounts,
+  recordMistakeResults,
+  removeBookmarkById,
+  saveActiveQuizDraft,
+  saveDarijaLabelsEnabled,
+  saveLessonPageProgress,
+  setPendingSync,
+  togglePageBookmark,
+  togglePinnedModuleId,
+  toggleQuestionBookmark,
+  type ActiveQuizDraft,
+  type BookmarkEntry,
+  type LessonPageProgress,
+  type MistakeEntry,
+  type RecentItem,
+} from './lib/studentState';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { useBackHandler } from './hooks/useBackHandler';
@@ -86,6 +124,8 @@ import { PolycopsView } from './components/PolycopsView';
 import { QcmHubView } from './components/QcmHubView';
 import { QuizPlayer } from './components/QuizPlayer';
 import { AdminView } from './components/AdminView';
+import { OnboardingModal } from './components/OnboardingModal';
+import type { SearchTarget } from './components/GlobalSearchBar';
 import { TriSpinLoader, VerifyCheckIcon } from './components/MicroMotions';
 import type { AvatarPresetId } from './lib/avatars';
 
@@ -149,6 +189,7 @@ function MonCahierApp() {
   const [dataLoading, setDataLoading] = useState(true);
   const [hasHydrated, setHasHydrated] = useState(false);
   const [cachedOfflineIds, setCachedOfflineIds] = useState<Set<string>>(() => new Set());
+  const [lastSyncAt, setLastSyncAt] = useState<number | null>(() => readLastSyncTimestamp());
   const [syncing, setSyncing] = useState(false);
   const [syncConfirmed, setSyncConfirmed] = useState(false);
   const syncConfirmedTimerRef = useRef<number | null>(null);
@@ -172,6 +213,29 @@ function MonCahierApp() {
   const [builderLessonId, setBuilderLessonId] = useState<string | undefined>(undefined);
   const [builderModuleId, setBuilderModuleId] = useState<string | undefined>(undefined);
   const [activeSession, setActiveSession] = useState<ActiveQuizSession | null>(null);
+  const [activeDraftSeed, setActiveDraftSeed] = useState<{
+    answers: Record<string, number[]>;
+    idkIds: string[];
+  } | null>(null);
+  const [activeQuizDraft, setActiveQuizDraft] = useState<ActiveQuizDraft | null>(null);
+  const [lessonPages, setLessonPages] = useState<Record<string, LessonPageProgress>>({});
+  const [mistakes, setMistakes] = useState<Record<string, MistakeEntry>>({});
+  const [seenCounts, setSeenCounts] = useState<Record<string, number>>({});
+  const [recentItems, setRecentItems] = useState<RecentItem[]>([]);
+  const [pinnedModuleIds, setPinnedModuleIds] = useState<string[]>([]);
+  const [dismissedToday, setDismissedToday] = useState<Set<string>>(() => new Set());
+  const [bookmarks, setBookmarks] = useState<BookmarkEntry[]>([]);
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const [darijaLabels, setDarijaLabels] = useState<boolean>(() => readDarijaLabelsEnabled());
+  const [hasPendingSync, setHasPendingSync] = useState(false);
+  const [moduleDownloadState, setModuleDownloadState] = useState<{
+    moduleId: string;
+    done: number;
+    total: number;
+    failed: number;
+    running: boolean;
+  } | null>(null);
+  const moduleDownloadAbortRef = useRef<AbortController | null>(null);
   const [aiState, setAiState] = useState<AiGeneratorState>(() => readAiGeneratorState());
   const [aiRunning, setAiRunning] = useState(false);
   const aiStateRef = useRef<AiGeneratorState>(aiState);
@@ -187,6 +251,42 @@ function MonCahierApp() {
 
   const adminAccess = useMemo(() => isAdminUser(user), [user]);
   const personalPrefs = usePersonalPreferences(user?.uid || '');
+
+  // Hydrate per-student offline state whenever the signed-in user changes
+  useEffect(() => {
+    const uid = user?.uid;
+    if (!uid) {
+      setActiveQuizDraft(null);
+      setActiveDraftSeed(null);
+      setLessonPages({});
+      setMistakes({});
+      setSeenCounts({});
+      setRecentItems([]);
+      setPinnedModuleIds([]);
+      setDismissedToday(new Set());
+      setBookmarks([]);
+      setHasPendingSync(false);
+      setOnboardingOpen(false);
+      return;
+    }
+    setActiveQuizDraft(readActiveQuizDraft(uid));
+    setLessonPages(readAllLessonPageProgress(uid));
+    setMistakes(readMistakes(uid));
+    setSeenCounts(readSeenQuestionCounts(uid));
+    setRecentItems(readRecentItems(uid));
+    setPinnedModuleIds(readPinnedModuleIds(uid));
+    setDismissedToday(readDismissedReviewsToday(uid));
+    setBookmarks(readBookmarks(uid));
+    setHasPendingSync(readPendingSync(uid));
+    setOnboardingOpen(!readOnboardingSeen(uid));
+  }, [user?.uid]);
+
+  // Defensive guard: a student can NEVER stay on or start on Admin
+  useEffect(() => {
+    if (authReady && !adminAccess && activeTab === 'admin') {
+      setActiveTab('modules');
+    }
+  }, [authReady, adminAccess, activeTab]);
 
   // Hardware/gesture Back button stack so pressing Back navigates cleanly inside the app
   useBackHandler(activeTab !== 'modules', 'tab_nav', () => {
@@ -246,6 +346,52 @@ function MonCahierApp() {
     return map;
   }, [questions]);
 
+  const lessonQuestionIdsMap = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const q of questions) {
+      if (!q.lessonId) continue;
+      const list = map.get(q.lessonId);
+      if (list) list.push(q.id);
+      else map.set(q.lessonId, [q.id]);
+    }
+    return map;
+  }, [questions]);
+
+  const offlineLessons = useMemo(
+    () => lessons.filter((l) => cachedOfflineIds.has(l.id)),
+    [lessons, cachedOfflineIds]
+  );
+
+  const bookmarkedQuestionIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const b of bookmarks) {
+      if (b.kind === 'question') set.add(b.questionId);
+    }
+    return set;
+  }, [bookmarks]);
+
+  const mistakeCount = useMemo(() => {
+    if (questions.length === 0) return Object.keys(mistakes).length;
+    const validIds = new Set(questions.map((q) => q.id));
+    let count = 0;
+    for (const id of Object.keys(mistakes)) {
+      if (validIds.has(id)) count += 1;
+    }
+    return count;
+  }, [mistakes, questions]);
+
+  const dailyReviews = useMemo(
+    () =>
+      computeDailyReviewSuggestions({
+        lessons,
+        questions,
+        attempts,
+        mistakes,
+        dismissedToday,
+      }),
+    [lessons, questions, attempts, mistakes, dismissedToday]
+  );
+
   const lastLesson = useMemo(
     () => (lastLessonId ? lessons.find((l) => l.id === lastLessonId) || null : null),
     [lessons, lastLessonId]
@@ -271,7 +417,7 @@ function MonCahierApp() {
     root.classList.toggle('dark', darkMode);
     document
       .querySelector('meta[name="theme-color"]')
-      ?.setAttribute('content', darkMode ? '#0A110F' : '#F6F7F5');
+      ?.setAttribute('content', darkMode ? '#101613' : '#FAF8F3');
     document
       .querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')
       ?.setAttribute('content', darkMode ? 'black' : 'default');
@@ -282,16 +428,24 @@ function MonCahierApp() {
     }
   }, [darkMode]);
 
-  // Smooth theme cross-fade toggle handler
+  // Atomic theme toggle: instant when animations disabled, frame-synced cross-fade when enabled
   const handleToggleDarkMode = useCallback(() => {
-    const root = document.documentElement;
-    root.classList.add('theme-transitioning');
-    if (themeTimerRef.current) window.clearTimeout(themeTimerRef.current);
-    setDarkMode((prev) => !prev);
-    themeTimerRef.current = window.setTimeout(() => {
-      root.classList.remove('theme-transitioning');
-    }, 360);
-  }, []);
+    const applyNext = () => {
+      setDarkMode((prev) => {
+        const next = !prev;
+        document.documentElement.classList.toggle('dark', next);
+        return next;
+      });
+    };
+    const doc = document as Document & {
+      startViewTransition?: (cb: () => void) => { finished: Promise<void> };
+    };
+    if (motionEnabled && typeof doc.startViewTransition === 'function') {
+      doc.startViewTransition(applyNext);
+    } else {
+      applyNext();
+    }
+  }, [motionEnabled]);
 
   useEffect(() => {
     try {
@@ -452,6 +606,17 @@ function MonCahierApp() {
               void writeCachedAttempts(currentUser.uid, attemptsRes.value);
             }
             if (countRes.status === 'fulfilled') setStudentCount(countRes.value);
+            if (
+              navigator.onLine &&
+              remoteSync &&
+              profileRes.status === 'fulfilled' &&
+              attemptsRes.status === 'fulfilled'
+            ) {
+              saveLastSyncTimestamp(now);
+              setLastSyncAt(now);
+              setPendingSync(currentUser.uid, false);
+              setHasPendingSync(false);
+            }
             return;
           }
 
@@ -487,6 +652,18 @@ function MonCahierApp() {
               void writeCachedAttempts(currentUser.uid, attemptsRes.value);
             }
             if (countRes.status === 'fulfilled') setStudentCount(countRes.value);
+            if (
+              navigator.onLine &&
+              meta.errors.length === 0 &&
+              meta.modules.length > 0
+            ) {
+              saveLastSyncTimestamp(now);
+              setLastSyncAt(now);
+              if (profileRes.status === 'fulfilled' && attemptsRes.status === 'fulfilled') {
+                setPendingSync(currentUser.uid, false);
+                setHasPendingSync(false);
+              }
+            }
             return;
           }
 
@@ -520,6 +697,10 @@ function MonCahierApp() {
               metadataSavedAt: now,
               savedAt: now,
             });
+            if (navigator.onLine && errs.length === 0) {
+              saveLastSyncTimestamp(now);
+              setLastSyncAt(now);
+            }
             showToast('Nouveautés téléchargées et enregistrées hors ligne.');
             return;
           }
@@ -541,6 +722,8 @@ function MonCahierApp() {
           }
         } else {
           clearQuotaBackoff();
+          saveLastSyncTimestamp(now);
+          setLastSyncAt(now);
           await writeCachedStudyBundle({
             modules: publicData.modules,
             lessons: publicData.lessons,
@@ -573,6 +756,15 @@ function MonCahierApp() {
           void writeCachedAttempts(currentUser.uid, attemptsRes.value);
         }
         if (countRes.status === 'fulfilled') setStudentCount(countRes.value);
+
+        if (
+          publicData.errors.length === 0 &&
+          profileRes.status === 'fulfilled' &&
+          attemptsRes.status === 'fulfilled'
+        ) {
+          setPendingSync(currentUser.uid, false);
+          setHasPendingSync(false);
+        }
 
         if (isManualSync) {
           if (publicData.errors.length === 0) {
@@ -710,34 +902,420 @@ function MonCahierApp() {
     setBuilderOpen(false);
   };
 
-  const handleOpenModule = (moduleId: string) => {
-    tabScrollRef.current[activeTab] = window.scrollY;
-    setCourseModuleId(moduleId);
-    setPendingLessonId(null);
-    setOpenReaderOnJump(false);
-    setCourseSubView('reader');
-    setActiveTab('modules');
-    tabScrollRef.current.modules = 0;
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
+  const handleOpenModule = useCallback(
+    (moduleId: string) => {
+      tabScrollRef.current[activeTab] = window.scrollY;
+      setCourseModuleId(moduleId);
+      setPendingLessonId(null);
+      setOpenReaderOnJump(false);
+      setCourseSubView('reader');
+      setActiveTab('modules');
+      tabScrollRef.current.modules = 0;
+      if (user) {
+        const mod = modules.find((m) => m.id === moduleId);
+        if (mod) {
+          setRecentItems(
+            pushRecentItem(user.uid, {
+              kind: 'module',
+              id: mod.id,
+              title: mod.title,
+              subtitle: mod.code || undefined,
+            })
+          );
+        }
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [activeTab, modules, user]
+  );
 
-  const handleOpenLessonDirect = (lesson: Lesson) => {
-    tabScrollRef.current[activeTab] = window.scrollY;
-    setCourseModuleId(lesson.moduleId || 'all');
-    setPendingLessonId(lesson.id);
-    setOpenReaderOnJump(true);
-    setLastLessonId(lesson.id);
-    saveLastLessonId(lesson.id);
-    setCourseSubView('reader');
-    setActiveTab('modules');
-    tabScrollRef.current.modules = 0;
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
+  const handleOpenLessonDirect = useCallback(
+    (lesson: Lesson) => {
+      tabScrollRef.current[activeTab] = window.scrollY;
+      setCourseModuleId(lesson.moduleId || 'all');
+      setPendingLessonId(lesson.id);
+      setOpenReaderOnJump(true);
+      setLastLessonId(lesson.id);
+      saveLastLessonId(lesson.id);
+      setCourseSubView('reader');
+      setActiveTab('modules');
+      tabScrollRef.current.modules = 0;
+      if (user) {
+        setRecentItems(
+          pushRecentItem(user.uid, {
+            kind: 'lesson',
+            id: lesson.id,
+            title: lesson.title,
+            subtitle: lesson.moduleTitle || undefined,
+          })
+        );
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [activeTab, user]
+  );
 
-  const handleLessonOpened = useCallback((lessonId: string) => {
-    setLastLessonId(lessonId);
-    saveLastLessonId(lessonId);
+  const handleLessonOpened = useCallback(
+    (lessonId: string) => {
+      setLastLessonId(lessonId);
+      saveLastLessonId(lessonId);
+      if (user) {
+        const target = lessons.find((l) => l.id === lessonId);
+        if (target) {
+          setRecentItems(
+            pushRecentItem(user.uid, {
+              kind: 'lesson',
+              id: target.id,
+              title: target.title,
+              subtitle: target.moduleTitle || undefined,
+            })
+          );
+        }
+      }
+    },
+    [lessons, user]
+  );
+
+  const handleStartSession = useCallback(
+    (
+      session: ActiveQuizSession,
+      seed?: { answers: Record<string, number[]>; idkIds: string[] }
+    ) => {
+      if (user) {
+        const nextSeen = markQuestionsSeen(
+          user.uid,
+          session.questions.map((q) => q.id)
+        );
+        setSeenCounts(nextSeen);
+        if (session.source === 'bank' || session.source === 'exam' || session.lessonId) {
+          setRecentItems(
+            pushRecentItem(user.uid, {
+              kind: 'quiz',
+              id: session.id,
+              title: session.title,
+              subtitle: session.subtitle || `${session.questions.length} questions`,
+            })
+          );
+        }
+      }
+      setActiveDraftSeed(seed || null);
+      setActiveSession(session);
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    },
+    [user]
+  );
+
+  const handleResumeDraft = useCallback(() => {
+    if (!activeQuizDraft) return;
+    handleStartSession(activeQuizDraft.session, {
+      answers: activeQuizDraft.answers,
+      idkIds: activeQuizDraft.idkIds,
+    });
+  }, [activeQuizDraft, handleStartSession]);
+
+  const handleAbandonDraft = useCallback(() => {
+    if (!user) return;
+    clearActiveQuizDraft(user.uid);
+    setActiveQuizDraft(null);
+    setActiveDraftSeed(null);
+    showToast('Série en cours abandonnée.');
+  }, [showToast, user]);
+
+  const handleReviewMistakes = useCallback(() => {
+    const validMistakeQs = questions.filter((q) => Boolean(mistakes[q.id]));
+    if (validMistakeQs.length === 0) {
+      showToast('Aucune erreur à revoir pour le moment — bravo !');
+      return;
+    }
+    const ordered = prioritizeQuestions(validMistakeQs, seenCounts, Math.min(30, validMistakeQs.length));
+    handleStartSession({
+      id: `mistakes_${Date.now()}`,
+      title: 'Révision de mes erreurs',
+      subtitle: `${ordered.length} question${ordered.length > 1 ? 's' : ''} à revoir`,
+      source: 'bank',
+      isMockExam: false,
+      isMistakeReview: true,
+      questions: ordered,
+      startedAtMs: Date.now(),
+    });
+  }, [handleStartSession, mistakes, questions, seenCounts, showToast]);
+
+  const handleQuickReview = useCallback(() => {
+    const mistakeQs = questions.filter((q) => Boolean(mistakes[q.id]));
+    const priorityLessonIds = new Set(dailyReviews.map((d) => d.lesson.id));
+    const priorityLessonQs = questions.filter(
+      (q) => q.lessonId && priorityLessonIds.has(q.lessonId) && !mistakes[q.id]
+    );
+
+    const picked: Question[] = [];
+    const usedIds = new Set<string>();
+    const pushUnique = (list: Question[], limit: number) => {
+      for (const q of list) {
+        if (picked.length >= limit) break;
+        if (!usedIds.has(q.id)) {
+          usedIds.add(q.id);
+          picked.push(q);
+        }
+      }
+    };
+
+    if (mistakeQs.length > 0 || priorityLessonQs.length > 0) {
+      pushUnique(prioritizeQuestions(mistakeQs, seenCounts, 12), 12);
+      pushUnique(prioritizeQuestions(priorityLessonQs, seenCounts, 20), 20);
+      if (picked.length < 20) {
+        const remaining = questions.filter((q) => !usedIds.has(q.id));
+        pushUnique(prioritizeQuestions(remaining, seenCounts, 20 - picked.length), 20);
+      }
+      if (picked.length === 0) {
+        showToast('Aucune question disponible pour le moment.');
+        return;
+      }
+      handleStartSession({
+        id: `quick_${Date.now()}`,
+        title: 'Révision rapide',
+        subtitle: `${picked.length} questions ciblées`,
+        source: 'bank',
+        isMockExam: false,
+        isMistakeReview: mistakeQs.length > 0 && picked.every((q) => Boolean(mistakes[q.id])),
+        questions: picked,
+        startedAtMs: Date.now(),
+      });
+      return;
+    }
+
+    // Brand-new student with no mistakes or history yet -> start on first lesson with questions
+    const firstLessonWithQs = lessons.find((l) => (lessonQuestionCounts.get(l.id) || 0) > 0);
+    if (firstLessonWithQs) {
+      const pool = questions.filter((q) => q.lessonId === firstLessonWithQs.id);
+      const selected = prioritizeQuestions(pool, seenCounts, Math.min(20, pool.length));
+      showToast(`Première révision sur « ${firstLessonWithQs.title} ».`);
+      handleStartSession({
+        id: `quick_first_${firstLessonWithQs.id}_${Date.now()}`,
+        title: firstLessonWithQs.title,
+        subtitle: firstLessonWithQs.moduleTitle,
+        moduleId: firstLessonWithQs.moduleId,
+        lessonId: firstLessonWithQs.id,
+        source: 'bank',
+        isMockExam: false,
+        questions: selected,
+        startedAtMs: Date.now(),
+      });
+      return;
+    }
+
+    if (questions.length > 0) {
+      showToast('Première série sélectionnée pour démarrer.');
+      const selected = prioritizeQuestions(questions, seenCounts, Math.min(20, questions.length));
+      handleStartSession({
+        id: `quick_start_${Date.now()}`,
+        title: 'Première révision',
+        subtitle: `${selected.length} questions`,
+        source: 'bank',
+        isMockExam: false,
+        questions: selected,
+        startedAtMs: Date.now(),
+      });
+    } else {
+      showToast('Aucune question disponible pour le moment.');
+    }
+  }, [dailyReviews, handleStartSession, lessonQuestionCounts, lessons, mistakes, questions, seenCounts, showToast]);
+
+  const handleTogglePinModule = useCallback(
+    (moduleId: string) => {
+      if (!user) return;
+      const next = togglePinnedModuleId(user.uid, moduleId);
+      setPinnedModuleIds(next);
+      showToast(next.includes(moduleId) ? 'Module épinglé en haut.' : 'Épingle retirée.');
+    },
+    [showToast, user]
+  );
+
+  const handleDismissReview = useCallback(
+    (lessonId: string) => {
+      if (!user) return;
+      setDismissedToday(dismissReviewToday(user.uid, lessonId));
+      showToast('Masqué pour aujourd’hui.');
+    },
+    [showToast, user]
+  );
+
+  const handleToggleDarijaLabels = useCallback(() => {
+    setDarijaLabels((prev) => {
+      const next = !prev;
+      saveDarijaLabelsEnabled(next);
+      return next;
+    });
   }, []);
+
+  const handleLessonPageChange = useCallback(
+    (lessonId: string, page: number, numPages: number) => {
+      if (!user) return;
+      setLessonPages((prev) => {
+        const cur = prev[lessonId];
+        if (cur && cur.page === page && cur.numPages === numPages) return prev;
+        return saveLessonPageProgress(user.uid, lessonId, page, numPages);
+      });
+    },
+    [user]
+  );
+
+  const isPageBookmarked = useCallback(
+    (lessonId: string, page: number) =>
+      bookmarks.some((b) => b.kind === 'page' && b.lessonId === lessonId && b.page === page),
+    [bookmarks]
+  );
+
+  const handleTogglePageBookmark = useCallback(
+    (lesson: Lesson, page: number) => {
+      if (!user) return;
+      const { list, added } = togglePageBookmark(user.uid, {
+        lessonId: lesson.id,
+        lessonTitle: lesson.title,
+        moduleId: lesson.moduleId,
+        moduleTitle: lesson.moduleTitle,
+        page,
+      });
+      setBookmarks(list);
+      showToast(added ? `Page ${page} ajoutée aux favoris.` : `Page ${page} retirée des favoris.`);
+    },
+    [showToast, user]
+  );
+
+  const handleToggleQuestionBookmark = useCallback(
+    (q: Question) => {
+      if (!user) return;
+      const { list, added } = toggleQuestionBookmark(user.uid, {
+        questionId: q.id,
+        prompt: q.prompt,
+        lessonId: q.lessonId,
+        lessonTitle: q.lessonTitle,
+        moduleId: q.moduleId,
+        moduleTitle: q.moduleTitle,
+      });
+      setBookmarks(list);
+      showToast(added ? 'Question ajoutée aux favoris.' : 'Question retirée des favoris.');
+    },
+    [showToast, user]
+  );
+
+  const handleRemoveBookmark = useCallback(
+    (bookmarkId: string) => {
+      if (!user) return;
+      setBookmarks(removeBookmarkById(user.uid, bookmarkId));
+      showToast('Favori retiré.');
+    },
+    [showToast, user]
+  );
+
+  const handleOpenBookmarkedPage = useCallback(
+    (lessonId: string, page: number) => {
+      const target = lessons.find((l) => l.id === lessonId);
+      if (!target || !user) return;
+      const curNumPages = lessonPages[lessonId]?.numPages || target.pageCount || page;
+      setLessonPages(saveLessonPageProgress(user.uid, lessonId, page, Math.max(curNumPages, page)));
+      setSettingsOpen(false);
+      handleOpenLessonDirect(target);
+    },
+    [handleOpenLessonDirect, lessonPages, lessons, user]
+  );
+
+  const handleCancelModuleDownload = useCallback(() => {
+    moduleDownloadAbortRef.current?.abort();
+  }, []);
+
+  const handleDownloadModuleOffline = useCallback(
+    async (moduleId: string) => {
+      const mod = modules.find((m) => m.id === moduleId);
+      if (!mod) return;
+      const targets = lessons.filter(
+        (l) => lessonMatchesModule(l, mod) && lessonHasPdfSource(l) && !cachedOfflineIds.has(l.id)
+      );
+      if (targets.length === 0) {
+        showToast('Tous les PDF de ce module sont déjà hors ligne.');
+        return;
+      }
+      if (!navigator.onLine) {
+        showToast('Connectez-vous à Internet pour télécharger ce module.');
+        return;
+      }
+
+      moduleDownloadAbortRef.current?.abort();
+      const controller = new AbortController();
+      moduleDownloadAbortRef.current = controller;
+
+      let done = 0;
+      let failed = 0;
+      setModuleDownloadState({ moduleId, done: 0, total: targets.length, failed: 0, running: true });
+
+      for (const lesson of targets) {
+        if (controller.signal.aborted) break;
+        const res = await cacheLessonForOffline(lesson);
+        if (controller.signal.aborted) break;
+        if (res.ok) done += 1;
+        else failed += 1;
+        setModuleDownloadState({ moduleId, done, total: targets.length, failed, running: true });
+      }
+
+      const wasAborted = controller.signal.aborted;
+      setModuleDownloadState({
+        moduleId,
+        done,
+        total: targets.length,
+        failed,
+        running: false,
+      });
+      if (wasAborted) {
+        showToast(`Téléchargement annulé (${done}/${targets.length}).`);
+      } else if (failed === 0) {
+        showToast(`${done} cours enregistrés hors ligne.`);
+      } else {
+        showToast(`${done}/${targets.length} téléchargés · ${failed} échec(s).`);
+      }
+    },
+    [cachedOfflineIds, lessons, modules, showToast]
+  );
+
+  const handleSelectSearchTarget = useCallback(
+    (target: SearchTarget) => {
+      if (target.kind === 'module') {
+        handleOpenModule(target.moduleId);
+        return;
+      }
+      if (target.kind === 'lesson') {
+        const found = lessons.find((l) => l.id === target.lessonId);
+        if (found) handleOpenLessonDirect(found);
+        return;
+      }
+      if (target.kind === 'quiz') {
+        const qDef = quizzes.find((q) => q.id === target.quizId);
+        if (qDef) {
+          const qMap = new Map(questions.map((q) => [q.id, q]));
+          const qs = qDef.questionIds.map((id) => qMap.get(id)).filter((q): q is Question => Boolean(q));
+          if (qs.length > 0) {
+            handleStartSession({
+              id: qDef.id,
+              title: qDef.title,
+              subtitle: qDef.moduleTitle || qDef.lessonTitle,
+              moduleId: qDef.moduleId,
+              lessonId: qDef.lessonId,
+              source: qDef.source === 'ai' ? 'ai' : 'bank',
+              isMockExam: false,
+              questions: qs,
+              startedAtMs: Date.now(),
+            });
+            return;
+          }
+        }
+        setActiveTab('qcm');
+        return;
+      }
+      if (target.kind === 'polycop') {
+        setActiveTab('polycops');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    },
+    [handleOpenLessonDirect, handleOpenModule, handleStartSession, lessons, questions, quizzes]
+  );
 
   const handleToggleLessonComplete = async (
     lessonId: string,
@@ -758,6 +1336,17 @@ function MonCahierApp() {
     setProfile(optimistic);
     void writeCachedProfile(optimistic);
 
+    if (!navigator.onLine) {
+      setPendingSync(user.uid, true);
+      setHasPendingSync(true);
+      showToast(
+        markDone
+          ? 'Leçon marquée lue hors ligne (synchronisation en attente).'
+          : 'Modification enregistrée hors ligne (synchronisation en attente).'
+      );
+      return;
+    }
+
     try {
       await toggleLessonCompletion(user.uid, lessonId, markDone);
       if (isUndo) {
@@ -774,6 +1363,8 @@ function MonCahierApp() {
         );
       }
     } catch (err) {
+      setPendingSync(user.uid, true);
+      setHasPendingSync(true);
       showToast(formatFriendlyFirestoreError(err));
       setProfile(prevProfile);
       void writeCachedProfile(prevProfile);
@@ -802,6 +1393,8 @@ function MonCahierApp() {
       void writeCachedProfile(nextLocal);
 
       if (!navigator.onLine) {
+        setPendingSync(user.uid, true);
+        setHasPendingSync(true);
         showToast('Profil mis à jour localement (synchronisation en attente).');
         return;
       }
@@ -850,24 +1443,34 @@ function MonCahierApp() {
     answersMap: Record<string, number[]>;
   }) => {
     if (!user || !activeSession) return;
-    const saved = await saveAttemptAndProgress({
-      uid: user.uid,
-      displayName: profile?.displayName || user.displayName || 'Étudiant',
-      quizId: activeSession.id,
-      title: activeSession.title,
-      moduleId: activeSession.moduleId,
-      lessonId: activeSession.lessonId,
-      score: result.score,
-      total: result.total,
-      answeredCount: result.answeredCount,
-      source: activeSession.source,
-      answersMap: result.answersMap,
-    });
-    setAttempts((prev) => {
-      const next = [saved, ...prev];
-      void writeCachedAttempts(user.uid, next);
-      return next;
-    });
+    try {
+      const saved = await saveAttemptAndProgress({
+        uid: user.uid,
+        displayName: profile?.displayName || user.displayName || 'Étudiant',
+        quizId: activeSession.id,
+        title: activeSession.title,
+        moduleId: activeSession.moduleId,
+        lessonId: activeSession.lessonId,
+        score: result.score,
+        total: result.total,
+        answeredCount: result.answeredCount,
+        source: activeSession.source,
+        answersMap: result.answersMap,
+      });
+      setAttempts((prev) => {
+        const next = [saved, ...prev];
+        void writeCachedAttempts(user.uid, next);
+        return next;
+      });
+      if (!navigator.onLine) {
+        setPendingSync(user.uid, true);
+        setHasPendingSync(true);
+      }
+    } catch (err) {
+      setPendingSync(user.uid, true);
+      setHasPendingSync(true);
+      throw err;
+    }
   };
 
   if (!authReady) {
@@ -898,7 +1501,105 @@ function MonCahierApp() {
       <QuizPlayer
         session={activeSession}
         showArabicTips={showArabicTips}
-        onExit={() => setActiveSession(null)}
+        initialAnswers={activeDraftSeed?.answers}
+        initialIdkIds={activeDraftSeed?.idkIds}
+        bookmarkedQuestionIds={bookmarkedQuestionIds}
+        onToggleQuestionBookmark={handleToggleQuestionBookmark}
+        onDraftChange={(draft) => {
+          if (!user) return;
+          const nextDraft: ActiveQuizDraft = {
+            session: activeSession,
+            answers: draft.answers,
+            idkIds: draft.idkIds,
+            updatedAt: Date.now(),
+          };
+          saveActiveQuizDraft(user.uid, nextDraft);
+          setActiveQuizDraft(nextDraft);
+        }}
+        onMistakesUpdated={(outcomes) => {
+          if (!user) return;
+          const nextMistakes = recordMistakeResults(user.uid, {
+            questions: activeSession.questions,
+            outcomes,
+            isMistakeReview: Boolean(activeSession.isMistakeReview),
+          });
+          setMistakes(nextMistakes);
+          clearActiveQuizDraft(user.uid);
+          setActiveQuizDraft(null);
+          setActiveDraftSeed(null);
+        }}
+        onRetryMistakesOnly={(wrongQs) => {
+          handleStartSession({
+            id: `retry_mistakes_${Date.now()}`,
+            title: 'Révision de mes erreurs',
+            subtitle: activeSession.subtitle,
+            moduleId: activeSession.moduleId,
+            lessonId: activeSession.lessonId,
+            source: 'bank',
+            isMockExam: false,
+            isMistakeReview: true,
+            questions: wrongQs,
+            startedAtMs: Date.now(),
+          });
+        }}
+        onNewSeriesSameLesson={(lessonId, moduleId) => {
+          const pool = lessonId
+            ? questions.filter((q) => q.lessonId === lessonId)
+            : moduleId
+            ? questions.filter((q) => q.moduleId === moduleId)
+            : questions;
+          const selected = prioritizeQuestions(pool, seenCounts, Math.min(20, pool.length));
+          if (selected.length === 0) {
+            setActiveSession(null);
+            openQuizBuilder({ moduleId, lessonId });
+            return;
+          }
+          const lessonTitle = lessonId
+            ? lessons.find((l) => l.id === lessonId)?.title
+            : undefined;
+          const modTitle = moduleId
+            ? modules.find((m) => m.id === moduleId)?.title
+            : undefined;
+          handleStartSession({
+            id: `new_series_${Date.now()}`,
+            title: lessonTitle || modTitle || 'Nouvelle série',
+            subtitle: modTitle,
+            moduleId,
+            lessonId,
+            source: 'bank',
+            isMockExam: false,
+            questions: selected,
+            startedAtMs: Date.now(),
+          });
+        }}
+        onExit={() => {
+          setActiveDraftSeed(null);
+          setActiveSession(null);
+        }}
+        onBackToModules={() => {
+          setActiveDraftSeed(null);
+          setActiveSession(null);
+          setCourseSubView('modules');
+          setActiveTab('modules');
+          window.scrollTo({ top: 0, behavior: 'auto' });
+        }}
+        onReadCourse={(lessonId, moduleId) => {
+          setActiveDraftSeed(null);
+          setActiveSession(null);
+          if (lessonId) {
+            const target = lessons.find((l) => l.id === lessonId);
+            if (target) {
+              handleOpenLessonDirect(target);
+              return;
+            }
+          }
+          if (moduleId) {
+            handleOpenModule(moduleId);
+          } else {
+            setCourseSubView('modules');
+            setActiveTab('modules');
+          }
+        }}
         onFlushDraft={(draft) => {
           void saveDraftQuizProgress({
             uid: user.uid,
@@ -938,6 +1639,7 @@ function MonCahierApp() {
         }}
         isAdmin={adminAccess}
         isOnline={isOnline}
+        showDarijaLabels={darijaLabels}
         offlineStats={offlineStats}
         syncing={syncing}
         syncConfirmed={syncConfirmed}
@@ -979,6 +1681,16 @@ function MonCahierApp() {
               initialLessonId={pendingLessonId}
               openReaderOnMount={openReaderOnJump}
               lessonQuestionCounts={lessonQuestionCounts}
+              lessonQuestionIdsMap={lessonQuestionIdsMap}
+              attempts={attempts}
+              seenCounts={seenCounts}
+              lessonPages={lessonPages}
+              onLessonPageChange={handleLessonPageChange}
+              isPageBookmarked={isPageBookmarked}
+              onTogglePageBookmark={handleTogglePageBookmark}
+              onDownloadModuleOffline={(moduleId) => void handleDownloadModuleOffline(moduleId)}
+              moduleDownloadState={moduleDownloadState}
+              onCancelModuleDownload={handleCancelModuleDownload}
               reorderHintSeen={personalPrefs.prefs.reorderHintSeen}
               hasCustomLessonOrderForModule={personalPrefs.hasCustomLessonOrderForModule}
               applyLessonOrder={personalPrefs.applyLessonOrder}
@@ -1004,12 +1716,29 @@ function MonCahierApp() {
             <ModulesView
               modules={orderedModules}
               lessons={lessons}
+              quizzes={quizzes}
               completedLessonIds={completedLessonIds}
               lastLesson={lastLesson}
               isLoading={dataLoading || !hasHydrated}
               isOnline={isOnline}
               isAdmin={adminAccess}
               lessonQuestionCounts={lessonQuestionCounts}
+              recentItems={recentItems}
+              activeQuizDraft={activeQuizDraft}
+              lessonPages={lessonPages}
+              pinnedModuleIds={pinnedModuleIds}
+              mistakeCount={mistakeCount}
+              dailyReviews={dailyReviews}
+              moduleDownloadState={moduleDownloadState}
+              onSelectSearchTarget={handleSelectSearchTarget}
+              onTogglePinModule={handleTogglePinModule}
+              onResumeDraft={handleResumeDraft}
+              onAbandonDraft={handleAbandonDraft}
+              onOpenMistakes={handleReviewMistakes}
+              onQuickReview={handleQuickReview}
+              onDismissReview={handleDismissReview}
+              onDownloadModuleOffline={(moduleId) => void handleDownloadModuleOffline(moduleId)}
+              onCancelModuleDownload={handleCancelModuleDownload}
               hasCustomModuleOrder={personalPrefs.hasCustomModuleOrder}
               hasCustomLessonOrderForModule={personalPrefs.hasCustomLessonOrderForModule}
               reorderHintSeen={personalPrefs.prefs.reorderHintSeen}
@@ -1040,21 +1769,27 @@ function MonCahierApp() {
         ) : activeTab === 'qcm' ? (
           <QcmHubView
             modules={orderedModules}
+            lessons={lessons}
             questions={questions}
             quizzes={quizzes}
             exams={exams}
             attempts={attempts}
             isAdmin={adminAccess}
+            recentItems={recentItems}
+            mistakeCount={mistakeCount}
+            onSelectSearchTarget={handleSelectSearchTarget}
+            onReviewMistakes={handleReviewMistakes}
+            onQuickReview={handleQuickReview}
             onOpenBuilder={openQuizBuilder}
-            onStartSession={(session) => {
-              setActiveSession(session);
-              window.scrollTo({ top: 0, behavior: 'auto' });
-            }}
+            onStartSession={(session) => handleStartSession(session)}
           />
         ) : activeTab === 'polycops' ? (
           <PolycopsView
             modules={orderedModules}
             lessons={lessons}
+            quizzes={quizzes}
+            recentItems={recentItems}
+            onSelectSearchTarget={handleSelectSearchTarget}
             completedLessonIds={completedLessonIds}
           />
         ) : activeTab === 'admin' && adminAccess ? (
@@ -1085,12 +1820,10 @@ function MonCahierApp() {
         modules={modules}
         lessons={lessons}
         questions={questions}
+        seenCounts={seenCounts}
         initialLessonId={builderLessonId}
         initialModuleId={builderModuleId}
-        onLaunch={(session) => {
-          setActiveSession(session);
-          window.scrollTo({ top: 0, behavior: 'auto' });
-        }}
+        onLaunch={(session) => handleStartSession(session)}
       />
 
       {/* Swipeable Liquid Glass Settings Sheet */}
@@ -1101,10 +1834,28 @@ function MonCahierApp() {
         photoURL={user.photoURL}
         avatarId={personalPrefs.avatarId}
         isAdmin={adminAccess}
+        isOnline={isOnline}
+        hasPendingSync={hasPendingSync}
         completedCount={completedLessonIds.size}
         totalLessons={lessons.length}
-        attemptCount={attempts.length}
+        attempts={attempts}
+        lastSyncAt={lastSyncAt}
         offlineAvailableCount={offlineStats.availableCount}
+        offlineLessons={offlineLessons}
+        questions={questions}
+        onOpenLesson={(lesson) => {
+          setSettingsOpen(false);
+          handleOpenLessonDirect(lesson);
+        }}
+        bookmarks={bookmarks}
+        onOpenBookmarkedPage={handleOpenBookmarkedPage}
+        onRemoveBookmark={handleRemoveBookmark}
+        showDarijaLabels={darijaLabels}
+        onToggleDarijaLabels={handleToggleDarijaLabels}
+        onOpenOnboarding={() => {
+          setSettingsOpen(false);
+          setOnboardingOpen(true);
+        }}
         darkMode={darkMode}
         onToggleDarkMode={handleToggleDarkMode}
         showArabicTips={showArabicTips}
@@ -1123,13 +1874,25 @@ function MonCahierApp() {
         pwa={pwa}
       />
 
+      <OnboardingModal
+        open={onboardingOpen}
+        onComplete={() => {
+          if (user) markOnboardingSeen(user.uid);
+          setOnboardingOpen(false);
+        }}
+        onSkip={() => {
+          if (user) markOnboardingSeen(user.uid);
+          setOnboardingOpen(false);
+        }}
+      />
+
       {toast && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-24 left-1/2 z-50 flex max-w-[calc(100vw-32px)] -translate-x-1/2 items-center gap-2.5 rounded-2xl border border-[#D4AF6A]/45 bg-[#063226] px-4 py-3 text-sm font-medium text-[#FFFEFA] shadow-xl sm:bottom-6"
+          className="elevation-2 fixed bottom-24 left-1/2 z-50 flex max-w-[calc(100vw-40px)] -translate-x-1/2 items-center gap-2.5 rounded-[14px] !border-[#2E3A33] !bg-[#1D2521] px-4 py-3 text-sm font-medium text-[#EEF3EF] dark:!border-white/15 dark:!bg-[#1E2721] mc-animate-in sm:bottom-6"
         >
-          <VerifyCheckIcon size={17} done animate className="!text-[#4BE38D]" />
+          <VerifyCheckIcon size={17} done animate className="!text-[#4CC876]" />
           <span>{toast.message}</span>
           {toast.onUndo && (
             <button
@@ -1140,7 +1903,7 @@ function MonCahierApp() {
                 if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
                 fn?.();
               }}
-              className="shrink-0 rounded-lg bg-white/14 px-2.5 py-1 text-xs font-bold text-[#F2D79A] transition hover:bg-white/22"
+              className="shrink-0 rounded-lg bg-white/12 px-2.5 py-1 text-xs font-semibold text-[#EEF3EF] transition hover:bg-white/20"
             >
               {toast.undoLabel || 'Rétablir'}
             </button>

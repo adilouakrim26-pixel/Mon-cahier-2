@@ -178,13 +178,13 @@ export const GlassSheet: React.FC<GlassSheetProps> = ({
         {/* Subtle refractive liquid wave highlights inside the glass */}
         <div className="liquid-sheet-sheen pointer-events-none absolute inset-0" aria-hidden="true" />
 
-        {/* Swipeable Top Handle + Header */}
+        {/* Swipeable Top Handle + Header (opaque background prevents dark-mode bleed-through when scrolling) */}
         <div
           onPointerDown={handleDragStart}
           onPointerMove={handleDragMove}
           onPointerUp={handleDragEnd}
           onPointerCancel={handleDragEnd}
-          className="relative z-10 shrink-0 cursor-grab select-none touch-none px-5 pt-2.5 pb-3 active:cursor-grabbing"
+          className="relative z-20 shrink-0 cursor-grab select-none touch-none border-b border-[var(--outline-soft)] bg-[var(--surface)]/95 px-5 pt-2.5 pb-3 backdrop-blur-md active:cursor-grabbing dark:bg-[#121D1A]"
         >
           <div className="mx-auto mb-3 h-1.5 w-11 rounded-full bg-[var(--ink)]/20 dark:bg-white/30" />
           <div className="flex items-start justify-between gap-3">
@@ -210,7 +210,7 @@ export const GlassSheet: React.FC<GlassSheetProps> = ({
         {/* Scrollable Body */}
         <div
           ref={bodyScrollRef}
-          className="relative z-10 flex-1 overflow-y-auto overscroll-contain px-5 pb-3"
+          className="relative z-10 flex-1 overflow-y-auto overscroll-contain px-5 pt-3 pb-6"
         >
           {children}
         </div>

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom';
 import {
   AlertCircle,
+  Bookmark,
   ExternalLink,
   RotateCcw,
   X,
@@ -24,6 +25,11 @@ interface PdfReaderProps {
   fullscreen?: boolean;
   onFullscreenChange?: (open: boolean) => void;
   footerSlot?: React.ReactNode;
+  initialPage?: number;
+  onPageChange?: (page: number, numPages: number) => void;
+  isPageBookmarked?: (page: number) => boolean;
+  onTogglePageBookmark?: (page: number) => void;
+  grayscale?: boolean;
 }
 
 function getGoogleDrivePreviewUrl(rawUrl: string): string | null {
@@ -61,6 +67,7 @@ interface PdfPageCanvasProps {
   title: string;
   onVisible?: (pageNumber: number, ratio: number) => void;
   focusMode: boolean;
+  grayscale?: boolean;
 }
 
 /**
@@ -77,6 +84,7 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = ({
   title,
   onVisible,
   focusMode,
+  grayscale,
 }) => {
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -250,17 +258,9 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = ({
         <canvas
           ref={canvasRef}
           aria-label={`Page ${pageNumber} de ${title}`}
-          className="block bg-white"
+          className={`block bg-white ${grayscale ? 'grayscale contrast-[1.08]' : ''}`}
         />
       )}
-
-      {/* Subtle page number tag in bottom-right corner */}
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute right-2 bottom-2 rounded-md bg-black/45 px-1.5 py-0.5 font-mono-num text-[10px] font-semibold text-white tabular-nums"
-      >
-        {pageNumber}
-      </span>
     </div>
   );
 };
@@ -273,6 +273,11 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
   fullscreen: controlledFullscreen,
   onFullscreenChange,
   footerSlot,
+  initialPage,
+  onPageChange,
+  isPageBookmarked,
+  onTogglePageBookmark,
+  grayscale,
 }) => {
   const safeUrl = useMemo(() => (url ? sanitizeExternalUrl(url) : null), [url]);
   const drivePreviewUrl = useMemo(
@@ -294,6 +299,9 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
   const [internalFullscreen, setInternalFullscreen] = useState(false);
   const [containerWidth, setContainerWidth] = useState(360);
   const [livePinchScale, setLivePinchScale] = useState(1);
+  const [controlsVisible, setControlsVisible] = useState(true);
+  const [resumedBannerPage, setResumedBannerPage] = useState<number | null>(null);
+  const didResumeScrollRef = useRef(false);
 
   const fullscreen =
     controlledFullscreen !== undefined ? controlledFullscreen : internalFullscreen;
@@ -329,6 +337,7 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
     currentScale: number;
   }>({ active: false, startDist: 0, currentScale: 1 });
   const lastTapRef = useRef<{ time: number; x: number; y: number }>({ time: 0, x: 0, y: 0 });
+  const singleTapTimerRef = useRef<number | null>(null);
 
   // Smoothly update zoom while preserving viewport scroll ratio (no jump, no clipping)
   const applyZoom = useCallback((nextZoomOrUpdater: number | ((prev: number) => number)) => {
@@ -401,17 +410,28 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
         return;
       }
 
-      // Double-tap zoom (100% <-> 175%)
+      // Double-tap zoom (100% <-> 175%) OR delayed single-tap toggle for control bar
       if (e.touches.length === 0 && e.changedTouches.length === 1) {
         const t = e.changedTouches[0];
         const now = Date.now();
         const dt = now - lastTapRef.current.time;
         const moveDist = Math.hypot(t.clientX - lastTapRef.current.x, t.clientY - lastTapRef.current.y);
         if (dt > 40 && dt < 280 && moveDist < 28) {
+          if (singleTapTimerRef.current) {
+            window.clearTimeout(singleTapTimerRef.current);
+            singleTapTimerRef.current = null;
+          }
           lastTapRef.current = { time: 0, x: 0, y: 0 };
           applyZoom((z) => (z > 1.2 ? 1 : 1.75));
         } else {
           lastTapRef.current = { time: now, x: t.clientX, y: t.clientY };
+          if (singleTapTimerRef.current) window.clearTimeout(singleTapTimerRef.current);
+          singleTapTimerRef.current = window.setTimeout(() => {
+            singleTapTimerRef.current = null;
+            if (!fullscreen) {
+              setControlsVisible((v) => !v);
+            }
+          }, 290);
         }
       }
     };
@@ -422,6 +442,7 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
     el.addEventListener('touchcancel', onTouchEnd, { passive: true });
 
     return () => {
+      if (singleTapTimerRef.current) window.clearTimeout(singleTapTimerRef.current);
       el.removeEventListener('touchstart', onTouchStart);
       el.removeEventListener('touchmove', onTouchMove);
       el.removeEventListener('touchend', onTouchEnd);
@@ -458,6 +479,8 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
     setLoading(true);
     setPdfDoc(null);
     setNumPages(0);
+    setResumedBannerPage(null);
+    didResumeScrollRef.current = false;
     visibilityMapRef.current.clear();
     setMode(!hasBinaryData && drivePreviewUrl ? 'iframe' : 'canvas');
   }, [safeUrl, hasBinaryData, data, drivePreviewUrl]);
@@ -536,6 +559,40 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
     };
   }, [safeUrl, hasBinaryData, data, mode]);
 
+  // Scroll once to initialPage when document finishes loading
+  useEffect(() => {
+    if (loading || !pdfDoc || numPages <= 0 || didResumeScrollRef.current) return;
+    const target = initialPage && initialPage > 1 ? Math.min(initialPage, numPages) : 1;
+    didResumeScrollRef.current = true;
+    if (target <= 1) return;
+    setCurrentPage(target);
+    setResumedBannerPage(target);
+    const t = window.setTimeout(() => {
+      const container = scrollContainerRef.current;
+      const el = container?.querySelector(`[data-pdf-page="${target}"]`) as HTMLElement | null;
+      if (el) {
+        el.scrollIntoView({ behavior: 'auto', block: 'start' });
+      }
+    }, 120);
+    return () => window.clearTimeout(t);
+  }, [loading, pdfDoc, numPages, initialPage]);
+
+  // Emit page progress to parent
+  useEffect(() => {
+    if (numPages > 0 && currentPage >= 1 && onPageChange) {
+      onPageChange(currentPage, numPages);
+    }
+  }, [currentPage, numPages, onPageChange]);
+
+  const jumpToPageOne = useCallback(() => {
+    setResumedBannerPage(null);
+    setCurrentPage(1);
+    const container = scrollContainerRef.current;
+    if (container) {
+      container.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, []);
+
   // Track which page is most visible during smooth vertical scroll
   const handlePageVisible = useCallback((pageNo: number, ratio: number) => {
     visibilityMapRef.current.set(pageNo, ratio);
@@ -593,12 +650,12 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
         <button
           type="button"
           onClick={() => setFullscreen(false)}
-          aria-label="Quitter le mode Focus"
+          aria-label="Fermer le mode Focus"
           style={{ top: 'max(12px, env(safe-area-inset-top))' }}
           className="fixed right-3 z-30 inline-flex h-10 items-center gap-1.5 rounded-full border border-white/20 bg-[#06271E]/85 px-3.5 text-xs font-bold text-white shadow-xl backdrop-blur-md transition active:scale-95"
         >
           <X className="h-4 w-4" />
-          <span>Quitter</span>
+          <span>Fermer</span>
         </button>
 
         {mode === 'canvas' ? (
@@ -640,6 +697,7 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
                       title={title}
                       onVisible={handlePageVisible}
                       focusMode
+                      grayscale={grayscale}
                     />
                   ))}
 
@@ -672,7 +730,7 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
       {mode === 'canvas' ? (
         <div
           ref={scrollContainerRef}
-          className="min-h-0 flex-1 overflow-auto overscroll-contain pt-2 pb-20"
+          className="min-h-0 flex-1 overflow-auto overscroll-contain pt-2 pb-[calc(96px+env(safe-area-inset-bottom))]"
           style={{
             WebkitOverflowScrolling: 'touch',
             touchAction: 'pan-x pan-y',
@@ -710,6 +768,7 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
                     title={title}
                     onVisible={handlePageVisible}
                     focusMode={false}
+                    grayscale={grayscale}
                   />
                 ))}
 
@@ -731,12 +790,42 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
         </div>
       )}
 
-      {/* Sleek Single-Line Floating Zoom & Page Capsule (NO duplicate Focus button) */}
+      {/* Removable resume-at-page notice */}
+      {resumedBannerPage !== null && mode === 'canvas' && (
+        <div className="pointer-events-none absolute inset-x-0 top-2.5 z-20 flex justify-center px-3">
+          <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-[var(--outline)] bg-[var(--surface)]/95 px-3 py-1.5 text-[11px] font-semibold text-[var(--ink)] shadow-md backdrop-blur-md">
+            <span>Vous êtes revenu à la page {resumedBannerPage}</span>
+            <button
+              type="button"
+              onClick={jumpToPageOne}
+              className="rounded-full bg-[var(--primary-soft)] px-2 py-0.5 font-bold text-[var(--primary)] hover:opacity-85"
+            >
+              Page 1
+            </button>
+            <button
+              type="button"
+              onClick={() => setResumedBannerPage(null)}
+              aria-label="Fermer l’avis"
+              className="flex h-5 w-5 items-center justify-center rounded-full text-[var(--subtle)] hover:text-[var(--ink)]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Sleek Single-Line Floating Zoom & Page Capsule (tap page to toggle visibility) */}
       <div
         style={{ bottom: 'max(10px, env(safe-area-inset-bottom))' }}
-        className="pointer-events-none absolute inset-x-0 z-10 flex justify-center px-3"
+        className={`pointer-events-none absolute inset-x-0 z-10 flex justify-center px-3 transition-all duration-200 ${
+          controlsVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-3'
+        }`}
       >
-        <div className="pointer-events-auto flex items-center gap-1 rounded-full border border-[var(--outline)]/80 bg-[var(--surface)]/95 px-2.5 py-1.5 shadow-[0_8px_28px_rgba(6,50,38,0.18)] backdrop-blur-md">
+        <div
+          className={`flex items-center gap-1 rounded-full border border-[var(--outline)]/80 bg-[var(--surface)]/95 px-2.5 py-1.5 shadow-[0_8px_28px_rgba(6,50,38,0.18)] backdrop-blur-md ${
+            controlsVisible ? 'pointer-events-auto' : 'pointer-events-none'
+          }`}
+        >
           {mode === 'canvas' && numPages > 0 && (
             <>
               <button
@@ -771,6 +860,36 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
               <span className="px-1.5 font-mono-num text-[11px] font-bold text-[var(--primary)] tabular-nums whitespace-nowrap">
                 {currentPage} / {numPages}
               </span>
+
+              {onTogglePageBookmark && (
+                <>
+                  <div className="mx-1 h-4 w-px bg-[var(--outline)]/70" />
+                  <button
+                    type="button"
+                    onClick={() => onTogglePageBookmark(currentPage)}
+                    aria-label={
+                      isPageBookmarked?.(currentPage)
+                        ? 'Retirer la page des favoris'
+                        : 'Enregistrer cette page'
+                    }
+                    title={
+                      isPageBookmarked?.(currentPage)
+                        ? 'Page enregistrée'
+                        : 'Enregistrer cette page'
+                    }
+                    className={`flex h-8 w-8 items-center justify-center rounded-full transition active:scale-95 ${
+                      isPageBookmarked?.(currentPage)
+                        ? 'bg-[var(--primary-soft)] text-[var(--primary)]'
+                        : 'text-[var(--ink)] hover:bg-[var(--ink)]/8'
+                    }`}
+                  >
+                    <Bookmark
+                      className="h-4 w-4"
+                      fill={isPageBookmarked?.(currentPage) ? 'currentColor' : 'none'}
+                    />
+                  </button>
+                </>
+              )}
             </>
           )}
 

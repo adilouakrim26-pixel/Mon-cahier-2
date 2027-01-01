@@ -23,6 +23,11 @@ export interface ConfirmDialogProps {
   dir?: 'ltr' | 'rtl';
   /** Disable actions while an async operation runs */
   busy?: boolean;
+  /** Optional helper action (e.g. jump to first unanswered question) */
+  extraAction?: {
+    label: string;
+    onClick: () => void;
+  };
   onCancel: () => void;
   onConfirm: () => void;
 }
@@ -38,6 +43,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   intent,
   dir = 'ltr',
   busy = false,
+  extraAction,
   onCancel,
   onConfirm,
 }) => {
@@ -78,44 +84,43 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
 
   const confirmClasses =
     intent === 'destructive'
-      ? 'bg-[#C62828] text-white hover:bg-[#AD2020] focus-visible:ring-[#C62828]/40'
+      ? 'bg-[var(--mistake)] text-white dark:text-[#150E10] hover:opacity-92 focus-visible:ring-[var(--mistake)]/40'
       : intent === 'choice'
-      ? 'border border-[#D5D7D5] bg-[#FFFFFF] text-[#111815] hover:bg-[#F5F6F5] dark:border-[#3A594D] dark:bg-[#193329] dark:text-[#F4F9F6] dark:hover:bg-[#204235] focus-visible:ring-[var(--primary)]/35'
-      : 'bg-[var(--primary)] text-[var(--on-primary)] hover:opacity-92 focus-visible:ring-[var(--primary)]/40';
+      ? 'border border-[var(--outline)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--surface-variant)] focus-visible:ring-[var(--accent)]/35'
+      : 'bg-[var(--accent)] text-white dark:text-[#0E1511] hover:opacity-92 focus-visible:ring-[var(--accent)]/40';
 
   const safeClasses =
-    'border border-[#D5D7D5] bg-[#FFFFFF] text-[#111815] hover:bg-[#F5F6F5] dark:border-[#3A594D] dark:bg-transparent dark:text-[#F4F9F6] dark:hover:bg-white/8 focus-visible:ring-[var(--primary)]/30';
+    'border border-[var(--outline)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--surface-variant)] focus-visible:ring-[var(--accent)]/30';
 
   return (
     <div
-      className="fixed inset-0 z-[80] flex items-center justify-center p-4"
+      className="fixed inset-0 z-[80] flex items-center justify-center p-5"
       role="presentation"
     >
       {/* Quiet dark backdrop */}
       <div
-        className="absolute inset-0 bg-black/45 transition-opacity"
+        className="absolute inset-0 bg-[#101613]/45 transition-opacity"
         onClick={() => {
           if (!busy) onCancel();
         }}
         aria-hidden="true"
       />
 
-      {/* Clean solid confirmation card — Level 3 elevation */}
+      {/* Clean solid notebook confirmation card */}
       <div
         role="alertdialog"
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={descId}
         dir={dir}
-        className={`elevation-3 relative z-10 w-full max-w-[420px] rounded-[24px] bg-[#FFFFFF] p-6 dark:bg-[#192923] ${
+        className={`elevation-3 relative z-10 w-full max-w-[420px] rounded-[24px] bg-[var(--surface-warm)] p-6 dark:bg-[var(--surface)] mc-animate-in ${
           isRtl ? 'text-right font-arabic' : 'text-left'
         }`}
       >
-        {/* Top Row: Verb+Noun title aligned to reading start, circular 32px X on opposite corner */}
         <div className="flex items-start justify-between gap-4">
           <h2
             id={titleId}
-            className="text-[20px] font-bold leading-snug tracking-tight text-[#111815] dark:text-[#F4F9F6]"
+            className="text-[19px] font-bold leading-snug tracking-tight text-[var(--ink)]"
           >
             {title}
           </h2>
@@ -125,16 +130,15 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             onClick={onCancel}
             disabled={busy}
             aria-label={isRtl ? 'إغلاق' : 'Fermer'}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#F1F2F1] text-[#6B726F] transition hover:bg-[#E6E8E6] hover:text-[#2E3532] disabled:opacity-50 dark:bg-white/10 dark:text-[#B8CEC4] dark:hover:bg-white/18"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--surface-variant)] text-[var(--muted)] transition hover:text-[var(--ink)] active:scale-95 disabled:opacity-50"
           >
-            <X className="h-4 w-4" strokeWidth={2.2} />
+            <X className="h-4 w-4" strokeWidth={1.8} />
           </button>
         </div>
 
-        {/* Consequence description naming the exact object */}
         <div
           id={descId}
-          className="mt-2.5 text-[15px] leading-relaxed text-[#5F6864] dark:text-[#C5DAD0]"
+          className="mt-2.5 text-[15px] leading-relaxed text-[var(--muted)]"
         >
           {description ? (
             description
@@ -142,7 +146,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             <p>
               {subject && (
                 <>
-                  <strong className="font-semibold text-[#1E2623] dark:text-[#F0F7F3]">
+                  <strong className="font-semibold text-[var(--ink)]">
                     « {subject} »
                   </strong>{' '}
                 </>
@@ -152,16 +156,26 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
           )}
         </div>
 
-        {/* Action buttons: aligned to reading end.
-            In LTR: [Annuler] [Action] on bottom-right.
-            In RTL: flex-row places first DOM item (إلغاء) on the right and second (action) on the left -> visual L-to-R: [Action] [إلغاء] on bottom-left. */}
-        <div className="mt-6 flex flex-wrap items-center justify-end gap-[10px]">
+        {extraAction && (
+          <div className="mt-4">
+            <button
+              type="button"
+              onClick={extraAction.onClick}
+              disabled={busy}
+              className="flex min-h-[44px] w-full items-center justify-center rounded-[14px] border border-[var(--outline)] bg-[var(--accent-soft)] px-4 text-[13.5px] font-semibold text-[var(--accent)] transition hover:opacity-92 active:scale-[0.98] disabled:opacity-50"
+            >
+              {extraAction.label}
+            </button>
+          </div>
+        )}
+
+        <div className="mt-5 flex flex-wrap items-center justify-end gap-2.5">
           <button
             ref={safeBtnRef}
             type="button"
             onClick={onCancel}
             disabled={busy}
-            className={`inline-flex min-h-[46px] items-center justify-center rounded-[13px] px-4 text-[14.5px] font-semibold transition focus:outline-none focus-visible:ring-2 disabled:opacity-50 ${safeClasses}`}
+            className={`inline-flex min-h-[46px] items-center justify-center rounded-[14px] px-4 text-[14.5px] font-semibold transition active:scale-[0.98] focus:outline-none focus-visible:ring-2 disabled:opacity-50 ${safeClasses}`}
           >
             {resolvedSafeLabel}
           </button>
@@ -170,7 +184,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             type="button"
             onClick={onConfirm}
             disabled={busy}
-            className={`inline-flex min-h-[46px] items-center justify-center rounded-[13px] px-4 text-[14.5px] font-semibold transition focus:outline-none focus-visible:ring-2 disabled:opacity-60 ${confirmClasses}`}
+            className={`inline-flex min-h-[46px] items-center justify-center rounded-[14px] px-4 text-[14.5px] font-semibold transition active:scale-[0.98] focus:outline-none focus-visible:ring-2 disabled:opacity-60 ${confirmClasses}`}
           >
             {busy ? (isRtl ? 'جارٍ التنفيذ…' : 'Traitement…') : confirmLabel}
           </button>

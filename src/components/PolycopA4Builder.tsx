@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  ArrowLeft,
   BookOpen,
   Check,
   ChevronDown,
@@ -16,10 +17,13 @@ import type { CourseModule, Lesson } from '../types';
 import { lessonMatchesModule } from '../lib/firestoreData';
 import {
   buildPrintablePolycopPdf,
+  PolycopCancelledError,
   type PolycopBuildProgress,
   type PolycopBuildResult,
 } from '../lib/polycopPdfBuilder';
+import { estimateLessonBytes, formatBytesCompact } from '../lib/studentState';
 import { useBackHandler } from '../hooks/useBackHandler';
+import { ModuleArtwork } from './ModuleArtwork';
 import { PdfReader } from './PdfReader';
 import {
   InstallMotionIcon,
@@ -32,6 +36,9 @@ interface PolycopA4BuilderProps {
   modules: CourseModule[];
   lessons: Lesson[];
   completedLessonIds: Set<string>;
+  selectedLessonIds: Set<string>;
+  onChangeSelectedLessonIds: React.Dispatch<React.SetStateAction<Set<string>>>;
+  onBack?: () => void;
 }
 
 interface ModuleGroup {
@@ -43,7 +50,11 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
   modules,
   lessons,
   completedLessonIds,
+  selectedLessonIds,
+  onChangeSelectedLessonIds,
+  onBack,
 }) => {
+  const setSelectedLessonIds = onChangeSelectedLessonIds;
   // Group all lessons under their modules in canonical module order
   const moduleGroups: ModuleGroup[] = useMemo(() => {
     const groups: ModuleGroup[] = [];
@@ -76,7 +87,6 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
     return groups;
   }, [modules, lessons]);
 
-  const [selectedLessonIds, setSelectedLessonIds] = useState<Set<string>>(new Set());
   const [expandedModuleIds, setExpandedModuleIds] = useState<Set<string>>(new Set());
   const [building, setBuilding] = useState(false);
   const [progress, setProgress] = useState<PolycopBuildProgress | null>(null);
@@ -85,6 +95,9 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
   const [justBuilt, setJustBuilt] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [printing, setPrinting] = useState(false);
+  const [cancelledNotice, setCancelledNotice] = useState(false);
+  const [ecoBw, setEcoBw] = useState(false);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   useBackHandler(previewOpen, 'polycop_pdf_preview', () => {
     setPreviewOpen(false);
@@ -172,32 +185,33 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
     return contentPages + 2; // Couverture + Sommaire
   }, [selectedLessonsList]);
 
-  // Compute reliable A4 page estimate ONLY when every mergeable selected lesson already knows its pageCount
-  const estimatedPages = useMemo(() => {
-    const mergeable = selectedLessonsList.filter(
-      (l) =>
-        Boolean((l.chunkCount && l.chunkCount > 0) || l.contentType === 'pdf') ||
-        Boolean(l.summaryText && l.summaryText.trim().length > 0)
-    );
-    if (mergeable.length === 0) return null;
-    if (!mergeable.every((l) => typeof l.pageCount === 'number' && l.pageCount > 0)) {
-      return null;
-    }
-    const contentPages = mergeable.reduce((sum, l) => sum + (l.pageCount || 0), 0);
-    return contentPages + 2; // Couverture + Sommaire
-  }, [selectedLessonsList]);
+  const estimatedBytes = useMemo(() => {
+    const raw = selectedLessonsList.reduce((sum, l) => sum + estimateLessonBytes(l), 0);
+    return ecoBw ? Math.round(raw * 0.58) : raw;
+  }, [selectedLessonsList, ecoBw]);
+
+  const isLargeExport =
+    (estimatedPages !== null && estimatedPages > 80) || estimatedBytes > 15 * 1024 * 1024;
 
   const handleGenerate = async () => {
     if (selectedLessonsList.length === 0 || building) return;
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
     setBuilding(true);
     setBuildError(null);
+    setCancelledNotice(false);
     setProgress({ stage: 'loading', done: 0, total: selectedLessonsList.length });
     try {
       const res = await buildPrintablePolycopPdf({
         selectedLessons: selectedLessonsList,
         modules,
+        ecoBw,
         onProgress: setProgress,
+        signal: controller.signal,
       });
+      if (controller.signal.aborted) {
+        return;
+      }
       if (res.includedLessons === 0) {
         setBuildError(
           'Aucun des cours sélectionnés ne contient de PDF intégré ou de résumé imprimable (liens Drive externes exclus).'
@@ -209,13 +223,25 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
         window.setTimeout(() => setJustBuilt(false), 1400);
       }
     } catch (err) {
-      setBuildError(
-        err instanceof Error ? err.message : 'Erreur lors de la génération du Polycop A4.'
-      );
+      if (err instanceof PolycopCancelledError || controller.signal.aborted) {
+        setCancelledNotice(true);
+        window.setTimeout(() => setCancelledNotice(false), 3000);
+      } else {
+        setBuildError(
+          err instanceof Error ? err.message : 'Erreur lors de la génération du Polycop A4.'
+        );
+      }
     } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
       setBuilding(false);
       setProgress(null);
     }
+  };
+
+  const handleCancelGenerate = () => {
+    abortControllerRef.current?.abort();
   };
 
   const handleDownload = (res: PolycopBuildResult) => {
@@ -295,6 +321,17 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
     ? 2
     : 3;
 
+  const progressPercent = useMemo(() => {
+    if (!progress) return 0;
+    const total = Math.max(1, progress.total);
+    if (progress.stage === 'loading') {
+      return Math.min(75, Math.round((progress.done / total) * 75));
+    }
+    if (progress.stage === 'toc') return 82;
+    if (progress.stage === 'cover') return 90;
+    return 96;
+  }, [progress]);
+
   const progressText = (() => {
     if (!progress) return 'Générer Polycop A4 (PDF)';
     if (progress.stage === 'loading') {
@@ -306,7 +343,35 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
   })();
 
   return (
-    <div className={selectedLessonsList.length > 0 ? 'space-y-4 pb-32 sm:pb-24' : 'space-y-4'}>
+    <div className={selectedLessonsList.length > 0 ? 'space-y-4 pb-36 sm:pb-28' : 'space-y-4'}>
+      {/* Sticky Back Header */}
+      {onBack && (
+        <div
+          style={{ paddingTop: 'max(6px, env(safe-area-inset-top))' }}
+          className="sticky top-0 z-20 -mx-4 flex items-center gap-3 border-b border-[var(--outline-soft)] bg-[var(--surface)]/95 px-4 py-2.5 backdrop-blur-md sm:-mx-6 sm:px-6 lg:mx-0 lg:rounded-2xl lg:border"
+        >
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label="Retour à la liste Polycop"
+            className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-[var(--surface-variant)]/85 px-3 text-xs font-bold text-[var(--primary)] transition hover:bg-[var(--primary-soft)] active:scale-95"
+          >
+            <ArrowLeft className="h-4 w-4 shrink-0 rtl:rotate-180" />
+            <span>Retour</span>
+          </button>
+          <div className="min-w-0 flex-1">
+            <h1 className="font-display text-base font-bold leading-tight text-[var(--ink)] break-words">
+              Créer un Polycop A4
+            </h1>
+            {selectedLessonsList.length > 0 && (
+              <p className="text-[11px] font-semibold text-[var(--primary)] tabular-nums">
+                {selectedLessonsList.length} cours sélectionné{selectedLessonsList.length > 1 ? 's' : ''}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Header Banner */}
       <section className="hero-emerald rounded-[22px] p-4 shadow-sm sm:p-5">
         <div className="flex items-start justify-between gap-3">
@@ -315,12 +380,11 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
               Édition imprimable A4
             </p>
             <h2 className="mt-0.5 font-editorial text-xl font-bold tracking-tight sm:text-2xl">
-              Créer un Polycopié A4 (PDF)
+              Assembler plusieurs cours (PDF)
             </h2>
             <p className="mt-1 max-w-2xl text-xs leading-relaxed text-[#E4F1EC]/90 sm:text-sm">
-              Cochez un module entier ou ouvrez-le pour choisir vos cours. Le PDF inclut une
-              couverture Mon Cahier, un sommaire (<span dir="rtl">الفهرس</span>) et des pages
-              numérotées prêtes à imprimer.
+              Cochez les modules ou cours souhaités. Le fichier inclut une couverture Mon Cahier,
+              un sommaire (<span dir="rtl">الفهرس</span>) et des pages numérotées prêtes à imprimer.
             </p>
           </div>
           <div className="hidden h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-[#F2D79A]/30 bg-white/10 sm:flex">
@@ -393,7 +457,7 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
                       type="button"
                       onClick={() => toggleModuleAll(group)}
                       disabled={totalInMod === 0}
-                      aria-label={`Sélectionner tous les cours du module ${group.module.shortTitle || group.module.title}`}
+                      aria-label={`Sélectionner tous les cours du module ${group.module.title}`}
                       aria-pressed={allChecked}
                       className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border-2 transition active:scale-90 disabled:opacity-35 ${
                         allChecked
@@ -415,18 +479,26 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
                     <button
                       type="button"
                       onClick={() => toggleExpandModule(group.module.id)}
-                      className="flex min-w-0 flex-1 items-center justify-between gap-2 text-left"
+                      className="flex min-w-0 flex-1 items-center justify-between gap-2.5 text-left"
                     >
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-bold text-[var(--ink)]">
-                          {group.module.code ? `${group.module.code} — ` : ''}
-                          {group.module.shortTitle || group.module.title}
-                        </p>
-                        <p className="text-[11.5px] font-medium text-[var(--subtle)] tabular-nums">
-                          {selectedInMod > 0
-                            ? `${selectedInMod}/${totalInMod} cours sélectionné(s)`
-                            : `${totalInMod} cours disponible${totalInMod > 1 ? 's' : ''}`}
-                        </p>
+                      <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                        <ModuleArtwork
+                          artworkKey={group.module.artworkKey}
+                          code={group.module.code}
+                          title={group.module.title}
+                          size="sm"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-bold leading-snug text-[var(--ink)]">
+                            {group.module.code ? `${group.module.code} — ` : ''}
+                            {group.module.title}
+                          </p>
+                          <p className="text-[11.5px] font-medium text-[var(--subtle)] tabular-nums">
+                            {selectedInMod > 0
+                              ? `${selectedInMod}/${totalInMod} cours sélectionné(s)`
+                              : `${totalInMod} cours disponible${totalInMod > 1 ? 's' : ''}`}
+                          </p>
+                        </div>
                       </div>
 
                       <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--bg)]/80 text-[var(--primary)]">
@@ -481,7 +553,7 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
                                 </span>
 
                                 <div className="min-w-0 flex-1">
-                                  <p className="truncate text-[13px] font-semibold text-[var(--ink)]">
+                                  <p className="text-[13px] font-semibold leading-snug text-[var(--ink)] break-words">
                                     {lesson.title}
                                   </p>
                                   <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--subtle)]">
@@ -523,6 +595,12 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
           </div>
         )}
 
+        {cancelledNotice && (
+          <div className="mt-3 rounded-2xl border border-[var(--outline)] bg-[var(--surface-variant)]/70 p-3.5 text-xs font-semibold text-[var(--ink)]">
+            Génération annulée — votre sélection est intacte.
+          </div>
+        )}
+
         {buildError && (
           <div className="mt-3 rounded-2xl border border-[var(--danger)]/40 bg-[var(--danger-soft)] p-3.5 text-xs font-medium text-[var(--danger)]">
             {buildError}
@@ -544,11 +622,13 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
                 </div>
                 <div>
                   <p className="text-sm font-bold text-[var(--ink)]">
-                    Polycopié A4 prêt ({builtResult.totalPages} pages)
+                    Polycopié A4 prêt
                   </p>
-                  <p className="text-xs text-[var(--muted)]">
-                    Couverture Mon Cahier + Sommaire (<span dir="rtl">الفهرس</span>) +{' '}
-                    {builtResult.includedLessons} cours numérotés
+                  <p className="text-xs font-medium text-[var(--muted)] tabular-nums">
+                    A4 · {builtResult.includedLessons} leçon{builtResult.includedLessons > 1 ? 's' : ''} ·{' '}
+                    <span className="whitespace-nowrap font-bold text-[var(--ink)]">
+                      {builtResult.totalPages} pages
+                    </span>
                   </p>
                 </div>
               </div>
@@ -625,11 +705,14 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
               className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--outline-soft)] bg-[var(--surface)] px-3.5 py-2.5"
             >
               <div className="min-w-0">
-                <p className="truncate text-sm font-bold text-[var(--ink)]">
-                  Aperçu Polycopié A4 ({builtResult.totalPages} pages)
+                <p className="text-sm font-bold leading-snug text-[var(--ink)]">
+                  Aperçu Polycopié A4
                 </p>
-                <p className="truncate text-[11px] text-[var(--subtle)]">
-                  Couverture + الفهرس + {builtResult.includedLessons} cours
+                <p className="text-[11px] font-medium text-[var(--subtle)] tabular-nums">
+                  A4 · {builtResult.includedLessons} leçon{builtResult.includedLessons > 1 ? 's' : ''} ·{' '}
+                  <span className="whitespace-nowrap font-bold text-[var(--ink)]">
+                    {builtResult.totalPages} pages
+                  </span>
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -658,6 +741,7 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
                 data={builtResult.bytes}
                 title={builtResult.fileName}
                 fileName={builtResult.fileName}
+                grayscale={ecoBw}
               />
             </div>
           </div>,
@@ -666,98 +750,92 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
       {/* Persistent Floating Generate Bar above bottom nav whenever >= 1 course is selected */}
       {(selectedLessonsList.length > 0 || building) && (
         <div
-          style={{
-            bottom: 'calc(max(14px, env(safe-area-inset-bottom)) + 74px)',
-          }}
-          className="pointer-events-none fixed inset-x-0 z-30 px-4 sm:bottom-5 lg:ps-[264px]"
+          className="pointer-events-none fixed inset-x-0 bottom-[calc(max(14px,env(safe-area-inset-bottom))+74px)] z-30 px-4 sm:bottom-5 lg:ps-[264px]"
         >
-          <div className="pointer-events-auto mx-auto flex max-w-[820px] flex-col gap-2 rounded-2xl border border-[var(--primary)]/25 bg-[var(--surface)]/95 p-3 shadow-[0_10px_30px_rgba(6,50,38,0.16)] backdrop-blur-md sm:flex-row sm:items-center sm:justify-between">
-            <div className="min-w-0 px-0.5 text-xs font-semibold text-[var(--ink)] tabular-nums">
-              {building && progress ? (
-                <div className="flex items-center gap-2.5">
-                  <StepsDots total={4} current={stageIndex} className="text-[var(--primary)]" />
-                  <span className="text-[11px] font-semibold text-[var(--subtle)]">
-                    Étape {stageIndex + 1}/4
-                  </span>
+          <div className="pointer-events-auto mx-auto flex max-w-[820px] flex-col gap-2.5 rounded-2xl border border-[var(--primary)]/25 bg-[var(--surface)]/95 p-3 shadow-[0_10px_30px_rgba(6,50,38,0.16)] backdrop-blur-md">
+            {building && progress ? (
+              <>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <StepsDots total={4} current={stageIndex} className="text-[var(--primary)]" />
+                      <span className="font-mono-num text-[11px] font-bold text-[var(--primary)] tabular-nums">
+                        {progressPercent}% · Étape {stageIndex + 1}/4
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs font-semibold leading-snug text-[var(--ink)] break-words">
+                      {progressText}
+                    </p>
+                  </div>
+                  <TriSpinLoader size={18} className="mt-0.5 text-[var(--primary)]" />
                 </div>
-              ) : (
-                <span>
-                  <strong className="text-[var(--primary)]">
-                    {selectedModulesCount} module(s)
-                  </strong>{' '}
-                  ·{' '}
-                  <strong className="text-[var(--primary)]">
-                    {selectedLessonsList.length} cours
-                  </strong>
-                  {estimatedPages !== null ? (
-                    <span className="text-[var(--muted)]"> · ≈ {estimatedPages} pages</span>
-                  ) : null}
-                </span>
-              )}
-            </div>
 
-            <button
-              type="button"
-              onClick={() => void handleGenerate()}
-              disabled={selectedLessonsList.length === 0 || building}
-              className="inline-flex min-h-[46px] shrink-0 items-center justify-center gap-2 rounded-xl bg-[var(--primary)] px-5 text-sm font-bold text-[var(--on-primary)] shadow-sm transition active:scale-[0.98] disabled:opacity-55"
-            >
-              {building ? (
-                <TriSpinLoader size={18} />
-              ) : (
-                <Sparkles className="h-4 w-4 shrink-0 text-[#F2D79A]" />
-              )}
-              <span className="truncate max-w-[260px]">{progressText}</span>
-            </button>
-          </div>
-        </div>
-      )}
-      {/* Persistent Floating Generate Bar above bottom nav whenever >= 1 course is selected */}
-      {(selectedLessonsList.length > 0 || building) && (
-        <div
-          style={{
-            bottom: 'calc(max(14px, env(safe-area-inset-bottom)) + 74px)',
-          }}
-          className="pointer-events-none fixed inset-x-0 z-30 px-4 sm:bottom-5 lg:ps-[264px]"
-        >
-          <div className="pointer-events-auto mx-auto flex max-w-[820px] flex-col gap-2 rounded-2xl border border-[var(--primary)]/25 bg-[var(--surface)]/95 p-3 shadow-[0_10px_30px_rgba(6,50,38,0.16)] backdrop-blur-md sm:flex-row sm:items-center sm:justify-between">
-            <div className="min-w-0 px-0.5 text-xs font-semibold text-[var(--ink)] tabular-nums">
-              {building && progress ? (
-                <div className="flex items-center gap-2.5">
-                  <StepsDots total={4} current={stageIndex} className="text-[var(--primary)]" />
-                  <span className="text-[11px] font-semibold text-[var(--subtle)]">
-                    Étape {stageIndex + 1}/4
-                  </span>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-variant)]">
+                  <div
+                    className="h-full rounded-full bg-[var(--primary)] transition-all duration-300"
+                    style={{ width: `${progressPercent}%` }}
+                  />
                 </div>
-              ) : (
-                <span>
-                  <strong className="text-[var(--primary)]">
-                    {selectedModulesCount} module(s)
-                  </strong>{' '}
-                  ·{' '}
-                  <strong className="text-[var(--primary)]">
-                    {selectedLessonsList.length} cours
-                  </strong>
-                  {estimatedPages !== null ? (
-                    <span className="text-[var(--muted)]"> · ≈ {estimatedPages} pages</span>
-                  ) : null}
-                </span>
-              )}
-            </div>
 
-            <button
-              type="button"
-              onClick={() => void handleGenerate()}
-              disabled={selectedLessonsList.length === 0 || building}
-              className="inline-flex min-h-[46px] shrink-0 items-center justify-center gap-2 rounded-xl bg-[var(--primary)] px-5 text-sm font-bold text-[var(--on-primary)] shadow-sm transition active:scale-[0.98] disabled:opacity-55"
-            >
-              {building ? (
-                <TriSpinLoader size={18} />
-              ) : (
-                <Sparkles className="h-4 w-4 shrink-0 text-[#F2D79A]" />
-              )}
-              <span className="truncate max-w-[260px]">{progressText}</span>
-            </button>
+                <button
+                  type="button"
+                  onClick={handleCancelGenerate}
+                  className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--outline)] bg-[var(--bg)] px-4 text-xs font-bold text-[var(--ink)] transition hover:border-[var(--danger)]/50 hover:text-[var(--danger)] active:scale-[0.98]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  <span>Annuler la génération</span>
+                </button>
+              </>
+            ) : (
+              <div className="space-y-2">
+                {isLargeExport && (
+                  <p className="rounded-xl bg-[var(--warning-soft)] px-3 py-1.5 text-[11px] font-medium text-[var(--warning)]">
+                    Fichier volumineux — la version économique noir & blanc est recommandée.
+                  </p>
+                )}
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0 space-y-1 px-0.5 text-xs font-semibold text-[var(--ink)] tabular-nums">
+                    <p>
+                      <strong className="text-[var(--primary)]">
+                        {selectedModulesCount} module(s)
+                      </strong>{' '}
+                      ·{' '}
+                      <strong className="text-[var(--primary)]">
+                        {selectedLessonsList.length} cours
+                      </strong>
+                      {estimatedPages !== null ? (
+                        <span className="text-[var(--muted)]"> · ≈ {estimatedPages} pages</span>
+                      ) : null}
+                      {estimatedBytes > 0 ? (
+                        <span className="text-[var(--subtle)]">
+                          {' '}
+                          · ~{formatBytesCompact(estimatedBytes)}
+                        </span>
+                      ) : null}
+                    </p>
+                    <label className="inline-flex cursor-pointer items-center gap-2 text-[11.5px] font-medium text-[var(--muted)]">
+                      <input
+                        type="checkbox"
+                        checked={ecoBw}
+                        onChange={(e) => setEcoBw(e.target.checked)}
+                        className="h-4 w-4 rounded border-[var(--outline)] accent-[var(--primary)]"
+                      />
+                      <span>Version économique noir & blanc (économie d’encre)</span>
+                    </label>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => void handleGenerate()}
+                    disabled={selectedLessonsList.length === 0 || building}
+                    className="inline-flex min-h-[46px] shrink-0 items-center justify-center gap-2 rounded-xl bg-[var(--primary)] px-5 text-sm font-bold text-[var(--on-primary)] shadow-sm transition active:scale-[0.98] disabled:opacity-55"
+                  >
+                    <Sparkles className="h-4 w-4 shrink-0 text-[#F2D79A]" />
+                    <span>Générer Polycop A4{ecoBw ? ' (N&B)' : ''}</span>
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

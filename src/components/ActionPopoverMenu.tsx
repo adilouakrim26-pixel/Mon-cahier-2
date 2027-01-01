@@ -18,6 +18,7 @@ interface ActionPopoverMenuProps {
   menuId: string;
   ariaLabel: string;
   items: PopoverMenuItem[];
+  triggerLabel?: string;
   className?: string;
   buttonClassName?: string;
 }
@@ -35,6 +36,7 @@ export const ActionPopoverMenu: React.FC<ActionPopoverMenuProps> = ({
   menuId,
   ariaLabel,
   items,
+  triggerLabel,
   className = '',
   buttonClassName = '',
 }) => {
@@ -198,6 +200,7 @@ export const ActionPopoverMenu: React.FC<ActionPopoverMenuProps> = ({
         type="button"
         data-no-drag="true"
         aria-label={ariaLabel}
+        title={ariaLabel}
         aria-haspopup="menu"
         aria-expanded={isOpen}
         onPointerDown={(e) => e.stopPropagation()}
@@ -211,11 +214,14 @@ export const ActionPopoverMenu: React.FC<ActionPopoverMenuProps> = ({
             setGlobalOpenMenu(menuId);
           }
         }}
-        className={`flex h-11 w-11 items-center justify-center rounded-xl text-[var(--subtle)] transition-colors hover:bg-[var(--surface-variant)]/85 hover:text-[var(--ink)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]/35 ${
-          isOpen ? 'bg-[var(--primary-soft)] text-[var(--primary)]' : ''
+        className={`flex h-11 items-center justify-center rounded-[14px] text-[var(--muted)] transition-colors hover:bg-[var(--surface-variant)] hover:text-[var(--ink)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/35 ${
+          triggerLabel ? 'px-2.5 gap-1 text-xs font-semibold text-[var(--ink)]' : 'w-11'
+        } ${
+          isOpen ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : ''
         } ${buttonClassName}`}
       >
-        <MoreVertical className="h-[18px] w-[18px]" />
+        {triggerLabel && <span>{triggerLabel}</span>}
+        <MoreVertical className="h-[18px] w-[18px] shrink-0" strokeWidth={1.8} />
       </button>
 
       {isOpen &&
@@ -236,7 +242,7 @@ export const ActionPopoverMenu: React.FC<ActionPopoverMenuProps> = ({
               maxHeight: `${coords.maxHeight}px`,
               transformOrigin: `${coords.originY} ${coords.originX}`,
             }}
-            className="elevation-2 z-[110] overflow-y-auto overscroll-contain rounded-2xl p-1.5 text-[var(--ink)] mc-animate-in"
+            className="elevation-2 z-[110] overflow-y-auto overscroll-contain rounded-[18px] p-1.5 text-[var(--ink)] mc-animate-in"
           >
             {items.map((item) => {
               const Icon = item.icon;
@@ -245,7 +251,7 @@ export const ActionPopoverMenu: React.FC<ActionPopoverMenuProps> = ({
                   {item.dividerBefore && (
                     <div
                       role="separator"
-                      className="my-1 border-t border-[var(--outline-soft)]"
+                      className="my-1 border-t border-[var(--outline)]"
                     />
                   )}
                   <button
@@ -258,22 +264,22 @@ export const ActionPopoverMenu: React.FC<ActionPopoverMenuProps> = ({
                       closeMenu();
                       item.onSelect();
                     }}
-                    className={`flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-3 py-2 text-start text-[13.5px] font-medium transition-colors ${
+                    className={`flex min-h-[44px] w-full items-center gap-2.5 rounded-[12px] px-3 py-2 text-start text-[13.5px] font-medium transition-colors ${
                       item.disabled
                         ? 'cursor-not-allowed opacity-40'
                         : item.destructive
-                        ? 'text-[var(--danger)] hover:bg-[var(--danger-soft)] active:bg-[var(--danger-soft)]'
+                        ? 'text-[var(--mistake)] hover:bg-[var(--mistake-soft)] active:bg-[var(--mistake-soft)]'
                         : item.active
-                        ? 'bg-[var(--primary-soft)]/70 font-semibold text-[var(--primary)] hover:bg-[var(--primary-soft)]'
-                        : 'text-[var(--ink)] hover:bg-[var(--surface-variant)]/75 active:bg-[var(--surface-variant)]'
+                        ? 'bg-[var(--accent-soft)] font-semibold text-[var(--accent)] hover:opacity-92'
+                        : 'text-[var(--ink)] hover:bg-[var(--surface-variant)] active:bg-[var(--surface-variant)]'
                     }`}
                   >
                     <Icon
                       className={`h-4 w-4 shrink-0 ${
                         item.destructive
-                          ? 'text-[var(--danger)]'
+                          ? 'text-[var(--mistake)]'
                           : item.active
-                          ? 'text-[var(--primary)]'
+                          ? 'text-[var(--accent)]'
                           : 'text-[var(--muted)]'
                       }`}
                     />

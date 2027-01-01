@@ -1,19 +1,27 @@
 import React, { useEffect, useState } from 'react';
 import {
   ArrowUpDown,
+  Bookmark,
+  BookOpen,
+  Check,
+  ChevronDown,
   ChevronRight,
   Globe,
+  HelpCircle,
   LogOut,
   Moon,
   Pencil,
   Smartphone,
   Sparkles,
   Sun,
+  Trash2,
   Type,
   X,
 } from 'lucide-react';
-import type { UserProfile } from '../types';
+import type { AttemptRecord, Lesson, Question, UserProfile } from '../types';
 import { AVATAR_PRESETS, type AvatarPresetId } from '../lib/avatars';
+import type { BookmarkEntry } from '../lib/studentState';
+import { formatDateFr, formatMoroccanGrade, indexToLetter } from '../lib/sanitize';
 import { IOSInstallHint } from './IOSInstallHint';
 import { GlassSheet } from './GlassSheet';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -33,10 +41,22 @@ interface SettingsSheetProps {
   photoURL?: string | null;
   avatarId?: AvatarPresetId;
   isAdmin: boolean;
+  isOnline?: boolean;
+  hasPendingSync?: boolean;
   completedCount: number;
   totalLessons: number;
-  attemptCount: number;
+  attempts: AttemptRecord[];
+  lastSyncAt: number | null;
   offlineAvailableCount: number;
+  offlineLessons?: Lesson[];
+  questions?: Question[];
+  onOpenLesson?: (lesson: Lesson) => void;
+  bookmarks?: BookmarkEntry[];
+  onOpenBookmarkedPage?: (lessonId: string, page: number) => void;
+  onRemoveBookmark?: (bookmarkId: string) => void;
+  showDarijaLabels?: boolean;
+  onToggleDarijaLabels?: () => void;
+  onOpenOnboarding?: () => void;
   darkMode: boolean;
   onToggleDarkMode: () => void;
   showArabicTips: boolean;
@@ -73,10 +93,22 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
   photoURL,
   avatarId = 'auto',
   isAdmin,
+  isOnline = true,
+  hasPendingSync = false,
   completedCount,
   totalLessons,
-  attemptCount,
+  attempts,
+  lastSyncAt,
   offlineAvailableCount,
+  offlineLessons = [],
+  questions = [],
+  onOpenLesson,
+  bookmarks = [],
+  onOpenBookmarkedPage,
+  onRemoveBookmark,
+  showDarijaLabels = false,
+  onToggleDarijaLabels,
+  onOpenOnboarding,
   darkMode,
   onToggleDarkMode,
   showArabicTips,
@@ -96,6 +128,9 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
 }) => {
   const [showIOS, setShowIOS] = useState(false);
   const [confirmSignOut, setConfirmSignOut] = useState(false);
+  const [openPrefPicker, setOpenPrefPicker] = useState<'lang' | 'size' | null>(null);
+  const [showOfflineList, setShowOfflineList] = useState(false);
+  const [expandedBookmarkId, setExpandedBookmarkId] = useState<string | null>(null);
 
   // Inline Profile Editor state
   const [editingProfile, setEditingProfile] = useState(false);
@@ -108,6 +143,9 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
   useEffect(() => {
     if (!open) {
       setEditingProfile(false);
+      setOpenPrefPicker(null);
+      setShowOfflineList(false);
+      setExpandedBookmarkId(null);
       return;
     }
     setDraftName(profile?.displayName || '');
@@ -160,8 +198,8 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                 roundedClass="rounded-2xl"
               />
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <p className="truncate font-display text-base font-bold text-[var(--ink)]">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <p className="font-display text-base font-bold leading-snug text-[var(--ink)] break-words">
                     {profile?.displayName || 'Étudiant'}
                   </p>
                   {isAdmin && (
@@ -270,6 +308,12 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                     required
                     value={draftName}
                     onChange={(e) => setDraftName(e.target.value)}
+                    onFocus={(e) => {
+                      const el = e.currentTarget;
+                      window.setTimeout(() => {
+                        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                      }, 220);
+                    }}
                     placeholder="Votre prénom et nom"
                     className="min-h-[42px] w-full rounded-xl border border-[var(--outline)] bg-[var(--surface)] px-3 text-sm font-medium text-[var(--ink)] outline-none focus:border-[var(--primary)]"
                   />
@@ -337,19 +381,201 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
               <div>
                 <p className="text-[11px] font-medium text-[var(--subtle)]">Séries terminées</p>
                 <p className="mt-0.5 font-mono-num text-sm font-semibold text-[var(--ink)] tabular-nums">
-                  {attemptCount}
+                  {attempts.length}
                 </p>
               </div>
-              <div>
-                <p className="text-[11px] font-medium text-[var(--subtle)]">Cours hors ligne</p>
+              <button
+                type="button"
+                onClick={() => setShowOfflineList((v) => !v)}
+                className="rounded-xl p-1 -m-1 text-left transition hover:bg-[var(--ink)]/5"
+              >
+                <p className="text-[11px] font-medium text-[var(--primary)] underline decoration-dotted">
+                  Cours hors ligne
+                </p>
                 <p className="mt-0.5 font-mono-num text-sm font-semibold text-[var(--ink)] tabular-nums">
                   {offlineAvailableCount}
                   <span className="text-[11px] font-normal text-[var(--subtle)]">
                     /{totalLessons}
                   </span>
                 </p>
-              </div>
+              </button>
             </div>
+
+            {showOfflineList && (
+              <div className="mt-3 max-h-48 space-y-1 overflow-y-auto border-t border-[var(--outline-soft)] pt-2.5">
+                {offlineLessons.length === 0 ? (
+                  <p className="text-xs text-[var(--subtle)]">
+                    Aucun PDF enregistré hors ligne pour le moment.
+                  </p>
+                ) : (
+                  offlineLessons.map((l) => (
+                    <button
+                      key={l.id}
+                      type="button"
+                      onClick={() => {
+                        onOpenLesson?.(l);
+                        onClose();
+                      }}
+                      className="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-start text-xs font-semibold text-[var(--ink)] hover:bg-[var(--surface-variant)]/70"
+                    >
+                      <span className="min-w-0 truncate">{l.title}</span>
+                      <span className="shrink-0 text-[10px] font-bold text-[var(--success)]">
+                        Ouvrir
+                      </span>
+                    </button>
+                  ))
+                )}
+              </div>
+            )}
+          </section>
+
+          {/* Card 1a: Saved Bookmarks (Pages & Hard Questions) */}
+          {bookmarks.length > 0 && (
+            <section className="liquid-group overflow-hidden rounded-[24px]">
+              <div className="flex items-center justify-between px-4 pt-3.5 pb-1.5">
+                <h3 className="flex items-center gap-1.5 text-xs font-semibold text-[var(--subtle)]">
+                  <Bookmark className="h-3.5 w-3.5 text-[var(--primary)]" />
+                  <span>Favoris enregistrés</span>
+                </h3>
+                <span className="font-mono-num text-[11px] font-semibold text-[var(--subtle)] tabular-nums">
+                  {bookmarks.length}
+                </span>
+              </div>
+              <div className="divide-y divide-[var(--outline-soft)]">
+                {bookmarks.map((bm) => (
+                  <div key={bm.id} className="px-4 py-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      {bm.kind === 'page' ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onOpenBookmarkedPage?.(bm.lessonId, bm.page);
+                            onClose();
+                          }}
+                          className="min-w-0 flex-1 text-start"
+                        >
+                          <p className="truncate text-[13px] font-semibold text-[var(--ink)]">
+                            {bm.lessonTitle}
+                          </p>
+                          <p className="text-[11px] font-medium text-[var(--primary)]">
+                            Page {bm.page} · Ouvrir →
+                          </p>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedBookmarkId((prev) => (prev === bm.id ? null : bm.id))
+                          }
+                          className="min-w-0 flex-1 text-start"
+                        >
+                          <p className="line-clamp-2 text-[12.5px] font-semibold text-[var(--ink)]">
+                            {bm.prompt}
+                          </p>
+                          <p className="text-[11px] text-[var(--subtle)]">
+                            {bm.lessonTitle || bm.moduleTitle || 'Question'} · Voir la correction
+                          </p>
+                        </button>
+                      )}
+                      {onRemoveBookmark && (
+                        <button
+                          type="button"
+                          onClick={() => onRemoveBookmark(bm.id)}
+                          aria-label="Retirer des favoris"
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--subtle)] hover:text-[var(--danger)]"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    {bm.kind === 'question' && expandedBookmarkId === bm.id && (() => {
+                      const foundQ = questions.find((q) => q.id === bm.questionId);
+                      return (
+                        <div className="mt-2 space-y-1.5 rounded-xl bg-[var(--bg)]/80 p-2.5 text-xs">
+                          {foundQ ? (
+                            <>
+                              <p className="font-bold text-[var(--success)]">
+                                Bonne réponse :{' '}
+                                {foundQ.correctIndices
+                                  .map((i) => `${indexToLetter(i)} (${foundQ.options[i] || ''})`)
+                                  .join(', ')}
+                              </p>
+                              {foundQ.explanation && (
+                                <p className="whitespace-pre-line text-[var(--muted)]">
+                                  {foundQ.explanation}
+                                </p>
+                              )}
+                            </>
+                          ) : (
+                            <p className="text-[var(--subtle)]">
+                              Correction indisponible hors ligne pour cette question.
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })()}
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Card 1b: Real Series History (no fabricated records) */}
+          <section className="liquid-group overflow-hidden rounded-[24px]">
+            <div className="flex items-center justify-between px-4 pt-3.5 pb-1.5">
+              <h3 className="text-xs font-semibold text-[var(--subtle)]">
+                Historique des séries
+              </h3>
+              {attempts.length > 0 && (
+                <span className="font-mono-num text-[11px] font-semibold text-[var(--subtle)] tabular-nums">
+                  {attempts.length}
+                </span>
+              )}
+            </div>
+
+            {attempts.length === 0 ? (
+              <p className="px-4 pt-1 pb-3.5 text-xs text-[var(--subtle)]">
+                Pas encore de tentative enregistrée.
+              </p>
+            ) : (
+              <div className="divide-y divide-[var(--outline-soft)]">
+                {attempts.slice(0, 8).map((att) => {
+                  const dateLabel = formatDateFr(att.createdAt);
+                  const pct = att.total > 0 ? Math.round((att.score / att.total) * 100) : 0;
+                  return (
+                    <div
+                      key={att.id}
+                      className="flex items-center justify-between gap-3 px-4 py-2.5"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-[13px] font-semibold text-[var(--ink)]">
+                          {att.title}
+                        </p>
+                        <p className="text-[11px] text-[var(--subtle)]">
+                          {dateLabel || 'Date non enregistrée'}
+                        </p>
+                      </div>
+                      <div className="shrink-0 text-right tabular-nums">
+                        <p className="font-mono-num text-xs font-bold text-[var(--ink)]">
+                          {formatMoroccanGrade(att.score, att.total)}
+                        </p>
+                        <p
+                          className={`font-mono-num text-[11px] font-semibold ${
+                            pct >= 60
+                              ? 'text-[var(--success)]'
+                              : pct >= 40
+                              ? 'text-[var(--warning)]'
+                              : 'text-[var(--danger)]'
+                          }`}
+                        >
+                          {att.score}/{att.total}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </section>
 
           {/* Card 2: Appearance, Language & Reading */}
@@ -394,14 +620,15 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
 
             <div className="mx-4 border-t border-[var(--outline-soft)]" />
 
-            {/* Language / Arabic explanations */}
+            {/* Language / Arabic explanations expandable choice selector */}
             <button
               type="button"
-              onClick={onToggleArabicTips}
+              onClick={() => setOpenPrefPicker((prev) => (prev === 'lang' ? null : 'lang'))}
+              aria-expanded={openPrefPicker === 'lang'}
               className="flex min-h-[54px] w-full items-center justify-between px-4 py-2.5 text-left transition hover:bg-[var(--ink)]/5"
             >
               <div className="flex items-center gap-3">
-                <Globe className="h-[19px] w-[19px] text-[var(--info)]" />
+                <Globe className="h-[19px] w-[19px] shrink-0 text-[var(--info)]" />
                 <div>
                   <p className="text-sm font-semibold text-[var(--ink)]">Langue des explications</p>
                   <p className="text-xs text-[var(--subtle)]">
@@ -413,20 +640,59 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                 <span className="rounded-lg bg-[var(--surface-variant)] px-2.5 py-1 text-xs font-semibold text-[var(--ink)]">
                   {showArabicTips ? 'FR + AR' : 'FR'}
                 </span>
-                <ChevronRight className="h-4 w-4 text-[var(--subtle)] rtl:rotate-180" />
+                <ChevronDown
+                  className={`h-4 w-4 text-[var(--subtle)] transition-transform ${
+                    openPrefPicker === 'lang' ? 'rotate-180' : ''
+                  }`}
+                />
               </span>
             </button>
+            {openPrefPicker === 'lang' && (
+              <div className="space-y-1 border-t border-[var(--outline-soft)] bg-[var(--bg)]/65 px-4 py-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!showArabicTips) onToggleArabicTips();
+                    setOpenPrefPicker(null);
+                  }}
+                  className={`flex min-h-[42px] w-full items-center justify-between rounded-xl px-3 text-xs font-semibold transition ${
+                    showArabicTips
+                      ? 'bg-[var(--primary-soft)] text-[var(--primary)]'
+                      : 'text-[var(--ink)] hover:bg-[var(--surface)]'
+                  }`}
+                >
+                  <span>Français + astuces العربية (FR + AR)</span>
+                  {showArabicTips && <Check className="h-4 w-4 shrink-0" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (showArabicTips) onToggleArabicTips();
+                    setOpenPrefPicker(null);
+                  }}
+                  className={`flex min-h-[42px] w-full items-center justify-between rounded-xl px-3 text-xs font-semibold transition ${
+                    !showArabicTips
+                      ? 'bg-[var(--primary-soft)] text-[var(--primary)]'
+                      : 'text-[var(--ink)] hover:bg-[var(--surface)]'
+                  }`}
+                >
+                  <span>Français uniquement (FR)</span>
+                  {!showArabicTips && <Check className="h-4 w-4 shrink-0" />}
+                </button>
+              </div>
+            )}
 
             <div className="mx-4 border-t border-[var(--outline-soft)]" />
 
-            {/* Reading Text Size */}
+            {/* Reading Text Size expandable choice selector */}
             <button
               type="button"
-              onClick={onToggleLargeText}
+              onClick={() => setOpenPrefPicker((prev) => (prev === 'size' ? null : 'size'))}
+              aria-expanded={openPrefPicker === 'size'}
               className="flex min-h-[54px] w-full items-center justify-between px-4 py-2.5 text-left transition hover:bg-[var(--ink)]/5"
             >
               <div className="flex items-center gap-3">
-                <Type className="h-[19px] w-[19px] text-[var(--primary)]" />
+                <Type className="h-[19px] w-[19px] shrink-0 text-[var(--primary)]" />
                 <div>
                   <p className="text-sm font-semibold text-[var(--ink)]">Taille du texte</p>
                   <p className="text-xs text-[var(--subtle)]">
@@ -438,9 +704,81 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                 <span className="rounded-lg bg-[var(--surface-variant)] px-2.5 py-1 text-xs font-semibold text-[var(--ink)]">
                   {largeText ? 'Grand' : 'Normal'}
                 </span>
-                <ChevronRight className="h-4 w-4 text-[var(--subtle)] rtl:rotate-180" />
+                <ChevronDown
+                  className={`h-4 w-4 text-[var(--subtle)] transition-transform ${
+                    openPrefPicker === 'size' ? 'rotate-180' : ''
+                  }`}
+                />
               </span>
             </button>
+            {openPrefPicker === 'size' && (
+              <div className="space-y-1 border-t border-[var(--outline-soft)] bg-[var(--bg)]/65 px-4 py-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (largeText) onToggleLargeText();
+                    setOpenPrefPicker(null);
+                  }}
+                  className={`flex min-h-[42px] w-full items-center justify-between rounded-xl px-3 text-xs font-semibold transition ${
+                    !largeText
+                      ? 'bg-[var(--primary-soft)] text-[var(--primary)]'
+                      : 'text-[var(--ink)] hover:bg-[var(--surface)]'
+                  }`}
+                >
+                  <span>Standard (Normal)</span>
+                  {!largeText && <Check className="h-4 w-4 shrink-0" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!largeText) onToggleLargeText();
+                    setOpenPrefPicker(null);
+                  }}
+                  className={`flex min-h-[42px] w-full items-center justify-between rounded-xl px-3 text-xs font-semibold transition ${
+                    largeText
+                      ? 'bg-[var(--primary-soft)] text-[var(--primary)]'
+                      : 'text-[var(--ink)] hover:bg-[var(--surface)]'
+                  }`}
+                >
+                  <span>Confort + (agrandi)</span>
+                  {largeText && <Check className="h-4 w-4 shrink-0" />}
+                </button>
+              </div>
+            )}
+
+            {onToggleDarijaLabels && (
+              <>
+                <div className="mx-4 border-t border-[var(--outline-soft)]" />
+                <button
+                  type="button"
+                  onClick={onToggleDarijaLabels}
+                  className="flex min-h-[54px] w-full items-center justify-between px-4 py-2.5 text-left transition hover:bg-[var(--ink)]/5"
+                >
+                  <div className="flex items-center gap-3">
+                    <BookOpen className="h-[19px] w-[19px] text-[var(--primary)]" />
+                    <div>
+                      <p className="text-sm font-semibold text-[var(--ink)]">Noms en darija</p>
+                      <p className="text-xs text-[var(--subtle)]">
+                        {showDarijaLabels
+                          ? 'Cours / الدروس · Exercices / التمارين'
+                          : 'Libellés français uniquement'}
+                      </p>
+                    </div>
+                  </div>
+                  <span
+                    className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors duration-300 ${
+                      showDarijaLabels ? 'bg-[var(--primary)]' : 'bg-[var(--outline)]'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform duration-300 ${
+                        showDarijaLabels ? 'translate-x-6' : 'translate-x-1'
+                      }`}
+                    />
+                  </span>
+                </button>
+              </>
+            )}
 
             <div className="mx-4 border-t border-[var(--outline-soft)]" />
 
@@ -536,6 +874,28 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
               </>
             )}
 
+            {onOpenOnboarding && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenOnboarding();
+                  }}
+                  className="flex min-h-[52px] w-full items-center justify-between px-4 py-2.5 text-left transition hover:bg-[var(--ink)]/5"
+                >
+                  <div className="flex items-center gap-3">
+                    <HelpCircle className="h-[19px] w-[19px] text-[var(--primary)]" />
+                    <span className="text-sm font-semibold text-[var(--ink)]">
+                      Comment utiliser l’application ?
+                    </span>
+                  </div>
+                  <ChevronRight className="h-4 w-4 text-[var(--subtle)] rtl:rotate-180" />
+                </button>
+                <div className="mx-4 border-t border-[var(--outline-soft)]" />
+              </>
+            )}
+
             <button
               type="button"
               onClick={() => {
@@ -543,15 +903,37 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                 onClose();
               }}
               disabled={syncing}
-              className="flex min-h-[52px] w-full items-center gap-3 px-4 py-2.5 text-left text-sm font-semibold text-[var(--ink)] transition hover:bg-[var(--ink)]/5 disabled:opacity-60"
+              className="flex min-h-[58px] w-full items-center gap-3 px-4 py-2.5 text-left transition hover:bg-[var(--ink)]/5 disabled:opacity-60"
             >
               <SyncMotionIcon
                 size={19}
                 syncing={syncing}
-                confirmed={syncConfirmed}
+                confirmed={syncConfirmed && isOnline && !hasPendingSync}
                 className="text-[var(--primary)]"
               />
-              <span>{syncing ? 'Synchronisation…' : 'Synchroniser les données'}</span>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-[var(--ink)]">
+                  {syncing
+                    ? 'Synchronisation…'
+                    : !isOnline
+                    ? 'Hors ligne'
+                    : hasPendingSync
+                    ? 'Progression non synchronisée'
+                    : lastSyncAt
+                    ? 'Synchronisé'
+                    : 'Synchroniser les données'}
+                </p>
+                <p className="text-[11px] text-[var(--subtle)]">
+                  {lastSyncAt
+                    ? `Dernière sync : ${new Date(lastSyncAt).toLocaleString('fr-FR', {
+                        day: '2-digit',
+                        month: '2-digit',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}`
+                    : 'Pas encore synchronisé'}
+                </p>
+              </div>
             </button>
 
             <div className="mx-4 border-t border-[var(--outline-soft)]" />

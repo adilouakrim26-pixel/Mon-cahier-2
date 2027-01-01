@@ -19,12 +19,17 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { CourseModule, Lesson } from '../types';
+import type { AttemptRecord, CourseModule, Lesson } from '../types';
 import { lessonMatchesModule } from '../lib/firestoreData';
 import { loadLessonPdfBytes } from '../lib/pdfChunks';
 import { cacheLessonForOffline, shareLesson } from '../lib/lessonActions';
 import { isLessonOfflineReady, lessonHasPdfSource } from '../lib/offlineStatus';
-import { sanitizeExternalUrl } from '../lib/sanitize';
+import { formatMoroccanGrade, sanitizeExternalUrl } from '../lib/sanitize';
+import {
+  estimateLessonBytes,
+  formatBytesCompact,
+  type LessonPageProgress,
+} from '../lib/studentState';
 import {
   deleteLessonWithChunks,
   renameLessonTitle,
@@ -50,6 +55,22 @@ interface CourseReaderViewProps {
   initialLessonId?: string | null;
   openReaderOnMount?: boolean;
   lessonQuestionCounts: Map<string, number>;
+  lessonQuestionIdsMap?: Map<string, string[]>;
+  attempts?: AttemptRecord[];
+  seenCounts?: Record<string, number>;
+  lessonPages?: Record<string, LessonPageProgress>;
+  onLessonPageChange?: (lessonId: string, page: number, numPages: number) => void;
+  isPageBookmarked?: (lessonId: string, page: number) => boolean;
+  onTogglePageBookmark?: (lesson: Lesson, page: number) => void;
+  onDownloadModuleOffline?: (moduleId: string) => void;
+  moduleDownloadState?: {
+    moduleId: string;
+    done: number;
+    total: number;
+    failed: number;
+    running: boolean;
+  } | null;
+  onCancelModuleDownload?: () => void;
   reorderHintSeen: boolean;
   hasCustomLessonOrderForModule: (moduleId: string) => boolean;
   applyLessonOrder: (moduleId: string, moduleLessons: Lesson[]) => Lesson[];
@@ -82,6 +103,16 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
   initialLessonId,
   openReaderOnMount = false,
   lessonQuestionCounts,
+  lessonQuestionIdsMap,
+  attempts = [],
+  seenCounts = {},
+  lessonPages = {},
+  onLessonPageChange,
+  isPageBookmarked,
+  onTogglePageBookmark,
+  onDownloadModuleOffline,
+  moduleDownloadState = null,
+  onCancelModuleDownload,
   reorderHintSeen,
   hasCustomLessonOrderForModule,
   applyLessonOrder,
@@ -229,6 +260,26 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
       ? filteredLessons[activeIndex + 1]
       : null;
 
+  const lastAttemptByLesson = useMemo(() => {
+    const m = new Map<string, AttemptRecord>();
+    for (const att of attempts) {
+      if (att.lessonId && !m.has(att.lessonId)) m.set(att.lessonId, att);
+    }
+    return m;
+  }, [attempts]);
+
+  const moduleDownloadableBytes = useMemo(() => {
+    if (!isInsideSingleModule) return 0;
+    return filteredLessons
+      .filter((l) => lessonHasPdfSource(l) && !cachedOfflineIds.has(l.id))
+      .reduce((sum, l) => sum + estimateLessonBytes(l), 0);
+  }, [isInsideSingleModule, filteredLessons, cachedOfflineIds]);
+
+  const moduleMissingOfflineCount = useMemo(() => {
+    if (!isInsideSingleModule) return 0;
+    return filteredLessons.filter((l) => lessonHasPdfSource(l) && !cachedOfflineIds.has(l.id)).length;
+  }, [isInsideSingleModule, filteredLessons, cachedOfflineIds]);
+
   const activeIsDone = activeLesson ? completedLessonIds.has(activeLesson.id) : false;
   const safeDriveUrl = activeLesson ? sanitizeExternalUrl(activeLesson.driveUrl) : null;
   const hasChunkedPdf = Boolean(
@@ -344,7 +395,7 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
     try {
       await updateLessonModule(lessonToMove.id, targetMod.id, targetMod.title);
       setLessonToMove(null);
-      onNotify?.(`Leçon déplacée vers ${targetMod.shortTitle || targetMod.title}.`);
+      onNotify?.(`Leçon déplacée vers ${targetMod.title}.`);
       await onRefreshData?.();
     } catch (err) {
       onNotify?.(formatFriendlyFirestoreError(err));
@@ -548,7 +599,7 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                 ).length;
                 return (
                   <option key={m.id} value={m.id}>
-                    {m.code} — {m.shortTitle || m.title} ({count})
+                    {m.code} — {m.title} ({count})
                   </option>
                 );
               })}
@@ -586,6 +637,68 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
             )}
           </div>
 
+          {isInsideSingleModule && onDownloadModuleOffline && (moduleMissingOfflineCount > 0 || (moduleDownloadState && moduleDownloadState.moduleId === selectedModuleId)) && (
+            <div className="mc-card flex flex-wrap items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5 text-xs">
+              {moduleDownloadState && moduleDownloadState.moduleId === selectedModuleId ? (
+                <>
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold text-[var(--ink)]">
+                      {moduleDownloadState.running
+                        ? `Téléchargement : ${moduleDownloadState.done}/${moduleDownloadState.total}`
+                        : moduleDownloadState.failed > 0
+                        ? `${moduleDownloadState.failed} cours non téléchargé(s)`
+                        : `Prêt hors ligne (${moduleDownloadState.done}/${moduleDownloadState.total})`}
+                    </p>
+                    <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-variant)]">
+                      <div
+                        className="h-full rounded-full bg-[var(--primary)] transition-all"
+                        style={{
+                          width: `${
+                            moduleDownloadState.total > 0
+                              ? Math.round((moduleDownloadState.done / moduleDownloadState.total) * 100)
+                              : 0
+                          }%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                  {moduleDownloadState.running && onCancelModuleDownload ? (
+                    <button
+                      type="button"
+                      onClick={onCancelModuleDownload}
+                      className="rounded-lg border border-[var(--outline)] px-2.5 py-1 text-[11px] font-semibold text-[var(--muted)]"
+                    >
+                      Annuler
+                    </button>
+                  ) : moduleDownloadState.failed > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => onDownloadModuleOffline(selectedModuleId)}
+                      className="rounded-lg bg-[var(--primary-soft)] px-2.5 py-1 text-[11px] font-bold text-[var(--primary)]"
+                    >
+                      Réessayer
+                    </button>
+                  ) : null}
+                </>
+              ) : (
+                <>
+                  <span className="text-[var(--muted)]">
+                    <strong className="font-semibold text-[var(--ink)]">{moduleMissingOfflineCount}</strong>{' '}
+                    PDF à enregistrer (~{formatBytesCompact(moduleDownloadableBytes)})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onDownloadModuleOffline(selectedModuleId)}
+                    className="inline-flex items-center gap-1 rounded-xl bg-[var(--primary-soft)] px-3 py-1.5 text-[11px] font-bold text-[var(--primary)] active:scale-95"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    <span>Tout télécharger</span>
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+
           {!reorderHintSeen && reorderAllowed && filteredLessons.length > 1 && (
             <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--outline-soft)] bg-[var(--surface)] px-3 py-1.5 text-[11.5px] text-[var(--muted)]">
               <span>Appui long pour réorganiser</span>
@@ -602,7 +715,7 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
 
           <div
             ref={lessonListScrollRef}
-            className="max-h-[68dvh] space-y-2.5 overflow-y-auto pr-0.5 lg:max-h-[calc(100dvh-235px)]"
+            className="max-h-[68dvh] space-y-2.5 overflow-y-auto pr-0.5 pb-28 lg:max-h-[calc(100dvh-235px)] lg:pb-4"
           >
             {filteredLessons.length === 0 ? (
               <div className="mc-card rounded-2xl p-6 text-center text-sm text-[var(--subtle)]">
@@ -647,7 +760,7 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                               ? 'border-[var(--primary)] bg-[var(--primary-soft)]'
                               : isDragging
                               ? ''
-                              : 'hover:border-[var(--gold)]'
+                              : 'hover:border-[var(--primary)]/50'
                           }`
                     }
                   >
@@ -688,43 +801,53 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                             {lesson.title}
                           </p>
                           <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] text-[var(--subtle)]">
-                            <span className="font-mono-num font-semibold text-[var(--primary)]">
-                              {String(idx + 1).padStart(2, '0')}
-                            </span>
-                            <span aria-hidden="true">·</span>
-                            <span className="max-w-[130px] truncate">
-                              {lesson.moduleTitle || 'Module'}
-                            </span>
-                            {lessonHasPdf && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span className="font-bold text-[var(--gold-ink)] dark:text-[var(--gold)]">
-                                  PDF
-                                </span>
-                              </>
-                            )}
-                            {lesson.pageCount ? (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span className="tabular-nums">{lesson.pageCount} p.</span>
-                              </>
-                            ) : null}
-                            {done && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span className="font-semibold text-[var(--success)]">
-                                  Terminé
-                                </span>
-                              </>
-                            )}
-                            {offlineReady && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span className="font-medium text-[var(--primary)]">
-                                  Hors ligne
-                                </span>
-                              </>
-                            )}
+                            {(() => {
+                              const lastAtt = lastAttemptByLesson.get(lesson.id);
+                              const totalQ = lessonQuestionCounts.get(lesson.id) || 0;
+                              const qIds = lessonQuestionIdsMap?.get(lesson.id) || [];
+                              const seenQ = qIds.reduce((n, id) => n + (seenCounts[id] ? 1 : 0), 0);
+                              const statusLabel = lastAtt
+                                ? `Dernière note ${formatMoroccanGrade(lastAtt.score, lastAtt.total)}`
+                                : done
+                                ? 'Lu'
+                                : 'Pas commencé';
+                              const statusClass = lastAtt
+                                ? 'font-semibold text-[var(--primary)]'
+                                : done
+                                ? 'font-semibold text-[var(--success)]'
+                                : 'text-[var(--subtle)]';
+                              return (
+                                <>
+                                  <span className="font-mono-num font-semibold text-[var(--primary)]">
+                                    {String(idx + 1).padStart(2, '0')}
+                                  </span>
+                                  <span aria-hidden="true">·</span>
+                                  <span className={statusClass}>{statusLabel}</span>
+                                  {totalQ > 0 && (
+                                    <>
+                                      <span aria-hidden="true">·</span>
+                                      <span className="font-mono-num tabular-nums">
+                                        Vu {seenQ}/{totalQ} Q
+                                      </span>
+                                    </>
+                                  )}
+                                  {lesson.pageCount ? (
+                                    <>
+                                      <span aria-hidden="true">·</span>
+                                      <span className="tabular-nums">{lesson.pageCount} p.</span>
+                                    </>
+                                  ) : null}
+                                  {offlineReady && (
+                                    <>
+                                      <span aria-hidden="true">·</span>
+                                      <span className="font-medium text-[var(--success)]">
+                                        Hors ligne
+                                      </span>
+                                    </>
+                                  )}
+                                </>
+                              );
+                            })()}
                           </div>
                         </button>
 
@@ -774,14 +897,15 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setMobileShowReader(false)}
-                  aria-label="Retour à la liste des cours"
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--surface-variant)]/80 text-[var(--primary)] transition active:scale-95 lg:hidden rtl:rotate-180"
+                  aria-label="Fermer le lecteur"
+                  className="inline-flex h-9 shrink-0 items-center gap-1 rounded-xl bg-[var(--surface-variant)]/85 px-2.5 text-xs font-bold text-[var(--primary)] transition active:scale-95 lg:hidden"
                 >
-                  <ArrowLeft className="h-5 w-5" />
+                  <X className="h-4 w-4 shrink-0" />
+                  <span>Fermer</span>
                 </button>
 
                 <div className="min-w-0 flex-1 px-0.5">
-                  <h2 className="truncate text-[14px] font-bold leading-tight text-[var(--ink)] sm:text-[15px]">
+                  <h2 className="line-clamp-2 text-[14px] font-bold leading-tight text-[var(--ink)] sm:text-[15px]">
                     {activeLesson.title}
                   </h2>
                   <p className="truncate text-[11px] font-medium text-[var(--subtle)]">
@@ -849,12 +973,12 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setFocusFullscreen(true)}
-                    aria-label="Ouvrir en mode Focus plein écran"
-                    title="Mode Focus plein écran"
+                    aria-label="Plein écran"
+                    title="Plein écran"
                     className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-[var(--outline)]/70 bg-[var(--bg)] px-2.5 text-xs font-semibold text-[var(--ink)] transition active:scale-95"
                   >
                     <Maximize2 className="h-4 w-4 shrink-0" />
-                    <span className="hidden sm:inline">Focus</span>
+                    <span className="hidden sm:inline">Plein écran</span>
                   </button>
                 )}
               </div>
@@ -911,6 +1035,14 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                       fullscreen={focusFullscreen}
                       onFullscreenChange={setFocusFullscreen}
                       footerSlot={lessonEndFooter}
+                      initialPage={lessonPages[activeLesson.id]?.page}
+                      onPageChange={(page, numPages) =>
+                        onLessonPageChange?.(activeLesson.id, page, numPages)
+                      }
+                      isPageBookmarked={(page) =>
+                        Boolean(isPageBookmarked?.(activeLesson.id, page))
+                      }
+                      onTogglePageBookmark={(page) => onTogglePageBookmark?.(activeLesson, page)}
                     />
                   ) : safeDriveUrl ? (
                     <PdfReader
@@ -920,6 +1052,14 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                       fullscreen={focusFullscreen}
                       onFullscreenChange={setFocusFullscreen}
                       footerSlot={lessonEndFooter}
+                      initialPage={lessonPages[activeLesson.id]?.page}
+                      onPageChange={(page, numPages) =>
+                        onLessonPageChange?.(activeLesson.id, page, numPages)
+                      }
+                      isPageBookmarked={(page) =>
+                        Boolean(isPageBookmarked?.(activeLesson.id, page))
+                      }
+                      onTogglePageBookmark={(page) => onTogglePageBookmark?.(activeLesson, page)}
                     />
                   ) : (
                     <div className="flex flex-1 flex-col items-center justify-center p-6 text-center">
@@ -965,7 +1105,7 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                             className="fixed end-3 z-30 inline-flex h-10 items-center gap-1.5 rounded-full border border-[var(--outline)]/60 bg-[var(--surface)]/92 px-3.5 text-xs font-bold text-[var(--ink)] shadow-xl backdrop-blur-md transition active:scale-95"
                           >
                             <X className="h-4 w-4" />
-                            <span>Quitter</span>
+                            <span>Fermer</span>
                           </button>
                           <div
                             className="h-full w-full overflow-y-auto overscroll-contain px-4 pt-12 pb-10 sm:px-8"

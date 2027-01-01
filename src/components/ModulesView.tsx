@@ -7,31 +7,66 @@ import {
   BookOpen,
   CheckCircle2,
   ClipboardCheck,
+  Download,
   Edit3,
+  Pin,
   RotateCcw,
   Search,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
-import type { CourseModule, Lesson } from '../types';
+import type { CourseModule, Lesson, QuizDef } from '../types';
+import {
+  estimateLessonBytes,
+  formatBytesCompact,
+  type ActiveQuizDraft,
+  type DailyReviewSuggestion,
+  type LessonPageProgress,
+  type RecentItem,
+} from '../lib/studentState';
 import { useLongPressReorder } from '../hooks/useLongPressReorder';
 import { formatFriendlyFirestoreError } from '../lib/firebase';
 import { deleteModuleById, renameModuleTitle } from '../lib/adminOps';
 import { ActionPopoverMenu, type PopoverMenuItem } from './ActionPopoverMenu';
 import { ConfirmDialog } from './ConfirmDialog';
 import { RenameDialog } from './AdminQuickModals';
+import { GlobalSearchBar, type SearchTarget } from './GlobalSearchBar';
 import { ModuleArtwork } from './ModuleArtwork';
 import { GoalRing, MilestoneFlagIcon, TriSpinLoader, VerifyCheckIcon } from './MicroMotions';
 
 interface ModulesViewProps {
   modules: CourseModule[];
   lessons: Lesson[];
+  quizzes?: QuizDef[];
   completedLessonIds: Set<string>;
   lastLesson: Lesson | null;
   isLoading?: boolean;
   isOnline?: boolean;
   isAdmin?: boolean;
   lessonQuestionCounts: Map<string, number>;
+  recentItems?: RecentItem[];
+  activeQuizDraft?: ActiveQuizDraft | null;
+  lessonPages?: Record<string, LessonPageProgress>;
+  pinnedModuleIds?: string[];
+  mistakeCount?: number;
+  dailyReviews?: DailyReviewSuggestion[];
+  moduleDownloadState?: {
+    moduleId: string;
+    done: number;
+    total: number;
+    failed: number;
+    running: boolean;
+  } | null;
+  onSelectSearchTarget?: (target: SearchTarget) => void;
+  onTogglePinModule?: (moduleId: string) => void;
+  onResumeDraft?: () => void;
+  onAbandonDraft?: () => void;
+  onOpenMistakes?: () => void;
+  onQuickReview?: () => void;
+  onDismissReview?: (lessonId: string) => void;
+  onDownloadModuleOffline?: (moduleId: string) => void;
+  onCancelModuleDownload?: () => void;
   hasCustomModuleOrder: boolean;
   hasCustomLessonOrderForModule: (moduleId: string) => boolean;
   reorderHintSeen: boolean;
@@ -52,12 +87,29 @@ interface ModulesViewProps {
 export const ModulesView: React.FC<ModulesViewProps> = ({
   modules,
   lessons,
+  quizzes = [],
   completedLessonIds,
   lastLesson,
   isLoading = false,
   isOnline = true,
   isAdmin = false,
   lessonQuestionCounts,
+  recentItems = [],
+  activeQuizDraft = null,
+  lessonPages = {},
+  pinnedModuleIds = [],
+  mistakeCount = 0,
+  dailyReviews = [],
+  moduleDownloadState = null,
+  onSelectSearchTarget,
+  onTogglePinModule,
+  onResumeDraft,
+  onAbandonDraft,
+  onOpenMistakes,
+  onQuickReview,
+  onDismissReview,
+  onDownloadModuleOffline,
+  onCancelModuleDownload,
   hasCustomModuleOrder,
   hasCustomLessonOrderForModule,
   reorderHintSeen,
@@ -75,6 +127,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
   onNotify,
 }) => {
   const [query, setQuery] = useState('');
+  const [confirmAbandonDraft, setConfirmAbandonDraft] = useState(false);
   const [justToggledLessonId, setJustToggledLessonId] = useState<string | null>(null);
   const [justCompletedModuleId, setJustCompletedModuleId] = useState<string | null>(null);
   const prevModuleCompleteRef = useRef<Map<string, boolean> | null>(null);
@@ -129,16 +182,25 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
   const trimmedQuery = query.trim().toLowerCase();
   const filterActive = Boolean(trimmedQuery);
 
+  const pinnedSet = useMemo(() => new Set(pinnedModuleIds), [pinnedModuleIds]);
+
+  const orderedWithPins = useMemo(() => {
+    if (pinnedModuleIds.length === 0) return modules;
+    const pinned = modules.filter((m) => pinnedSet.has(m.id));
+    const rest = modules.filter((m) => !pinnedSet.has(m.id));
+    return [...pinned, ...rest];
+  }, [modules, pinnedModuleIds, pinnedSet]);
+
   const filteredModules = useMemo(() => {
-    if (!trimmedQuery) return modules;
-    return modules.filter((m) => {
+    if (!trimmedQuery) return orderedWithPins;
+    return orderedWithPins.filter((m) => {
       const haystack = [m.code, m.title, m.shortTitle, m.subtitle, ...m.keywords]
         .filter(Boolean)
         .join(' ')
         .toLowerCase();
       return haystack.includes(trimmedQuery);
     });
-  }, [modules, trimmedQuery]);
+  }, [orderedWithPins, trimmedQuery]);
 
   const matchedLessons = useMemo(() => {
     if (!trimmedQuery) return [];
@@ -208,6 +270,9 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
       null;
     const hasCustomLessons = hasCustomLessonOrderForModule(mod.id);
 
+    const isPinned = pinnedSet.has(mod.id);
+    const modApproxBytes = modLessons.reduce((sum, l) => sum + estimateLessonBytes(l), 0);
+
     const studentItems: PopoverMenuItem[] = [
       {
         id: 'continue',
@@ -222,6 +287,25 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
         onSelect: () => onPracticeModule(mod.id),
       },
     ];
+
+    if (onTogglePinModule) {
+      studentItems.push({
+        id: 'pin',
+        label: isPinned ? 'Retirer l’épingle' : 'Épingler en haut',
+        icon: Pin,
+        active: isPinned,
+        onSelect: () => onTogglePinModule(mod.id),
+      });
+    }
+
+    if (onDownloadModuleOffline && modLessons.length > 0) {
+      studentItems.push({
+        id: 'dl-mod',
+        label: `Tout hors ligne (${modLessons.length} · ~${formatBytesCompact(modApproxBytes)})`,
+        icon: Download,
+        onSelect: () => onDownloadModuleOffline(mod.id),
+      });
+    }
 
     if (!filterActive && filteredModules.length > 1) {
       studentItems.push(
@@ -348,29 +432,6 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
     );
   }
 
-  // Never display 0 modules / empty messages while data is loading
-  if (isLoading && modules.length === 0) {
-    return (
-      <div className="space-y-4 mc-animate-in">
-        <div className="mc-card flex flex-col items-center justify-center gap-3 rounded-[22px] px-6 py-10 text-center">
-          <TriSpinLoader size={28} label="Chargement de vos cours" className="text-[var(--primary)]" />
-          <p className="font-display text-base font-semibold text-[var(--ink)]">
-            Chargement de vos cours…
-          </p>
-          <p className="text-xs text-[var(--subtle)]">
-            Préparation de vos modules et leçons enregistrés.
-          </p>
-        </div>
-        <div className="mx-auto grid max-w-[960px] grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="h-24 animate-pulse rounded-[22px] bg-[var(--surface)]" />
-          <div className="h-24 animate-pulse rounded-[22px] bg-[var(--surface)]" />
-          <div className="h-24 animate-pulse rounded-[22px] bg-[var(--surface)]" />
-          <div className="h-24 animate-pulse rounded-[22px] bg-[var(--surface)]" />
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-4 mc-animate-in">
       {/* Compact Essential Header Card */}
@@ -429,66 +490,246 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
         </div>
       </section>
 
-      {/* Quick Resume Last Lesson (effortless 1-tap access) */}
-      {lastLesson && !filterActive && (
-        <section className="mc-card flex flex-col gap-3 rounded-[22px] border-[var(--gold)]/45 p-4 sm:flex-row sm:items-center sm:justify-between">
+      {/* Unified Search Bar (modules, lessons, series, polycops — never Admin) */}
+      {onSelectSearchTarget ? (
+        <GlobalSearchBar
+          modules={modules}
+          lessons={lessons}
+          quizzes={quizzes}
+          recentItems={recentItems}
+          onSelectTarget={onSelectSearchTarget}
+        />
+      ) : (
+        <div className="relative max-w-md">
+          <Search
+            className="pointer-events-none absolute top-1/2 start-3.5 h-4 w-4 -translate-y-1/2 text-[var(--subtle)]"
+            aria-hidden="true"
+          />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Chercher un module ou un cours…"
+            aria-label="Chercher un module ou un cours"
+            className="min-h-[48px] w-full rounded-2xl border border-[var(--outline)] bg-[var(--surface)] pe-10 ps-10 text-sm text-[var(--ink)] placeholder:text-[var(--subtle)] outline-none transition focus:border-[var(--primary)] focus:ring-2 focus:ring-[var(--primary)]/15"
+          />
+          {query && (
+            <button
+              type="button"
+              onClick={() => setQuery('')}
+              aria-label="Effacer la recherche"
+              className="absolute top-1/2 end-2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-xl text-[var(--subtle)] hover:bg-[var(--surface-variant)] hover:text-[var(--ink)]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* 1. Resume Where You Stopped (max 2 compact lines, draft + last PDF page, or first lesson CTA) */}
+      {!filterActive && (() => {
+        const hasDraft = Boolean(activeQuizDraft && activeQuizDraft.session.questions.length > 0);
+        const draftAnswered = activeQuizDraft
+          ? activeQuizDraft.session.questions.filter(
+              (q) => (activeQuizDraft.answers[q.id]?.length || 0) > 0 || activeQuizDraft.idkIds.includes(q.id)
+            ).length
+          : 0;
+        const pageProg = lastLesson ? lessonPages[lastLesson.id] : undefined;
+        const firstLesson = lessons[0] || null;
+
+        if (!hasDraft && !lastLesson) {
+          return firstLesson ? (
+            <section className="mc-card flex flex-wrap items-center justify-between gap-3 rounded-[20px] border-[var(--primary)]/30 px-4 py-3">
+              <div className="min-w-0">
+                <p className="text-[11px] font-bold tracking-wide text-[var(--primary)] uppercase">
+                  Première étape
+                </p>
+                <p className="truncate text-sm font-semibold text-[var(--ink)]">
+                  Commencer le premier cours
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onOpenLesson(firstLesson)}
+                className="inline-flex min-h-[42px] shrink-0 items-center gap-1.5 rounded-xl bg-[var(--primary)] px-4 text-xs font-bold text-[var(--on-primary)] transition active:scale-[0.98]"
+              >
+                <BookOpen className="h-3.5 w-3.5" />
+                <span>Commencer</span>
+              </button>
+            </section>
+          ) : null;
+        }
+
+        return (
+          <section className="mc-card divide-y divide-[var(--outline-soft)] rounded-[20px] border-[var(--primary)]/35 overflow-hidden">
+            {hasDraft && activeQuizDraft && (
+              <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-[11px] font-bold text-[var(--primary)]">
+                    Série en cours · {draftAnswered}/{activeQuizDraft.session.questions.length}
+                  </p>
+                  <p className="truncate text-sm font-semibold text-[var(--ink)]">
+                    {activeQuizDraft.session.title}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onResumeDraft?.()}
+                    className="inline-flex min-h-[38px] items-center gap-1 rounded-xl bg-[var(--primary)] px-3 text-xs font-bold text-[var(--on-primary)] active:scale-95"
+                  >
+                    <span>Reprendre</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmAbandonDraft(true)}
+                    className="inline-flex min-h-[38px] items-center rounded-xl border border-[var(--outline-soft)] bg-[var(--bg)] px-2.5 text-xs font-semibold text-[var(--subtle)] hover:text-[var(--danger)] active:scale-95"
+                  >
+                    Abandonner
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {lastLesson && (
+              <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-[11px] font-bold text-[var(--subtle)]">
+                    Reprendre la lecture
+                    {pageProg && pageProg.numPages > 0 ? ` · page ${pageProg.page}/${pageProg.numPages}` : ''}
+                  </p>
+                  <p className="truncate text-sm font-semibold text-[var(--ink)]">
+                    {lastLesson.title}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onOpenLesson(lastLesson)}
+                    className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-[var(--primary)]/35 bg-[var(--primary-soft)] px-3 text-xs font-bold text-[var(--primary)] active:scale-95"
+                  >
+                    <BookOpen className="h-3.5 w-3.5" />
+                    <span>Continuer</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </section>
+        );
+      })()}
+
+      {/* 2. Quick Review & Mistakes Row (compact, calm) */}
+      {!filterActive && (onQuickReview || (onOpenMistakes && mistakeCount > 0)) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {onQuickReview && (
+            <button
+              type="button"
+              onClick={onQuickReview}
+              className="inline-flex min-h-[42px] items-center gap-2 rounded-2xl bg-[var(--primary)] px-4 text-xs font-bold text-[var(--on-primary)] shadow-xs transition active:scale-[0.98]"
+            >
+              <Sparkles className="h-4 w-4" />
+              <span>Réviser maintenant</span>
+            </button>
+          )}
+          {onOpenMistakes && mistakeCount > 0 && (
+            <button
+              type="button"
+              onClick={onOpenMistakes}
+              className="inline-flex min-h-[42px] items-center gap-2 rounded-2xl border border-[var(--danger)]/35 bg-[var(--danger-soft)]/70 px-4 text-xs font-bold text-[var(--danger)] transition active:scale-[0.98]"
+            >
+              <span>Mes erreurs ({mistakeCount})</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* 3. Active Module Offline Batch Download Progress */}
+      {moduleDownloadState && (
+        <div className="mc-card flex flex-wrap items-center justify-between gap-2.5 rounded-2xl px-4 py-2.5 text-xs">
           <div className="min-w-0 flex-1">
-            <p className="text-[11px] font-semibold tracking-wide text-[var(--gold-ink)] dark:text-[var(--gold)]">
-              Reprendre ma lecture
+            <p className="font-semibold text-[var(--ink)]">
+              {moduleDownloadState.running
+                ? `Téléchargement hors ligne : ${moduleDownloadState.done}/${moduleDownloadState.total}`
+                : moduleDownloadState.failed > 0
+                ? `${moduleDownloadState.failed} cours non téléchargé(s) — réessayer`
+                : `Module prêt hors ligne (${moduleDownloadState.done}/${moduleDownloadState.total})`}
             </p>
-            <p className="mt-0.5 truncate font-display text-[15px] font-bold text-[var(--ink)]">
-              {lastLesson.title}
-            </p>
-            <p className="truncate text-xs text-[var(--subtle)]">
-              {lastLesson.moduleTitle || 'Module IPS1'}
-            </p>
+            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-variant)]">
+              <div
+                className="h-full rounded-full bg-[var(--primary)] transition-all"
+                style={{
+                  width: `${
+                    moduleDownloadState.total > 0
+                      ? Math.round((moduleDownloadState.done / moduleDownloadState.total) * 100)
+                      : 0
+                  }%`,
+                }}
+              />
+            </div>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+          {moduleDownloadState.running && onCancelModuleDownload ? (
             <button
               type="button"
-              onClick={() => onOpenLesson(lastLesson)}
-              className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[var(--primary)] px-4 text-xs font-bold text-[var(--on-primary)] transition active:scale-[0.98] sm:flex-none"
+              onClick={onCancelModuleDownload}
+              className="rounded-lg border border-[var(--outline)] px-2.5 py-1 text-[11px] font-semibold text-[var(--muted)]"
             >
-              <BookOpen className="h-3.5 w-3.5" />
-              <span>Lire</span>
+              Annuler
             </button>
+          ) : moduleDownloadState.failed > 0 && onDownloadModuleOffline ? (
             <button
               type="button"
-              onClick={() => onPracticeLesson(lastLesson)}
-              className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[var(--outline)] bg-[var(--bg)] px-4 text-xs font-bold text-[var(--ink)] transition active:scale-[0.98] sm:flex-none"
+              onClick={() => onDownloadModuleOffline(moduleDownloadState.moduleId)}
+              className="rounded-lg bg-[var(--primary-soft)] px-2.5 py-1 text-[11px] font-bold text-[var(--primary)]"
             >
-              <ClipboardCheck className="h-3.5 w-3.5 text-[var(--primary)]" />
-              <span>Exercices</span>
+              Réessayer
             </button>
+          ) : null}
+        </div>
+      )}
+
+      {/* 4. Today's Review Strip (max 3 lessons, short reason, dismiss for today) */}
+      {!filterActive && dailyReviews.length > 0 && (
+        <section className="space-y-2">
+          <h2 className="text-xs font-bold tracking-wide text-[var(--subtle)] uppercase">
+            À réviser aujourd’hui
+          </h2>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            {dailyReviews.slice(0, 3).map((rec) => {
+              const target = rec.lesson;
+              return (
+                <div
+                  key={target.id}
+                  className="mc-card flex items-start justify-between gap-2 rounded-2xl px-3.5 py-2.5"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onPracticeLesson(target)}
+                    className="min-w-0 flex-1 text-start"
+                  >
+                    <p className="truncate text-[13px] font-semibold text-[var(--ink)]">
+                      {target.title}
+                    </p>
+                    <p className="mt-0.5 text-[11px] font-medium text-[var(--primary)]">
+                      {rec.reason}
+                    </p>
+                  </button>
+                  {onDismissReview && (
+                    <button
+                      type="button"
+                      onClick={() => onDismissReview(target.id)}
+                      aria-label="Masquer pour aujourd’hui"
+                      title="Pas aujourd’hui"
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--subtle)] hover:bg-[var(--surface-variant)] hover:text-[var(--ink)]"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </section>
       )}
-
-      {/* Search Bar */}
-      <div className="relative max-w-md">
-        <Search
-          className="pointer-events-none absolute top-1/2 start-3.5 h-4 w-4 -translate-y-1/2 text-[var(--subtle)]"
-          aria-hidden="true"
-        />
-        <input
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Chercher un module ou un cours…"
-          aria-label="Chercher un module ou un cours"
-          className="min-h-[48px] w-full rounded-2xl border border-[var(--outline)] bg-[var(--surface)] pe-10 ps-10 text-sm text-[var(--ink)] placeholder:text-[var(--subtle)] outline-none transition focus:border-[var(--primary)] focus:ring-2 focus:ring-[var(--primary)]/15"
-        />
-        {query && (
-          <button
-            type="button"
-            onClick={() => setQuery('')}
-            aria-label="Effacer la recherche"
-            className="absolute top-1/2 end-2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-xl text-[var(--subtle)] hover:bg-[var(--surface-variant)] hover:text-[var(--ink)]"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        )}
-      </div>
 
       {/* First-time discreet gesture hint (auto-vanishes permanently after use or dismiss) */}
       {!reorderHintSeen && !filterActive && filteredModules.length > 1 && (
@@ -616,10 +857,18 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                       }}
                       className="flex min-w-0 flex-1 items-center gap-3.5 text-start transition-transform active:scale-[0.99]"
                     >
-                      <ModuleArtwork artworkKey={mod.artworkKey} code={mod.code} size="md" />
+                      <ModuleArtwork
+                        artworkKey={mod.artworkKey}
+                        code={mod.code}
+                        title={mod.title}
+                        size="md"
+                      />
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] font-medium text-[var(--subtle)]">
-                          <span className="font-mono-num font-bold text-[var(--primary)]">
+                          <span className="inline-flex items-center gap-1 font-mono-num font-bold text-[var(--primary)]">
+                            {pinnedSet.has(mod.id) && (
+                              <Pin className="h-3 w-3 shrink-0" aria-label="Épinglé" />
+                            )}
                             {mod.code}
                           </span>
                           <span aria-hidden="true">·</span>
@@ -697,7 +946,12 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
             style={floatingOverlayStyle}
             className="elevation-2 flex items-center gap-3.5 rounded-[22px] p-3.5 pe-12"
           >
-            <ModuleArtwork artworkKey={draggingItem.artworkKey} code={draggingItem.code} size="md" />
+            <ModuleArtwork
+              artworkKey={draggingItem.artworkKey}
+              code={draggingItem.code}
+              title={draggingItem.title}
+              size="md"
+            />
             <div className="min-w-0 flex-1">
               <p className="font-mono-num text-[11.5px] font-bold text-[var(--primary)]">
                 {draggingItem.code}
@@ -743,6 +997,28 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
           />
         </>
       )}
+      {/* Confirm Abandon Quiz Draft */}
+      <ConfirmDialog
+        open={confirmAbandonDraft}
+        title="Abandonner la série en cours ?"
+        description={
+          <p>
+            Votre progression non soumise pour{' '}
+            <strong className="font-semibold text-[var(--ink)]">
+              « {activeQuizDraft?.session.title || ''} »
+            </strong>{' '}
+            sera effacée.
+          </p>
+        }
+        safeLabel="Conserver"
+        confirmLabel="Abandonner la série"
+        intent="destructive"
+        onCancel={() => setConfirmAbandonDraft(false)}
+        onConfirm={() => {
+          setConfirmAbandonDraft(false);
+          onAbandonDraft?.();
+        }}
+      />
     </div>
   );
 };

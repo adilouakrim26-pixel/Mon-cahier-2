@@ -66,7 +66,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               </h2>
               <p className="mt-2.5 text-[13.5px] leading-relaxed text-[#E1EFE7]/90 sm:text-[15px]">
                 Plateforme conçue pour les étudiants IPS1 de l’UM6SS : modules, polycops, résumés,
-                QCM/QCU et examens blancs synchronisés en temps réel.
+                questions QCU/QCM et examens blancs synchronisés en temps réel.
               </p>
             </div>
           </div>
@@ -96,7 +96,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               Connexion étudiant
             </h3>
             <p className="mt-1 text-[13px] leading-snug text-[var(--muted)] sm:mt-2 sm:text-sm sm:leading-relaxed">
-              Accédez à vos cours et QCM UM6SS avec votre compte Google.
+              Accédez à vos cours et exercices UM6SS avec votre compte Google.
             </p>
 
             {!isOnline && (

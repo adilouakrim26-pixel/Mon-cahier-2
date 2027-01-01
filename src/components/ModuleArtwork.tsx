@@ -3,6 +3,9 @@ import {
   Activity,
   BookOpen,
   Brain,
+  ClipboardList,
+  Dna,
+  Droplets,
   FlaskConical,
   HeartPulse,
   Microscope,
@@ -15,6 +18,7 @@ import {
 interface ModuleArtworkProps {
   artworkKey?: string;
   code?: string;
+  title?: string;
   size?: 'sm' | 'md';
 }
 
@@ -25,20 +29,39 @@ interface ModuleArtworkProps {
 export const ModuleArtwork: React.FC<ModuleArtworkProps> = ({
   artworkKey = '',
   code = '',
+  title = '',
   size = 'md',
 }) => {
-  const key = `${artworkKey} ${code}`.toLowerCase();
+  const key = `${artworkKey} ${code} ${title}`
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
 
   let Icon = BookOpen;
   let gradId = 'mc-crest-emerald';
   let stops: [string, string] = ['#0D5C43', '#04271D'];
   let iconColor = '#F6DC9E';
 
-  if (key.includes('anat') || key.includes('physio') || key.includes('cardio')) {
+  if (key.includes('semio')) {
+    Icon = Stethoscope;
+    gradId = 'mc-crest-semio';
+    stops = ['#0C5A4B', '#052A23'];
+    iconColor = '#DFF7EF';
+  } else if (key.includes('anat') || key.includes('physio') || key.includes('cardio')) {
     Icon = HeartPulse;
     gradId = 'mc-crest-anat';
     stops = ['#0E5A42', '#05261C'];
     iconColor = '#F7DF9F';
+  } else if (key.includes('genet') || key.includes('embryo')) {
+    Icon = Dna;
+    gradId = 'mc-crest-genet';
+    stops = ['#2D5A88', '#122942'];
+    iconColor = '#E0EEFC';
+  } else if (key.includes('hemato') || key.includes('immuno') || key.includes('sang')) {
+    Icon = Droplets;
+    gradId = 'mc-crest-hemato';
+    stops = ['#8F3443', '#42141D'];
+    iconColor = '#FDE8EC';
   } else if (key.includes('micro') || key.includes('bio') || key.includes('parasit')) {
     Icon = Microscope;
     gradId = 'mc-crest-micro';
@@ -50,7 +73,7 @@ export const ModuleArtwork: React.FC<ModuleArtworkProps> = ({
     stops = ['#5846A6', '#251B4D'];
     iconColor = '#EAE5FF';
   } else if (key.includes('soin') || key.includes('nurs') || key.includes('clin')) {
-    Icon = Stethoscope;
+    Icon = ClipboardList;
     gradId = 'mc-crest-soin';
     stops = ['#0A533C', '#04231A'];
     iconColor = '#F5DA95';
@@ -59,7 +82,7 @@ export const ModuleArtwork: React.FC<ModuleArtworkProps> = ({
     gradId = 'mc-crest-urg';
     stops = ['#962E2E', '#471216'];
     iconColor = '#FDE5E5';
-  } else if (key.includes('hyg') || key.includes('prevent') || key.includes('sante')) {
+  } else if (key.includes('hyg') || key.includes('prevent') || key.includes('sante') || key.includes('epid')) {
     Icon = ShieldPlus;
     gradId = 'mc-crest-hyg';
     stops = ['#176951', '#073125'];

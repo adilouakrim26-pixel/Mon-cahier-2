@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Minus, Plus } from 'lucide-react';
+import { Check, ChevronDown, Minus, Plus, Search, X } from 'lucide-react';
 import type { ActiveQuizSession, CourseModule, Lesson, Question } from '../types';
 import { lessonMatchesModule } from '../lib/firestoreData';
-import { shuffleArray } from '../lib/sanitize';
+import { prioritizeQuestions } from '../lib/studentState';
 import { GlassSheet } from './GlassSheet';
 
 interface QuizBuilderSheetProps {
@@ -11,6 +11,7 @@ interface QuizBuilderSheetProps {
   modules: CourseModule[];
   lessons: Lesson[];
   questions: Question[];
+  seenCounts?: Record<string, number>;
   initialLessonId?: string;
   initialModuleId?: string;
   onLaunch: (session: ActiveQuizSession) => void;
@@ -18,18 +19,27 @@ interface QuizBuilderSheetProps {
 
 type FormatChoice = 'QCU' | 'QCM' | 'Mixte';
 
+interface GroupedLessonSection {
+  moduleId: string;
+  label: string;
+  lessons: Lesson[];
+}
+
 export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
   open,
   onClose,
   modules,
   lessons,
   questions,
+  seenCounts,
   initialLessonId,
   initialModuleId,
   onLaunch,
 }) => {
   const [selectedModuleId, setSelectedModuleId] = useState<string>('all');
   const [selectedLessonId, setSelectedLessonId] = useState<string>('all');
+  const [lessonPickerOpen, setLessonPickerOpen] = useState(false);
+  const [lessonSearch, setLessonSearch] = useState('');
   const [countRaw, setCountRaw] = useState<string>('20');
   const [format, setFormat] = useState<FormatChoice>('Mixte');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -37,10 +47,16 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
 
   // Sync initial module & lesson cleanly when sheet opens
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setLessonPickerOpen(false);
+      setLessonSearch('');
+      return;
+    }
     setErrorMsg(null);
     setCountRaw('20');
     setFormat('Mixte');
+    setLessonPickerOpen(false);
+    setLessonSearch('');
 
     const initLesson = initialLessonId
       ? lessons.find((l) => l.id === initialLessonId) || null
@@ -78,6 +94,59 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
     [moduleFilteredLessons]
   );
 
+  // Per-lesson valid question counts for the currently chosen format (QCU/QCM/Mixte)
+  const lessonCountsForFormat = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const q of questions) {
+      if (!q.lessonId) continue;
+      if (q.options.length < 2 || q.correctIndices.length < 1) continue;
+      if (format !== 'Mixte' && q.questionType !== format) continue;
+      map.set(q.lessonId, (map.get(q.lessonId) || 0) + 1);
+    }
+    return map;
+  }, [questions, format]);
+
+  // Group lessons under clear, non-selectable module dividers with live search filtering
+  const groupedLessons: GroupedLessonSection[] = useMemo(() => {
+    const q = lessonSearch.trim().toLowerCase();
+    const matchesSearch = (l: Lesson) => {
+      if (!q) return true;
+      return [l.title, l.moduleTitle, ...l.keywords].filter(Boolean).join(' ').toLowerCase().includes(q);
+    };
+
+    if (selectedModuleId !== 'all' && selectedModule) {
+      const list = moduleFilteredLessons.filter(matchesSearch);
+      return list.length > 0
+        ? [{ moduleId: selectedModule.id, label: `${selectedModule.code} — ${selectedModule.title}`, lessons: list }]
+        : [];
+    }
+
+    const assigned = new Set<string>();
+    const sections: GroupedLessonSection[] = [];
+    for (const mod of modules) {
+      const list = lessons.filter(
+        (l) => (l.moduleId === mod.id || lessonMatchesModule(l, mod)) && matchesSearch(l)
+      );
+      list.forEach((l) => assigned.add(l.id));
+      if (list.length > 0) {
+        sections.push({
+          moduleId: mod.id,
+          label: `${mod.code} — ${mod.title}`,
+          lessons: list,
+        });
+      }
+    }
+    const leftovers = lessons.filter((l) => !assigned.has(l.id) && matchesSearch(l));
+    if (leftovers.length > 0) {
+      sections.push({
+        moduleId: '__other__',
+        label: 'Autres cours',
+        lessons: leftovers,
+      });
+    }
+    return sections;
+  }, [lessons, modules, moduleFilteredLessons, selectedModuleId, selectedModule, lessonSearch]);
+
   const availableQuestions = useMemo(() => {
     return questions.filter((q) => {
       if (selectedLessonId !== 'all') {
@@ -100,10 +169,15 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
   const exceedsAvailable =
     availableQuestions.length > 0 && parsedCount > availableQuestions.length;
 
+  const selectedLessonObj = useMemo(
+    () => (selectedLessonId !== 'all' ? lessons.find((l) => l.id === selectedLessonId) || null : null),
+    [lessons, selectedLessonId]
+  );
+
   const handleModuleChange = (nextModId: string) => {
     setSelectedModuleId(nextModId);
-    // Automatically reset selected lesson so no cross-module lesson stays active
     setSelectedLessonId('all');
+    setLessonSearch('');
     setErrorMsg(null);
   };
 
@@ -174,11 +248,7 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
       return;
     }
 
-    const chosenLesson =
-      selectedLessonId !== 'all'
-        ? moduleFilteredLessons.find((l) => l.id === selectedLessonId) || null
-        : null;
-
+    const chosenLesson = selectedLessonObj;
     const chosenModule =
       selectedModule ||
       (chosenLesson ? modules.find((m) => m.id === chosenLesson.moduleId) || null : null);
@@ -196,7 +266,7 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
       lessonId: chosenLesson?.id,
       source: 'bank',
       isMockExam: false,
-      questions: shuffleArray(availableQuestions).slice(0, requested),
+      questions: prioritizeQuestions(availableQuestions, seenCounts || {}, requested),
       startedAtMs: Date.now(),
     });
   };
@@ -207,7 +277,7 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
       onClose={onClose}
       title="Entraînement personnalisé"
       subtitle="Choisissez le module, le cours, le nombre et le type de questions."
-      maxWidthClass="max-w-[430px]"
+      maxWidthClass="max-w-[440px]"
       footer={
         <button
           type="button"
@@ -238,47 +308,163 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
             <option value="all">Tous les modules ({modules.length})</option>
             {modules.map((mod) => (
               <option key={mod.id} value={mod.id}>
-                {mod.code} — {mod.shortTitle || mod.title}
+                {mod.code} — {mod.title}
               </option>
             ))}
           </select>
         </div>
 
-        {/* 2. Lesson Selector (STRICTLY scoped to selected module) */}
+        {/* 2. Searchable Lesson Picker (same app font, non-selectable module dividers, 0-question disabled) */}
         <div className="liquid-group rounded-2xl p-3.5">
           <div className="mb-1.5 flex items-center justify-between gap-2">
-            <label
-              htmlFor="qb-lesson-select"
-              className="block text-xs font-semibold text-[var(--subtle)]"
-            >
-              Cours
-            </label>
+            <span className="block text-xs font-semibold text-[var(--subtle)]">Cours</span>
             <span className="font-mono-num text-[11px] font-bold text-[var(--primary)] tabular-nums">
               {availableQuestions.length} question{availableQuestions.length > 1 ? 's' : ''} disponible
               {availableQuestions.length > 1 ? 's' : ''}
             </span>
           </div>
 
-          <select
-            id="qb-lesson-select"
-            value={selectedLessonId}
-            onChange={(e) => {
-              setSelectedLessonId(e.target.value);
-              setErrorMsg(null);
-            }}
-            className="min-h-[46px] w-full rounded-xl border border-[var(--outline)]/70 bg-[var(--surface)] px-3.5 text-sm font-semibold text-[var(--ink)] outline-none transition focus:border-[var(--primary)]"
+          <button
+            type="button"
+            onClick={() => setLessonPickerOpen((prev) => !prev)}
+            aria-expanded={lessonPickerOpen}
+            className="flex min-h-[46px] w-full items-center justify-between gap-2 rounded-xl border border-[var(--outline)]/70 bg-[var(--surface)] px-3.5 py-2 text-start text-sm font-semibold text-[var(--ink)] transition hover:border-[var(--primary)]"
           >
-            <option value="all">
-              {selectedModuleId === 'all'
+            <span className="min-w-0 flex-1 break-words leading-snug">
+              {selectedLessonObj
+                ? selectedLessonObj.title
+                : selectedModuleId === 'all'
                 ? `Tous les cours (${moduleFilteredLessons.length})`
                 : `Tous les cours du module (${moduleFilteredLessons.length})`}
-            </option>
-            {moduleFilteredLessons.map((lesson) => (
-              <option key={lesson.id} value={lesson.id}>
-                {lesson.title}
-              </option>
-            ))}
-          </select>
+            </span>
+            <ChevronDown
+              className={`h-4 w-4 shrink-0 text-[var(--subtle)] transition-transform ${
+                lessonPickerOpen ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
+
+          {lessonPickerOpen && (
+            <div className="mt-2.5 overflow-hidden rounded-xl border border-[var(--outline)] bg-[var(--surface)] shadow-sm">
+              {/* Sticky Search Field */}
+              <div className="sticky top-0 z-10 border-b border-[var(--outline-soft)] bg-[var(--surface)] p-2">
+                <div className="relative">
+                  <Search
+                    className="pointer-events-none absolute top-1/2 start-3 h-3.5 w-3.5 -translate-y-1/2 text-[var(--subtle)]"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="search"
+                    value={lessonSearch}
+                    onChange={(e) => setLessonSearch(e.target.value)}
+                    placeholder="Rechercher un cours…"
+                    aria-label="Rechercher un cours"
+                    className="min-h-[38px] w-full rounded-lg border border-[var(--outline-soft)] bg-[var(--bg)] pe-8 ps-8 text-sm font-normal text-[var(--ink)] placeholder:text-[var(--subtle)] outline-none focus:border-[var(--primary)]"
+                  />
+                  {lessonSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setLessonSearch('')}
+                      aria-label="Effacer la recherche"
+                      className="absolute top-1/2 end-1.5 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-[var(--subtle)] hover:text-[var(--ink)]"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="max-h-[260px] overflow-y-auto overscroll-contain">
+                {/* "All lessons" selectable row */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedLessonId('all');
+                    setLessonPickerOpen(false);
+                    setErrorMsg(null);
+                  }}
+                  className={`flex min-h-[44px] w-full items-center justify-between gap-2 border-b border-[var(--outline-soft)] px-3.5 py-2 text-start text-sm transition ${
+                    selectedLessonId === 'all'
+                      ? 'bg-[var(--primary-soft)] font-bold text-[var(--primary)]'
+                      : 'font-medium text-[var(--ink)] hover:bg-[var(--surface-variant)]/60'
+                  }`}
+                >
+                  <span>
+                    {selectedModuleId === 'all'
+                      ? `Tous les cours (${moduleFilteredLessons.length})`
+                      : `Tous les cours du module (${moduleFilteredLessons.length})`}
+                  </span>
+                  {selectedLessonId === 'all' && <Check className="h-4 w-4 shrink-0" />}
+                </button>
+
+                {groupedLessons.length === 0 ? (
+                  <p className="px-3.5 py-5 text-center text-xs text-[var(--subtle)]">
+                    Aucun cours ne correspond à « {lessonSearch} ».
+                  </p>
+                ) : (
+                  groupedLessons.map((section) => (
+                    <div key={section.moduleId}>
+                      {/* Non-selectable Module Divider */}
+                      <div
+                        role="presentation"
+                        className="border-y border-[var(--outline-soft)] bg-[var(--surface-variant)]/75 px-3.5 py-1.5 text-[11px] font-bold tracking-wide text-[var(--muted)] uppercase select-none"
+                      >
+                        {section.label}
+                      </div>
+
+                      {/* Selectable Lesson Items */}
+                      <div className="divide-y divide-[var(--outline-soft)]">
+                        {section.lessons.map((lesson) => {
+                          const qCount = lessonCountsForFormat.get(lesson.id) || 0;
+                          const disabled = qCount === 0;
+                          const active = selectedLessonId === lesson.id;
+
+                          return (
+                            <button
+                              key={lesson.id}
+                              type="button"
+                              disabled={disabled}
+                              onClick={() => {
+                                if (disabled) return;
+                                setSelectedLessonId(lesson.id);
+                                setLessonPickerOpen(false);
+                                setErrorMsg(null);
+                              }}
+                              className={`flex min-h-[46px] w-full items-center justify-between gap-2.5 px-3.5 py-2.5 text-start text-sm transition ${
+                                disabled
+                                  ? 'cursor-not-allowed bg-[var(--surface)] text-[var(--subtle)] opacity-60'
+                                  : active
+                                  ? 'bg-[var(--primary-soft)] font-bold text-[var(--primary)]'
+                                  : 'font-medium text-[var(--ink)] hover:bg-[var(--bg)]'
+                              }`}
+                            >
+                              <div className="min-w-0 flex-1">
+                                <p className="break-words leading-snug">{lesson.title}</p>
+                                <p
+                                  className={`mt-0.5 text-[11px] font-medium tabular-nums ${
+                                    disabled ? 'text-[var(--subtle)]' : 'text-[var(--muted)]'
+                                  }`}
+                                >
+                                  {disabled
+                                    ? format === 'Mixte'
+                                      ? '0 question disponible'
+                                      : `0 question ${format} disponible`
+                                    : `${qCount} question${qCount > 1 ? 's' : ''}`}
+                                </p>
+                              </div>
+                              {active && !disabled && (
+                                <Check className="h-4 w-4 shrink-0 text-[var(--primary)]" />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* 3. Nombre de questions */}
@@ -339,11 +525,14 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
           </div>
         </div>
 
-        {/* 4. Type de questions : QCU / QCM / Mixte */}
+        {/* 4. Type de questions : QCU / QCM / Mixte (no difficulty or timer added) */}
         <div className="liquid-group rounded-2xl p-3.5">
-          <span className="mb-2 block text-xs font-semibold text-[var(--subtle)]">
+          <span className="mb-0.5 block text-xs font-semibold text-[var(--subtle)]">
             Type de questions
           </span>
+          <p className="mb-2 text-[11px] text-[var(--subtle)]">
+            QCU : 1 bonne réponse · QCM : plusieurs bonnes réponses
+          </p>
           <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-[var(--surface-variant)]/75 p-1">
             {(['QCU', 'QCM', 'Mixte'] as FormatChoice[]).map((opt) => {
               const active = format === opt;
@@ -354,6 +543,17 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
                   onClick={() => {
                     setFormat(opt);
                     setErrorMsg(null);
+                    if (selectedLessonId !== 'all') {
+                      const remaining = questions.filter((q) => {
+                        if (q.lessonId !== selectedLessonId) return false;
+                        if (q.options.length < 2 || q.correctIndices.length < 1) return false;
+                        if (opt !== 'Mixte' && q.questionType !== opt) return false;
+                        return true;
+                      }).length;
+                      if (remaining === 0) {
+                        setSelectedLessonId('all');
+                      }
+                    }
                   }}
                   aria-pressed={active}
                   className={`min-h-[44px] rounded-lg text-sm font-semibold transition ${

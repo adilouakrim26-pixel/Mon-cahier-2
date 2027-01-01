@@ -381,7 +381,8 @@ async function renderSummaryLessonCanvases(
 
 async function appendPdfViaPdfJsRaster(
   pdfBytes: Uint8Array,
-  bodyDoc: PDFDocument
+  bodyDoc: PDFDocument,
+  ecoBw = false
 ): Promise<number> {
   const task = pdfjsLib.getDocument({ data: pdfBytes.slice(0) });
   const srcPdf = await task.promise;
@@ -390,7 +391,7 @@ async function appendPdfViaPdfJsRaster(
     for (let p = 1; p <= srcPdf.numPages; p++) {
       const page = await srcPdf.getPage(p);
       const baseVp = page.getViewport({ scale: 1 });
-      const targetWidth = 1190; // Crisp 2x A4 print quality
+      const targetWidth = ecoBw ? 1050 : 1190; // Crisp A4 print quality; lighter for Eco B&W
       const scale = targetWidth / baseVp.width;
       const vp = page.getViewport({ scale });
 
@@ -404,8 +405,24 @@ async function appendPdfViaPdfJsRaster(
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       await page.render({ canvas, canvasContext: ctx, viewport: vp }).promise;
 
+      if (ecoBw) {
+        // Real luminance grayscale with mild contrast boost & light background cleanup to save ink
+        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const px = imgData.data;
+        for (let i = 0; i < px.length; i += 4) {
+          const lum = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+          let v = (lum - 128) * 1.15 + 132;
+          if (v > 238) v = 255;
+          if (v < 0) v = 0;
+          px[i] = v;
+          px[i + 1] = v;
+          px[i + 2] = v;
+        }
+        ctx.putImageData(imgData, 0, 0);
+      }
+
       const jpgBlob = await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob(resolve, 'image/jpeg', 0.92)
+        canvas.toBlob(resolve, 'image/jpeg', ecoBw ? 0.72 : 0.92)
       );
       if (!jpgBlob) continue;
       const jpgImg = await bodyDoc.embedJpg(new Uint8Array(await jpgBlob.arrayBuffer()));
@@ -432,12 +449,28 @@ async function appendPdfViaPdfJsRaster(
  * 2) Numbered Table des matières / الفهرس
  * 3) All selected lessons (merged PDFs or rendered summaries) with page numbers!
  */
+export class PolycopCancelledError extends Error {
+  constructor() {
+    super('Génération annulée.');
+    this.name = 'PolycopCancelledError';
+  }
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw new PolycopCancelledError();
+  }
+}
+
 export async function buildPrintablePolycopPdf(params: {
   selectedLessons: Lesson[];
   modules: CourseModule[];
+  ecoBw?: boolean;
   onProgress?: (p: PolycopBuildProgress) => void;
+  signal?: AbortSignal;
 }): Promise<PolycopBuildResult> {
-  const { selectedLessons, modules, onProgress } = params;
+  const { selectedLessons, modules, ecoBw = false, onProgress, signal } = params;
+  throwIfAborted(signal);
   const modMap = new Map(modules.map((m) => [m.id, m]));
 
   // Sort selected lessons cleanly by module sortOrder, then lesson title
@@ -457,9 +490,10 @@ export async function buildPrintablePolycopPdf(params: {
   const skipDetails: PolycopSkipDetail[] = [];
 
   for (let i = 0; i < orderedLessons.length; i++) {
+    throwIfAborted(signal);
     const lesson = orderedLessons[i];
     const mod = modMap.get(lesson.moduleId);
-    const modTitle = mod?.shortTitle || mod?.title || lesson.moduleTitle || 'Module IPS1';
+    const modTitle = mod?.title || lesson.moduleTitle || 'Module IPS1';
 
     onProgress?.({
       stage: 'loading',
@@ -481,20 +515,29 @@ export async function buildPrintablePolycopPdf(params: {
     if (shouldTryPdf) {
       const pdfRes = await loadLessonPdfBytes(lesson);
       if (pdfRes.bytes && pdfRes.bytes.byteLength > 100) {
-        try {
-          const srcDoc = await PDFDocument.load(pdfRes.bytes, { ignoreEncryption: true });
-          const copied = await bodyDoc.copyPages(srcDoc, srcDoc.getPageIndices());
-          for (const page of copied) {
-            bodyDoc.addPage(page);
-            addedHere += 1;
-          }
-        } catch (err) {
-          console.warn(`pdf-lib merge fallback to pdfjs raster for "${lesson.title}":`, err);
+        if (ecoBw) {
           try {
-            addedHere = await appendPdfViaPdfJsRaster(pdfRes.bytes, bodyDoc);
+            addedHere = await appendPdfViaPdfJsRaster(pdfRes.bytes, bodyDoc, true);
           } catch (rasterErr) {
             pdfAttemptReason =
               rasterErr instanceof Error ? rasterErr.message : 'PDF protégé ou illisible';
+          }
+        } else {
+          try {
+            const srcDoc = await PDFDocument.load(pdfRes.bytes, { ignoreEncryption: true });
+            const copied = await bodyDoc.copyPages(srcDoc, srcDoc.getPageIndices());
+            for (const page of copied) {
+              bodyDoc.addPage(page);
+              addedHere += 1;
+            }
+          } catch (err) {
+            console.warn(`pdf-lib merge fallback to pdfjs raster for "${lesson.title}":`, err);
+            try {
+              addedHere = await appendPdfViaPdfJsRaster(pdfRes.bytes, bodyDoc, false);
+            } catch (rasterErr) {
+              pdfAttemptReason =
+                rasterErr instanceof Error ? rasterErr.message : 'PDF protégé ou illisible';
+            }
           }
         }
       } else if (pdfRes.error) {
@@ -533,6 +576,7 @@ export async function buildPrintablePolycopPdf(params: {
     }
   }
 
+  throwIfAborted(signal);
   onProgress?.({ stage: 'toc', done: orderedLessons.length, total: orderedLessons.length });
 
   // Calculate exact TOC pages count so printed page numbers match 100%
@@ -550,6 +594,7 @@ export async function buildPrintablePolycopPdf(params: {
     new Set(shiftedTocEntries.map((e) => e.moduleTitle))
   );
 
+  throwIfAborted(signal);
   onProgress?.({ stage: 'cover', done: orderedLessons.length, total: orderedLessons.length });
 
   const [coverPng, tocPngList] = await Promise.all([
@@ -562,6 +607,7 @@ export async function buildPrintablePolycopPdf(params: {
     renderTocCanvasesBytes(shiftedTocEntries),
   ]);
 
+  throwIfAborted(signal);
   onProgress?.({ stage: 'finalizing', done: orderedLessons.length, total: orderedLessons.length });
 
   const finalDoc = await PDFDocument.create();
@@ -612,11 +658,16 @@ export async function buildPrintablePolycopPdf(params: {
   copy.set(savedBytes);
   const blob = new Blob([copy.buffer], { type: 'application/pdf' });
 
+  const finalPageCount = finalDoc.getPageCount();
+  const baseTag =
+    uniqueModTitles.length === 1
+      ? uniqueModTitles[0].replace(/[^\w\u00C0-\u024F]+/g, '_').replace(/^_|_$/g, '').slice(0, 28)
+      : 'Polycop';
   return {
     bytes: copy,
     blob,
-    fileName: `MonCahier_Polycop_A4_${shiftedTocEntries.length}cours.pdf`,
-    totalPages: finalDoc.getPageCount(),
+    fileName: `MonCahier_${baseTag}_${shiftedTocEntries.length}cours_${finalPageCount}p${ecoBw ? '_EcoNB' : ''}.pdf`,
+    totalPages: finalPageCount,
     includedLessons: shiftedTocEntries.length,
     skippedLessons,
     skipDetails,

@@ -115,6 +115,8 @@ export interface ActiveQuizSession {
   lessonId?: string;
   source: AttemptSource;
   isMockExam: boolean;
+  isMistakeReview?: boolean;
+  initialIdkIds?: string[];
   durationMinutes?: number;
   questions: Question[];
   startedAtMs: number;

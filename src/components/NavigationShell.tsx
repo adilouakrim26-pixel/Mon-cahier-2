@@ -21,6 +21,7 @@ interface NavigationShellProps {
   onSelectTab: (tab: NavTab) => void;
   isAdmin: boolean;
   isOnline: boolean;
+  showDarijaLabels?: boolean;
   offlineStats: OfflineAvailabilityStats;
   syncing: boolean;
   syncConfirmed?: boolean;
@@ -43,6 +44,7 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
   onSelectTab,
   isAdmin,
   isOnline,
+  showDarijaLabels = false,
   offlineStats,
   syncing,
   syncConfirmed = false,
@@ -60,17 +62,62 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
   const isRtl = typeof document !== 'undefined' && document.documentElement.dir === 'rtl';
 
   // Exact requested order: Cours -> Exercices -> Polycop -> (Admin)
+  const sectionKey =
+    activeTab === 'qcm'
+      ? 'exercices'
+      : activeTab === 'polycops'
+      ? 'polycop'
+      : activeTab === 'admin'
+      ? 'profil'
+      : 'cours';
+
   const navItems: {
     id: NavTab;
     label: string;
     shortLabel: string;
-    icon: React.ComponentType<{ className?: string }>;
+    darijaLabel?: string;
+    accentVar: string;
+    softVar: string;
+    icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
   }[] = [
-    { id: 'modules', label: 'Cours', shortLabel: 'Cours', icon: BookOpen },
-    { id: 'qcm', label: 'Exercices', shortLabel: 'Exercices', icon: ClipboardCheck },
-    { id: 'polycops', label: 'Polycop', shortLabel: 'Polycop', icon: FileText },
+    {
+      id: 'modules',
+      label: 'Cours',
+      shortLabel: 'Cours',
+      darijaLabel: 'الدروس',
+      accentVar: 'var(--cours)',
+      softVar: 'var(--cours-soft)',
+      icon: BookOpen,
+    },
+    {
+      id: 'qcm',
+      label: 'Exercices',
+      shortLabel: 'Exercices',
+      darijaLabel: 'التمارين',
+      accentVar: 'var(--exercices)',
+      softVar: 'var(--exercices-soft)',
+      icon: ClipboardCheck,
+    },
+    {
+      id: 'polycops',
+      label: 'Polycop',
+      shortLabel: 'Polycop',
+      darijaLabel: 'الطباعة',
+      accentVar: 'var(--polycop)',
+      softVar: 'var(--polycop-soft)',
+      icon: FileText,
+    },
     ...(isAdmin
-      ? [{ id: 'admin' as NavTab, label: 'Admin', shortLabel: 'Admin', icon: ShieldCheck }]
+      ? [
+          {
+            id: 'admin' as NavTab,
+            label: 'Admin',
+            shortLabel: 'Admin',
+            accentVar: 'var(--profil)',
+            softVar: 'var(--profil-soft)',
+            icon: ShieldCheck,
+          },
+        ]
       : []),
   ];
 
@@ -78,6 +125,7 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
     0,
     navItems.findIndex((item) => item.id === activeTab)
   );
+  const activeItem = navItems[activeIdx] || navItems[0];
 
   const handleInstall = () => {
     if (pwa.isInstallable) {
@@ -88,21 +136,21 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
   };
 
   return (
-    <div className="min-h-dvh bg-[var(--bg)] text-[var(--ink)]">
+    <div data-section={sectionKey} className="min-h-dvh bg-[var(--bg)] text-[var(--ink)]">
       {/* Desktop Fixed Start Solid Sidebar (>= 1024px) */}
-      <aside className="fixed inset-y-0 start-0 z-40 hidden w-[264px] flex-col border-e border-[var(--outline-soft)] bg-[var(--surface)] shadow-[2px_0_16px_rgba(6,50,38,0.04)] dark:shadow-[2px_0_24px_rgba(0,0,0,0.35)] lg:flex">
-        <div className="flex h-full flex-col px-4 py-6">
+      <aside className="fixed inset-y-0 start-0 z-40 hidden w-[264px] flex-col border-e border-[var(--outline)] bg-[var(--surface-warm)] lg:flex">
+        <div className="flex h-full flex-col px-5 py-6">
           <button
             type="button"
             onClick={() => onSelectTab('modules')}
-            className="flex items-center gap-3 rounded-2xl px-2 py-1.5 text-start transition hover:bg-[var(--primary-soft)]/50"
+            className="flex items-center gap-3 rounded-[14px] px-2 py-1.5 text-start transition hover:bg-[var(--surface-variant)]/70"
           >
             <img
               src="/icon.svg"
               alt="Mon Cahier"
-              className="h-10 w-10 shrink-0 rounded-xl border border-[var(--gold)]/35 shadow-sm"
+              className="h-9 w-9 shrink-0 rounded-[10px] border border-[var(--outline)]"
             />
-            <span className="font-display text-lg font-bold tracking-tight text-[var(--ink)] whitespace-nowrap">
+            <span className="font-editorial text-[19px] font-bold tracking-tight text-[var(--ink)] whitespace-nowrap">
               Mon Cahier
             </span>
           </button>
@@ -116,14 +164,26 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
                   key={item.id}
                   type="button"
                   onClick={() => onSelectTab(item.id)}
-                  className={`flex min-h-[48px] w-full items-center gap-3 rounded-2xl px-3.5 text-sm font-semibold transition-colors whitespace-nowrap ${
+                  style={
                     active
-                      ? 'bg-[var(--primary)] text-[var(--on-primary)] shadow-sm'
-                      : 'text-[var(--muted)] hover:bg-[var(--surface-variant)]/75 hover:text-[var(--ink)]'
+                      ? { backgroundColor: item.softVar, color: item.accentVar }
+                      : undefined
+                  }
+                  className={`flex min-h-[48px] w-full items-center gap-3 rounded-[14px] px-3.5 text-sm transition active:scale-[0.98] whitespace-nowrap ${
+                    active
+                      ? 'font-semibold'
+                      : 'font-medium text-[var(--muted)] hover:bg-[var(--surface-variant)]/65 hover:text-[var(--ink)]'
                   }`}
                 >
-                  <Icon className="h-[19px] w-[19px] shrink-0" />
-                  <span>{item.label}</span>
+                  <Icon className="h-[19px] w-[19px] shrink-0" strokeWidth={active ? 2 : 1.8} />
+                  <span className="flex flex-col items-start leading-tight">
+                    <span>{item.label}</span>
+                    {showDarijaLabels && item.darijaLabel && (
+                      <span className="font-arabic text-[10px] font-medium opacity-75">
+                        {item.darijaLabel}
+                      </span>
+                    )}
+                  </span>
                 </button>
               );
             })}
@@ -158,7 +218,7 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
             <button
               type="button"
               onClick={onOpenSettings}
-              className="mt-2 flex min-h-[58px] w-full items-center gap-3 rounded-2xl border border-[var(--outline-soft)] bg-[var(--bg)] px-3 py-2 text-left transition hover:border-[var(--gold)]"
+              className="mt-2 flex min-h-[58px] w-full items-center gap-3 rounded-2xl border border-[var(--outline-soft)] bg-[var(--bg)] px-3 py-2 text-left transition hover:border-[var(--primary)]/50"
             >
               <UserAvatar
                 avatarId={avatarId}
@@ -182,7 +242,7 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
       {/* Tablet Auto-Hiding Solid Top Bar (640px – 1023px) */}
       <header
         style={{ paddingTop: 'env(safe-area-inset-top)' }}
-        className={`sticky top-0 z-30 hidden border-b border-[var(--outline-soft)] bg-[var(--surface)] shadow-[0_2px_12px_rgba(6,50,38,0.06)] transition-transform duration-250 ease-out sm:block lg:hidden ${
+        className={`sticky top-0 z-30 hidden border-b border-[var(--outline)] bg-[var(--surface-warm)] transition-transform duration-200 ease-out sm:block lg:hidden ${
           headerHidden ? '-translate-y-full pointer-events-none' : 'translate-y-0'
         }`}
       >
@@ -190,7 +250,7 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
           <button
             type="button"
             onClick={() => onSelectTab('modules')}
-            className="font-editorial text-lg font-bold tracking-tight text-[var(--ink)] whitespace-nowrap shrink-0"
+            className="font-editorial text-[19px] font-bold tracking-tight text-[var(--ink)] whitespace-nowrap shrink-0"
           >
             Mon Cahier
           </button>
@@ -203,13 +263,25 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
                   key={item.id}
                   type="button"
                   onClick={() => onSelectTab(item.id)}
-                  className={`min-h-[44px] border-b-2 px-1.5 text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                  style={
                     active
-                      ? 'border-[var(--primary)] text-[var(--primary)]'
-                      : 'border-transparent text-[var(--muted)] hover:text-[var(--ink)]'
+                      ? { borderColor: item.accentVar, color: item.accentVar }
+                      : undefined
+                  }
+                  className={`min-h-[44px] border-b-2 px-1.5 text-sm transition-colors whitespace-nowrap shrink-0 ${
+                    active
+                      ? 'font-semibold'
+                      : 'border-transparent font-medium text-[var(--muted)] hover:text-[var(--ink)]'
                   }`}
                 >
-                  {item.shortLabel}
+                  <span className="flex flex-col items-center leading-tight">
+                    <span>{item.shortLabel}</span>
+                    {showDarijaLabels && item.darijaLabel && (
+                      <span className="font-arabic text-[9.5px] font-medium opacity-75">
+                        {item.darijaLabel}
+                      </span>
+                    )}
+                  </span>
                 </button>
               );
             })}
@@ -254,17 +326,17 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
       <div
         aria-hidden="true"
         style={{ height: 'env(safe-area-inset-top)' }}
-        className="fixed inset-x-0 top-0 z-40 bg-[var(--surface)] sm:hidden"
+        className="fixed inset-x-0 top-0 z-40 bg-[var(--bg)] sm:hidden"
       />
 
       {/* Mobile Auto-Hiding Solid Compact Header (< 640px) */}
       <header
         style={{ paddingTop: 'env(safe-area-inset-top)' }}
-        className={`sticky top-0 z-30 border-b border-[var(--outline-soft)] bg-[var(--surface)] shadow-[0_2px_10px_rgba(6,50,38,0.05)] transition-transform duration-250 ease-out sm:hidden ${
+        className={`sticky top-0 z-30 border-b border-[var(--outline)] bg-[var(--bg)]/95 backdrop-blur-sm transition-transform duration-200 ease-out sm:hidden ${
           headerHidden ? '-translate-y-full pointer-events-none' : 'translate-y-0'
         }`}
       >
-        <div className="flex h-14 items-center justify-between gap-4 px-4">
+        <div className="flex h-14 items-center justify-between gap-4 px-5">
           <button
             type="button"
             onClick={() => onSelectTab('modules')}
@@ -273,9 +345,9 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
             <img
               src="/icon.svg"
               alt=""
-              className="h-7 w-7 shrink-0 rounded-lg border border-[var(--gold)]/40"
+              className="h-7 w-7 shrink-0 rounded-lg border border-[var(--outline)]"
             />
-            <span className="font-display text-[17px] font-bold tracking-tight text-[var(--ink)] whitespace-nowrap shrink-0">
+            <span className="font-editorial text-[18px] font-bold tracking-tight text-[var(--ink)] whitespace-nowrap shrink-0">
               Mon Cahier
             </span>
           </button>
@@ -315,47 +387,47 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
         </div>
       </header>
 
-      {/* Offline Status Banner (unified real numbers; calm when 100% available) */}
+      {/* Offline Status Banner (thin & calm, never alarming) */}
       {!isOnline && (
         <div className="lg:ps-[264px]">
-          <div className="mx-auto max-w-[1180px] px-4 pt-3 sm:px-6 lg:px-8">
+          <div className="mx-auto max-w-[1120px] px-5 pt-3 sm:px-6 lg:px-8">
             {offlineStats.totalCount === 0 ? (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--outline-soft)] bg-[var(--surface)] px-3.5 py-2 text-xs text-[var(--muted)]">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-[var(--outline)] bg-[var(--surface-warm)] px-3.5 py-2 text-xs text-[var(--muted)]">
                 <div className="flex items-center gap-2">
-                  <WifiOff className="h-3.5 w-3.5 shrink-0 text-[var(--subtle)]" />
+                  <WifiOff className="h-3.5 w-3.5 shrink-0 text-[var(--subtle)]" strokeWidth={1.8} />
                   <span>Hors ligne · Aucun cours disponible sur cet appareil.</span>
                 </div>
                 <button
                   type="button"
                   onClick={onSync}
                   disabled={syncing}
-                  className="rounded-lg bg-[var(--primary-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--primary)] transition hover:opacity-90 disabled:opacity-50"
+                  className="rounded-lg bg-[var(--surface-variant)] px-2.5 py-1 text-[11px] font-semibold text-[var(--ink)] transition hover:opacity-90 disabled:opacity-50"
                 >
-                  {syncing ? 'Synchronisation…' : 'Synchroniser maintenant'}
+                  {syncing ? 'Synchronisation…' : 'Synchroniser'}
                 </button>
               </div>
             ) : offlineStats.allAvailable ? (
-              <div className="flex items-center gap-2 rounded-2xl border border-[var(--outline-soft)] bg-[var(--surface)]/80 px-3.5 py-1.5 text-[11.5px] font-medium text-[var(--subtle)]">
-                <WifiOff className="h-3.5 w-3.5 shrink-0 text-[var(--success)]" />
-                <span>
-                  Hors ligne · {offlineStats.availableCount} sur {offlineStats.totalCount} cours disponibles hors ligne.
+              <div className="flex items-center gap-2 rounded-[14px] border border-[var(--outline)] bg-[var(--surface-warm)] px-3.5 py-1.5 text-[11.5px] font-medium text-[var(--muted)]">
+                <WifiOff className="h-3.5 w-3.5 shrink-0 text-[var(--success)]" strokeWidth={1.8} />
+                <span className="tabular-nums">
+                  Hors ligne · {offlineStats.availableCount} sur {offlineStats.totalCount} cours disponibles sans connexion.
                 </span>
               </div>
             ) : (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--warning)]/35 bg-[var(--warning-soft)]/70 px-3.5 py-2 text-xs font-medium text-[var(--ink)]">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-[var(--outline)] bg-[var(--surface-warm)] px-3.5 py-2 text-xs font-medium text-[var(--ink)]">
                 <div className="flex items-center gap-2">
-                  <WifiOff className="h-3.5 w-3.5 shrink-0 text-[var(--warning)]" />
-                  <span>
-                    {offlineStats.availableCount} sur {offlineStats.totalCount} cours disponibles hors ligne. Il reste {offlineStats.remainingCount} cours à télécharger.
+                  <WifiOff className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" strokeWidth={1.8} />
+                  <span className="tabular-nums">
+                    Hors ligne · {offlineStats.availableCount}/{offlineStats.totalCount} cours prêts ({offlineStats.remainingCount} restants).
                   </span>
                 </div>
                 <button
                   type="button"
                   onClick={onSync}
                   disabled={syncing}
-                  className="rounded-lg bg-[var(--surface)] px-2.5 py-1 text-[11px] font-bold text-[var(--primary)] shadow-xs transition hover:opacity-90 disabled:opacity-50"
+                  className="rounded-lg bg-[var(--surface-variant)] px-2.5 py-1 text-[11px] font-semibold text-[var(--ink)] transition hover:opacity-90 disabled:opacity-50"
                 >
-                  {syncing ? 'Synchronisation…' : 'Synchroniser maintenant'}
+                  {syncing ? 'Synchronisation…' : 'Synchroniser'}
                 </button>
               </div>
             )}
@@ -363,29 +435,29 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
         </div>
       )}
 
-      {/* Main Content Area */}
+      {/* Main Content Area (20px mobile side margin per Living Notebook spec) */}
       <main className="lg:ps-[264px]">
-        <div className="mx-auto w-full max-w-[1180px] px-4 pt-4 pb-32 sm:px-6 sm:pb-12 lg:px-8 lg:py-7">
+        <div className="mx-auto w-full max-w-[1120px] px-5 pt-4 pb-[calc(116px+env(safe-area-inset-bottom))] sm:px-6 sm:pb-14 lg:px-8 lg:py-8 lg:pb-12">
           {children}
         </div>
       </main>
 
-      {/* Mobile Floating Frosted Milk-Glass Capsule (hidden automatically when virtual keyboard is open) */}
+      {/* Mobile Floating Capsule (calm paper tone, section-colored active indicator) */}
       {!keyboardOpen && (
         <nav
           aria-label="Navigation mobile"
           style={{
             bottom: 'max(14px, env(safe-area-inset-bottom))',
           }}
-          className="frosted-glass-nav fixed inset-x-4 z-40 h-[66px] rounded-[33px] p-1.5 sm:hidden"
+          className="frosted-glass-nav fixed inset-x-5 z-40 h-[66px] rounded-full p-1.5 sm:hidden"
         >
           <div className="relative flex h-full w-full items-center">
-            {/* Smooth sliding glass pill indicator (RTL & LTR safe) */}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-y-0 start-0 rounded-[27px] bg-[var(--primary-soft)] shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] ring-1 ring-[var(--primary)]/15 transition-transform duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]"
+              className="pointer-events-none absolute inset-y-0 start-0 rounded-full transition-transform duration-220 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform"
               style={{
                 width: `${100 / navItems.length}%`,
+                backgroundColor: activeItem.softVar,
                 transform: `translate3d(${isRtl ? -activeIdx * 100 : activeIdx * 100}%, 0, 0)`,
               }}
             />
@@ -398,13 +470,17 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => onSelectTab(item.id)}
-                className={`relative z-10 flex h-full flex-1 flex-col items-center justify-center gap-1 rounded-2xl px-1 transition-colors duration-150 ${
-                  active
-                    ? 'text-[var(--primary)]'
-                    : 'text-[var(--subtle)] active:scale-95'
+                style={active ? { color: item.accentVar } : undefined}
+                className={`relative z-10 flex h-full flex-1 flex-col items-center justify-center rounded-full px-1 transition-colors duration-160 active:scale-[0.97] ${
+                  showDarijaLabels ? 'gap-0.5' : 'gap-1'
+                } ${
+                  active ? '' : 'text-[var(--muted)]'
                 }`}
               >
-                <Icon className="h-[20px] w-[20px]" />
+                <Icon
+                  className={showDarijaLabels ? 'h-[18px] w-[18px]' : 'h-[20px] w-[20px]'}
+                  strokeWidth={active ? 2.1 : 1.8}
+                />
                 <span
                   className={`text-[11px] leading-none whitespace-nowrap ${
                     active ? 'font-bold' : 'font-medium'
@@ -412,6 +488,11 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
                 >
                   {item.shortLabel}
                 </span>
+                {showDarijaLabels && item.darijaLabel && (
+                  <span className="font-arabic text-[9px] leading-none opacity-80 whitespace-nowrap">
+                    {item.darijaLabel}
+                  </span>
+                )}
               </button>
             );
           })}

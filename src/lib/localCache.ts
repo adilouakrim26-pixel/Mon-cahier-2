@@ -156,6 +156,8 @@ export async function clearUserCache(uid: string): Promise<void> {
   }
 }
 
+const LAST_SYNC_KEY = 'mc_last_sync_at';
+
 export function readLastLessonId(): string | null {
   try {
     return localStorage.getItem(LAST_LESSON_KEY);
@@ -167,6 +169,27 @@ export function readLastLessonId(): string | null {
 export function saveLastLessonId(lessonId: string): void {
   try {
     localStorage.setItem(LAST_LESSON_KEY, lessonId);
+  } catch {
+    // ignore
+  }
+}
+
+export function readLastSyncTimestamp(): number | null {
+  try {
+    const raw = localStorage.getItem(LAST_SYNC_KEY);
+    if (!raw) return null;
+    const num = Number(raw);
+    return Number.isFinite(num) && num > 0 ? num : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveLastSyncTimestamp(ts: number): void {
+  try {
+    if (Number.isFinite(ts) && ts > 0) {
+      localStorage.setItem(LAST_SYNC_KEY, String(Math.floor(ts)));
+    }
   } catch {
     // ignore
   }

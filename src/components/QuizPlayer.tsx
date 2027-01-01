@@ -2,8 +2,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowDown,
   ArrowLeft,
+  Bookmark,
+  BookOpen,
   Check,
   Clock,
+  HelpCircle,
   MinusCircle,
   RotateCcw,
   Send,
@@ -21,12 +24,22 @@ import {
   writeQuizDraftAnswers,
 } from '../lib/localCache';
 
-type QuestionOutcome = 'exact' | 'wrong' | 'skipped';
+type QuestionOutcome = 'exact' | 'wrong' | 'skipped' | 'idk';
 
 interface QuizPlayerProps {
   session: ActiveQuizSession;
   showArabicTips?: boolean;
+  initialAnswers?: Record<string, number[]>;
+  initialIdkIds?: string[];
+  bookmarkedQuestionIds?: Set<string>;
+  onToggleQuestionBookmark?: (q: Question) => void;
+  onDraftChange?: (draft: { answers: Record<string, number[]>; idkIds: string[] }) => void;
+  onMistakesUpdated?: (outcomes: Record<string, QuestionOutcome>) => void;
+  onRetryMistakesOnly?: (wrongQs: Question[]) => void;
+  onNewSeriesSameLesson?: (lessonId?: string, moduleId?: string) => void;
   onExit: () => void;
+  onBackToModules?: () => void;
+  onReadCourse?: (lessonId?: string, moduleId?: string) => void;
   onFlushDraft?: (draft: {
     answeredCount: number;
     total: number;
@@ -51,41 +64,58 @@ function evaluateQuestion(q: Question, selected: number[] | undefined): Question
 export const QuizPlayer: React.FC<QuizPlayerProps> = ({
   session,
   showArabicTips = true,
+  initialAnswers,
+  initialIdkIds,
+  bookmarkedQuestionIds,
+  onToggleQuestionBookmark,
+  onDraftChange,
+  onMistakesUpdated,
+  onRetryMistakesOnly,
+  onNewSeriesSameLesson,
   onExit,
+  onBackToModules,
+  onReadCourse,
   onFlushDraft,
   onSaveAttempt,
 }) => {
   const [answers, setAnswers] = useState<Record<string, number[]>>(() => {
-    const draft = readQuizDraftAnswers(session.id);
-    if (!draft) return {};
     const validIds = new Set(session.questions.map((q) => q.id));
+    const source = initialAnswers || readQuizDraftAnswers(session.id);
+    if (!source) return {};
     const filtered: Record<string, number[]> = {};
-    for (const [k, v] of Object.entries(draft)) {
+    for (const [k, v] of Object.entries(source)) {
       if (validIds.has(k) && Array.isArray(v)) filtered[k] = v;
     }
     return filtered;
+  });
+  const [idkIds, setIdkIds] = useState<Set<string>>(() => {
+    const validIds = new Set(session.questions.map((q) => q.id));
+    const seed = initialIdkIds || session.initialIdkIds || [];
+    return new Set(seed.filter((id) => validIds.has(id)));
   });
   const [submitted, setSubmitted] = useState(false);
   const [justSubmitted, setJustSubmitted] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [activeCardIdx, setActiveCardIdx] = useState(0);
+  const [highlightedQId, setHighlightedQId] = useState<string | null>(null);
   const [confirmKind, setConfirmKind] = useState<'exit' | 'submit' | 'restart' | null>(null);
   const [secondsLeft, setSecondsLeft] = useState<number>(() =>
     session.isMockExam && session.durationMinutes ? session.durationMinutes * 60 : 0
   );
   const keyboardOpen = useKeyboardOpen();
 
-  // Debounce answer progress locally ONLY (0 Firestore writes mid-quiz!)
+  // Save draft progress immediately on every answer/IDK tap (0 Firestore writes mid-quiz!)
   useEffect(() => {
     if (submitted) return;
     const t = window.setTimeout(() => {
-      if (Object.keys(answers).length > 0) {
+      if (Object.keys(answers).length > 0 || idkIds.size > 0) {
         writeQuizDraftAnswers(session.id, answers);
+        onDraftChange?.({ answers, idkIds: Array.from(idkIds) });
       }
-    }, 300);
+    }, 120);
     return () => window.clearTimeout(t);
-  }, [answers, session.id, submitted]);
+  }, [answers, idkIds, session.id, submitted, onDraftChange]);
 
   const cardRefs = useRef<(HTMLElement | null)[]>([]);
   const summaryRef = useRef<HTMLElement | null>(null);
@@ -94,8 +124,9 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
   const total = session.questions.length;
 
   const answeredCount = useMemo(
-    () => session.questions.filter((q) => (answers[q.id]?.length || 0) > 0).length,
-    [session.questions, answers]
+    () =>
+      session.questions.filter((q) => (answers[q.id]?.length || 0) > 0 || idkIds.has(q.id)).length,
+    [session.questions, answers, idkIds]
   );
 
   const progressPct = total > 0 ? Math.round((answeredCount / total) * 100) : 0;
@@ -104,16 +135,31 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
     const map: Record<string, QuestionOutcome> = {};
     let exact = 0;
     let wrong = 0;
+    let idk = 0;
     let skipped = 0;
     for (const q of session.questions) {
-      const outcome = evaluateQuestion(q, answers[q.id]);
-      map[q.id] = outcome;
-      if (outcome === 'exact') exact += 1;
-      else if (outcome === 'wrong') wrong += 1;
-      else skipped += 1;
+      if (idkIds.has(q.id)) {
+        map[q.id] = 'idk';
+        idk += 1;
+      } else {
+        const outcome = evaluateQuestion(q, answers[q.id]);
+        map[q.id] = outcome;
+        if (outcome === 'exact') exact += 1;
+        else if (outcome === 'wrong') wrong += 1;
+        else skipped += 1;
+      }
     }
-    return { map, exact, wrong, skipped };
-  }, [session.questions, answers]);
+    return { map, exact, wrong, idk, skipped };
+  }, [session.questions, answers, idkIds]);
+
+  const mistakeQuestions = useMemo(
+    () =>
+      session.questions.filter((q) => {
+        const o = outcomes.map[q.id];
+        return o === 'wrong' || o === 'idk';
+      }),
+    [session.questions, outcomes.map]
+  );
 
   const percentScore = total > 0 ? Math.round((outcomes.exact / total) * 100) : 0;
   const grade20 = formatMoroccanGrade(outcomes.exact, total);
@@ -148,7 +194,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
     }
     return {
       label: 'À retravailler',
-      caption: 'Relisez le polycop correspondant puis retentez la série.',
+      caption: 'Relisez le cours correspondant puis retentez la série.',
       bgClass: 'tier-retravailler',
       ringColor: '#FF9A9A',
       trackColor: 'rgba(255, 154, 154, 0.24)',
@@ -158,6 +204,12 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
   const toggleOption = useCallback(
     (question: Question, optIndex: number) => {
       if (submitted) return;
+      setIdkIds((prev) => {
+        if (!prev.has(question.id)) return prev;
+        const next = new Set(prev);
+        next.delete(question.id);
+        return next;
+      });
       setAnswers((prev) => {
         const current = prev[question.id] || [];
         if (question.questionType === 'QCU') {
@@ -166,6 +218,28 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
         const exists = current.includes(optIndex);
         const next = exists ? current.filter((i) => i !== optIndex) : [...current, optIndex].sort((a, b) => a - b);
         return { ...prev, [question.id]: next };
+      });
+    },
+    [submitted]
+  );
+
+  const toggleIdk = useCallback(
+    (question: Question) => {
+      if (submitted) return;
+      setIdkIds((prev) => {
+        const next = new Set(prev);
+        if (next.has(question.id)) {
+          next.delete(question.id);
+        } else {
+          next.add(question.id);
+          setAnswers((aPrev) => {
+            if (!aPrev[question.id]) return aPrev;
+            const copy = { ...aPrev };
+            delete copy[question.id];
+            return copy;
+          });
+        }
+        return next;
       });
     },
     [submitted]
@@ -180,11 +254,23 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
     setSaving(true);
     setSaveNotice(null);
 
-    const exactScore = session.questions.reduce(
-      (sum, q) => sum + (evaluateQuestion(q, answers[q.id]) === 'exact' ? 1 : 0),
-      0
-    );
-    const ansCount = session.questions.filter((q) => (answers[q.id]?.length || 0) > 0).length;
+    const outcomeMap: Record<string, QuestionOutcome> = {};
+    let exactScore = 0;
+    for (const q of session.questions) {
+      if (idkIds.has(q.id)) {
+        outcomeMap[q.id] = 'idk';
+      } else {
+        const o = evaluateQuestion(q, answers[q.id]);
+        outcomeMap[q.id] = o;
+        if (o === 'exact') exactScore += 1;
+      }
+    }
+    const ansCount = session.questions.filter(
+      (q) => (answers[q.id]?.length || 0) > 0 || idkIds.has(q.id)
+    ).length;
+
+    clearQuizDraftAnswers(session.id);
+    onMistakesUpdated?.(outcomeMap);
 
     window.setTimeout(() => {
       summaryRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -203,7 +289,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
     } finally {
       setSaving(false);
     }
-  }, [answers, onSaveAttempt, session.questions]);
+  }, [answers, idkIds, onMistakesUpdated, onSaveAttempt, session.id, session.questions]);
 
   // Live mock exam countdown
   useEffect(() => {
@@ -306,10 +392,29 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
     }
   };
 
+  const jumpToFirstUnanswered = () => {
+    const idx = session.questions.findIndex(
+      (q) => (answers[q.id]?.length || 0) === 0 && !idkIds.has(q.id)
+    );
+    if (idx >= 0) {
+      const targetQ = session.questions[idx];
+      setHighlightedQId(targetQ.id);
+      window.setTimeout(() => {
+        cardRefs.current[idx]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 60);
+      window.setTimeout(() => {
+        setHighlightedQId((prev) => (prev === targetQ.id ? null : prev));
+      }, 2800);
+    }
+  };
+
+  const canOpenCourse = Boolean(onReadCourse && (session.lessonId || session.moduleId));
+
   const handleRestart = () => {
     submittedRef.current = false;
     clearQuizDraftAnswers(session.id);
     setAnswers({});
+    setIdkIds(new Set());
     setSubmitted(false);
     setSaveNotice(null);
     setSecondsLeft(session.isMockExam && session.durationMinutes ? session.durationMinutes * 60 : 0);
@@ -334,6 +439,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
               type="button"
               onClick={requestExit}
               aria-label="Quitter le quiz (Échap)"
+              title="Retour"
               className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/10 text-[#FFFEFA] transition hover:bg-white/20"
             >
               <ArrowLeft className="h-5 w-5" />
@@ -361,17 +467,6 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
                 <Clock className="h-4 w-4" />
                 <span>{formatCountdown(secondsLeft)}</span>
               </div>
-            )}
-
-            {submitted && (
-              <button
-                type="button"
-                onClick={handleRestart}
-                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-white/12 px-3.5 text-sm font-semibold text-[#FFFEFA] transition hover:bg-white/20 whitespace-nowrap"
-              >
-                <RotateCcw className="h-4 w-4" />
-                <span className="hidden sm:inline">Refaire</span>
-              </button>
             )}
           </div>
         </div>
@@ -452,7 +547,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
                 </div>
               </div>
 
-              {(outcomes.wrong > 0 || outcomes.skipped > 0) && (
+              {(outcomes.wrong > 0 || outcomes.idk > 0 || outcomes.skipped > 0) && (
                 <button
                   type="button"
                   onClick={scrollToFirstError}
@@ -464,7 +559,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
               )}
             </div>
 
-            {/* 3-Color Proportional Distribution Bar */}
+            {/* Proportional Distribution Bar */}
             <div className="mt-6 flex h-3 w-full overflow-hidden rounded-full bg-black/25">
               {outcomes.exact > 0 && (
                 <div
@@ -480,6 +575,13 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
                   title={`Erreurs: ${outcomes.wrong}`}
                 />
               )}
+              {outcomes.idk > 0 && (
+                <div
+                  className="h-full bg-[#C4B5FD] transition-all duration-500"
+                  style={{ width: `${(outcomes.idk / Math.max(1, total)) * 100}%` }}
+                  title={`Je ne sais pas: ${outcomes.idk}`}
+                />
+              )}
               {outcomes.skipped > 0 && (
                 <div
                   className="h-full bg-[#FBBF24] transition-all duration-500"
@@ -489,8 +591,8 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
               )}
             </div>
 
-            {/* 3 Metric Tiles */}
-            <div className="mt-4 grid grid-cols-3 gap-3">
+            {/* Metric Tiles */}
+            <div className={`mt-4 grid gap-3 ${outcomes.idk > 0 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'}`}>
               <div className="rounded-2xl bg-white/12 p-3.5 text-center backdrop-blur-sm">
                 <p className="font-mono-num text-xl sm:text-2xl font-bold text-[#86EFAC] tabular-nums">
                   {outcomes.exact}
@@ -503,12 +605,61 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
                 </p>
                 <p className="mt-0.5 text-xs font-medium text-white/85">Erreurs</p>
               </div>
+              {outcomes.idk > 0 && (
+                <div className="rounded-2xl bg-white/12 p-3.5 text-center backdrop-blur-sm">
+                  <p className="font-mono-num text-xl sm:text-2xl font-bold text-[#DDD6FE] tabular-nums">
+                    {outcomes.idk}
+                  </p>
+                  <p className="mt-0.5 text-xs font-medium text-white/85">Je ne sais pas</p>
+                </div>
+              )}
               <div className="rounded-2xl bg-white/12 p-3.5 text-center backdrop-blur-sm">
                 <p className="font-mono-num text-xl sm:text-2xl font-bold text-[#FDE68A] tabular-nums">
                   {outcomes.skipped}
                 </p>
                 <p className="mt-0.5 text-xs font-medium text-white/85">Sans réponse</p>
               </div>
+            </div>
+
+            {/* Clear Next Steps directly after Bilan */}
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5 sm:justify-start">
+              {onRetryMistakesOnly && mistakeQuestions.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onRetryMistakesOnly(mistakeQuestions)}
+                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#F5D892] px-4 text-xs font-bold text-[#1B1A0D] transition hover:opacity-95 active:scale-95"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  <span>Revoir les erreurs ({mistakeQuestions.length})</span>
+                </button>
+              )}
+              {onNewSeriesSameLesson && (session.lessonId || session.moduleId) && (
+                <button
+                  type="button"
+                  onClick={() => onNewSeriesSameLesson(session.lessonId, session.moduleId)}
+                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-white/20 px-4 text-xs font-bold text-white backdrop-blur-sm transition hover:bg-white/28 active:scale-95"
+                >
+                  <span>Nouvelle série du cours</span>
+                </button>
+              )}
+              {canOpenCourse && (
+                <button
+                  type="button"
+                  onClick={() => onReadCourse?.(session.lessonId, session.moduleId)}
+                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-white/15 px-4 text-xs font-bold text-white backdrop-blur-sm transition hover:bg-white/24 active:scale-95"
+                >
+                  <BookOpen className="h-4 w-4" />
+                  <span>Retour au cours</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onBackToModules || onExit}
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-white/25 bg-white/8 px-4 text-xs font-bold text-white transition hover:bg-white/18 active:scale-95"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                <span>Retour aux modules</span>
+              </button>
             </div>
 
             {saveNotice && (
@@ -533,11 +684,15 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
           const isQcm = q.questionType === 'QCM';
           const parsedExp = submitted ? parseExplanation(q.explanation) : null;
 
+          const isIdk = idkIds.has(q.id);
+          const isSaved = Boolean(bookmarkedQuestionIds?.has(q.id));
           const topStripeColor = submitted
             ? outcome === 'exact'
               ? 'bg-[var(--success)]'
               : outcome === 'wrong'
               ? 'bg-[var(--danger)]'
+              : outcome === 'idk'
+              ? 'bg-[var(--violet)]'
               : 'bg-[var(--warning)]'
             : 'bg-transparent';
 
@@ -566,7 +721,11 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
               ref={(el) => {
                 cardRefs.current[qIdx] = el;
               }}
-              className="mc-card overflow-hidden rounded-[26px]"
+              className={`mc-card overflow-hidden rounded-[26px] transition-shadow duration-300 ${
+                highlightedQId === q.id
+                  ? 'ring-2 ring-[var(--warning)] shadow-[0_0_0_4px_rgba(212,175,106,0.28)]'
+                  : ''
+              }`}
             >
               {/* Top 4px Semantic Stripe after submit */}
               <div className={`h-1 w-full transition-colors duration-300 ${topStripeColor}`} />
@@ -594,40 +753,75 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
                     </span>
                   </div>
 
-                  {/* Live Selection or Final Outcome Badge */}
-                  {!submitted ? (
-                    selected.length > 0 && (
-                      <span className="rounded-lg bg-[var(--primary-soft)] px-2.5 py-1 text-xs font-semibold text-[var(--primary)] tabular-nums">
-                        {isQcm
-                          ? `${selected.length} choisie${selected.length > 1 ? 's' : ''}`
-                          : 'Choisie'}
+                  {/* Live Selection or Final Outcome Badge + Bookmark */}
+                  <div className="flex items-center gap-1.5">
+                    {!submitted ? (
+                      isIdk ? (
+                        <span className="inline-flex items-center gap-1 rounded-lg bg-[var(--violet-soft)] px-2.5 py-1 text-xs font-semibold text-[var(--violet)]">
+                          <HelpCircle className="h-3.5 w-3.5" />
+                          Je ne sais pas
+                        </span>
+                      ) : selected.length > 0 ? (
+                        <span className="rounded-lg bg-[var(--primary-soft)] px-2.5 py-1 text-xs font-semibold text-[var(--primary)] tabular-nums">
+                          {isQcm
+                            ? `${selected.length} choisie${selected.length > 1 ? 's' : ''}`
+                            : 'Choisie'}
+                        </span>
+                      ) : null
+                    ) : outcome === 'exact' ? (
+                      <span className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--success-soft)] px-2.5 py-1 text-xs font-bold text-[var(--success)]">
+                        <VerifyCheckIcon
+                          size={14}
+                          done
+                          animate={justSubmitted}
+                          withTicks={justSubmitted && percentScore >= 85}
+                        />
+                        Exact
                       </span>
-                    )
-                  ) : outcome === 'exact' ? (
-                    <span className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--success-soft)] px-2.5 py-1 text-xs font-bold text-[var(--success)]">
-                      <VerifyCheckIcon
-                        size={14}
-                        done
-                        animate={justSubmitted}
-                        withTicks={justSubmitted && percentScore >= 85}
-                      />
-                      Exact
-                    </span>
-                  ) : outcome === 'wrong' ? (
-                    <span className="inline-flex items-center gap-1 rounded-lg bg-[var(--danger-soft)] px-2.5 py-1 text-xs font-bold text-[var(--danger)]">
-                      <XCircle className="h-3.5 w-3.5" />
-                      Erreur
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 rounded-lg bg-[var(--warning-soft)] px-2.5 py-1 text-xs font-bold text-[var(--warning)]">
-                      <MinusCircle className="h-3.5 w-3.5" />
-                      Sans réponse
-                    </span>
-                  )}
+                    ) : outcome === 'wrong' ? (
+                      <span className="inline-flex items-center gap-1 rounded-lg bg-[var(--danger-soft)] px-2.5 py-1 text-xs font-bold text-[var(--danger)]">
+                        <XCircle className="h-3.5 w-3.5" />
+                        Erreur
+                      </span>
+                    ) : outcome === 'idk' ? (
+                      <span className="inline-flex items-center gap-1 rounded-lg bg-[var(--violet-soft)] px-2.5 py-1 text-xs font-bold text-[var(--violet)]">
+                        <HelpCircle className="h-3.5 w-3.5" />
+                        Je ne sais pas
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded-lg bg-[var(--warning-soft)] px-2.5 py-1 text-xs font-bold text-[var(--warning)]">
+                        <MinusCircle className="h-3.5 w-3.5" />
+                        Sans réponse
+                      </span>
+                    )}
+
+                    {onToggleQuestionBookmark && (
+                      <button
+                        type="button"
+                        onClick={() => onToggleQuestionBookmark(q)}
+                        aria-label={isSaved ? 'Retirer des favoris' : 'Enregistrer la question'}
+                        title={isSaved ? 'Question enregistrée' : 'Enregistrer pour revoir'}
+                        className={`flex h-8 w-8 items-center justify-center rounded-lg border transition active:scale-95 ${
+                          isSaved
+                            ? 'border-[var(--primary)]/40 bg-[var(--primary-soft)] text-[var(--primary)]'
+                            : 'border-[var(--outline-soft)] bg-[var(--surface)] text-[var(--subtle)] hover:text-[var(--ink)]'
+                        }`}
+                      >
+                        <Bookmark className="h-4 w-4" fill={isSaved ? 'currentColor' : 'none'} />
+                      </button>
+                    )}
+                  </div>
                 </div>
 
+                {/* Source lesson context when reviewing mistakes */}
+                {session.isMistakeReview && (q.lessonTitle || q.moduleTitle) && (
+                  <p className="mt-2.5 text-[11.5px] font-semibold text-[var(--primary)]">
+                    Cours : {q.lessonTitle || q.moduleTitle}
+                  </p>
+                )}
+
                 {/* Question Prompt */}
-                <h3 className="mt-4 font-display text-[17px] sm:text-lg font-bold leading-snug text-[var(--ink)]">
+                <h3 className="mt-3.5 font-display text-[17px] sm:text-lg font-bold leading-snug text-[var(--ink)]">
                   {q.prompt}
                 </h3>
 
@@ -643,7 +837,6 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
                     let badgeClass = 'bg-[var(--surface-variant)] text-[var(--muted)]';
                     let rightTag: string | null = null;
                     let rightTagClass = '';
-                    let dimmed = false;
 
                     if (!submitted) {
                       if (isChosen) {
@@ -670,8 +863,8 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
                       rightTag = 'Ton choix';
                       rightTagClass = 'text-[var(--danger)]';
                     } else {
-                      cardStateClass = 'border-[var(--outline-soft)] bg-[var(--surface)]';
-                      dimmed = true;
+                      cardStateClass = 'border-[var(--outline)]/80 bg-[var(--surface)]';
+                      badgeClass = 'bg-[var(--surface-variant)] text-[var(--ink)]';
                     }
 
                     return (
@@ -680,9 +873,9 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
                         type="button"
                         disabled={submitted}
                         onClick={() => toggleOption(q, optIdx)}
-                        className={`flex min-h-[54px] w-full items-center gap-3.5 rounded-2xl border px-4 py-3 text-left transition-all duration-150 ${cardStateClass} ${
-                          dimmed ? 'opacity-[0.62]' : ''
-                        } ${!submitted ? 'active:scale-[0.995]' : 'cursor-default'}`}
+                        className={`flex min-h-[54px] w-full items-center gap-3.5 rounded-2xl border-2 px-4 py-3 text-left transition-all duration-150 ${cardStateClass} ${
+                          !submitted ? 'active:scale-[0.995]' : 'cursor-default'
+                        }`}
                       >
                         {/* Letter Badge: Circular for QCU, Rounded Square (8px) for QCM */}
                         <span
@@ -736,6 +929,25 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
                   })}
                 </div>
 
+                {/* "Je ne sais pas" / "ما عرفتش" option toggle while solving */}
+                {!submitted && (
+                  <div className="mt-3 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => toggleIdk(q)}
+                      aria-pressed={isIdk}
+                      className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition active:scale-[0.98] ${
+                        isIdk
+                          ? 'border-[var(--violet)] bg-[var(--violet-soft)] text-[var(--violet)]'
+                          : 'border-[var(--outline-soft)] bg-[var(--bg)] text-[var(--subtle)] hover:border-[var(--violet)]/60 hover:text-[var(--ink)]'
+                      }`}
+                    >
+                      <HelpCircle className="h-3.5 w-3.5" />
+                      <span>Je ne sais pas · ما عرفتش</span>
+                    </button>
+                  </div>
+                )}
+
                 {/* Adaptive Explanation Card after submit */}
                 {submitted && parsedExp && (
                   <div
@@ -744,6 +956,8 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
                         ? 'border-[var(--success)]/40 bg-[var(--success-soft)]/55'
                         : outcome === 'wrong'
                         ? 'border-[var(--danger)]/40 bg-[var(--danger-soft)]/55'
+                        : outcome === 'idk'
+                        ? 'border-[var(--violet)]/40 bg-[var(--violet-soft)]/55'
                         : 'border-[var(--warning)]/40 bg-[var(--warning-soft)]/55'
                     }`}
                   >
@@ -754,6 +968,8 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
                           ? 'text-[var(--success)]'
                           : outcome === 'wrong'
                           ? 'text-[var(--danger)]'
+                          : outcome === 'idk'
+                          ? 'text-[var(--violet)]'
                           : 'text-[var(--warning)]'
                       }`}
                     >
@@ -762,6 +978,8 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
                           ? 'Bien joué · Explication'
                           : outcome === 'wrong'
                           ? 'Explication · Bonne réponse'
+                          : outcome === 'idk'
+                          ? 'À apprendre · Je ne sais pas'
                           : 'À retenir · Sans réponse'}
                       </span>
                       <span className="rounded-md bg-[var(--surface)]/80 px-2 py-0.5 font-mono-num text-[11px] font-bold text-[var(--ink)]">
@@ -844,6 +1062,25 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
                           </p>
                         </div>
                       )}
+
+                      {/* Honest Lesson Source Link (never invents page/paragraph numbers) */}
+                      {(q.lessonTitle || (onReadCourse && (q.lessonId || q.moduleId))) && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--outline-soft)] pt-2.5 text-xs">
+                          <span className="min-w-0 truncate text-[var(--subtle)]">
+                            {q.lessonTitle ? `Source : ${q.lessonTitle}` : q.moduleTitle ? `Source : ${q.moduleTitle}` : ''}
+                          </span>
+                          {onReadCourse && (q.lessonId || q.moduleId) && (
+                            <button
+                              type="button"
+                              onClick={() => onReadCourse(q.lessonId, q.moduleId)}
+                              className="inline-flex shrink-0 items-center gap-1 font-bold text-[var(--primary)] hover:underline"
+                            >
+                              <BookOpen className="h-3.5 w-3.5" />
+                              <span>Lire le cours</span>
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
                 )}
@@ -854,22 +1091,51 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
 
         {/* Post-submit Review Footer */}
         {submitted && (
-          <div className="grid grid-cols-1 gap-3 pt-2 sm:grid-cols-2">
+          <div className="flex flex-wrap items-center gap-3 pt-2">
+            {onRetryMistakesOnly && mistakeQuestions.length > 0 && (
+              <button
+                type="button"
+                onClick={() => onRetryMistakesOnly(mistakeQuestions)}
+                className="flex min-h-[52px] flex-1 min-w-[200px] items-center justify-center gap-2 rounded-2xl bg-[var(--primary)] px-5 text-sm font-bold text-[var(--on-primary)] transition hover:opacity-92"
+              >
+                <RotateCcw className="h-4 w-4" />
+                <span>Revoir uniquement les erreurs ({mistakeQuestions.length})</span>
+              </button>
+            )}
+            {onNewSeriesSameLesson && (session.lessonId || session.moduleId) && (
+              <button
+                type="button"
+                onClick={() => onNewSeriesSameLesson(session.lessonId, session.moduleId)}
+                className="flex min-h-[52px] flex-1 min-w-[180px] items-center justify-center gap-2 rounded-2xl border border-[var(--primary)]/45 bg-[var(--primary-soft)] px-5 text-sm font-bold text-[var(--primary)] transition hover:opacity-92"
+              >
+                <span>Nouvelle série du même cours</span>
+              </button>
+            )}
+            {canOpenCourse && (
+              <button
+                type="button"
+                onClick={() => onReadCourse?.(session.lessonId, session.moduleId)}
+                className="flex min-h-[52px] flex-1 min-w-[160px] items-center justify-center gap-2 rounded-2xl border border-[var(--outline)] bg-[var(--surface)] px-5 text-sm font-semibold text-[var(--ink)] transition hover:border-[var(--primary)]"
+              >
+                <BookOpen className="h-4 w-4" />
+                <span>Retour au cours</span>
+              </button>
+            )}
             <button
               type="button"
-              onClick={requestRestart}
-              className="flex min-h-[52px] items-center justify-center gap-2 rounded-2xl border border-[var(--outline)] bg-[var(--surface)] px-5 text-sm font-semibold text-[var(--ink)] transition hover:border-[var(--primary)]"
+              onClick={handleRestart}
+              className="flex min-h-[52px] flex-1 min-w-[150px] items-center justify-center gap-2 rounded-2xl border border-[var(--outline)] bg-[var(--surface)] px-5 text-sm font-semibold text-[var(--ink)] transition hover:border-[var(--primary)]"
             >
               <RotateCcw className="h-4 w-4" />
-              <span>Recommencer la série</span>
+              <span>Refaire la série</span>
             </button>
             <button
               type="button"
-              onClick={onExit}
-              className="flex min-h-[52px] items-center justify-center gap-2 rounded-2xl bg-[var(--primary)] px-5 text-sm font-semibold text-[var(--on-primary)] transition hover:opacity-92"
+              onClick={onBackToModules || onExit}
+              className="flex min-h-[52px] flex-1 min-w-[150px] items-center justify-center gap-2 rounded-2xl border border-[var(--outline)] bg-[var(--surface)] px-5 text-sm font-semibold text-[var(--ink)] transition hover:border-[var(--primary)]"
             >
               <ArrowLeft className="h-4 w-4" />
-              <span>Retour à l’accueil</span>
+              <span>Retour aux modules</span>
             </button>
           </div>
         )}
@@ -898,22 +1164,33 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
 
       <ConfirmDialog
         open={confirmKind === 'exit'}
-        title="Quitter sans enregistrer ?"
+        title={onDraftChange ? 'Mettre la série en pause ?' : 'Quitter sans enregistrer ?'}
         description={
-          <p>
-            Vos {answeredCount} réponse{answeredCount > 1 ? 's' : ''} en cours pour{' '}
-            <strong className="font-semibold text-[#1E2623] dark:text-[#F0F7F3]">
-              « {session.title} »
-            </strong>{' '}
-            ne seront pas enregistrées.
-          </p>
+          onDraftChange ? (
+            <p>
+              Vos {answeredCount} réponse{answeredCount > 1 ? 's' : ''} pour{' '}
+              <strong className="font-semibold text-[#1E2623] dark:text-[#F0F7F3]">
+                « {session.title} »
+              </strong>{' '}
+              sont sauvegardées localement. Vous pourrez reprendre exactement où vous étiez.
+            </p>
+          ) : (
+            <p>
+              Vos {answeredCount} réponse{answeredCount > 1 ? 's' : ''} en cours pour{' '}
+              <strong className="font-semibold text-[#1E2623] dark:text-[#F0F7F3]">
+                « {session.title} »
+              </strong>{' '}
+              ne seront pas enregistrées.
+            </p>
+          )
         }
         safeLabel="Rester ici"
-        confirmLabel="Quitter sans enregistrer"
-        intent="destructive"
+        confirmLabel={onDraftChange ? 'Sauvegarder et quitter' : 'Quitter sans enregistrer'}
+        intent={onDraftChange ? 'primary' : 'destructive'}
         onCancel={() => setConfirmKind(null)}
         onConfirm={() => {
           setConfirmKind(null);
+          onDraftChange?.({ answers, idkIds: Array.from(idkIds) });
           onFlushDraft?.({
             answeredCount,
             total,
@@ -936,6 +1213,13 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
             . Les réponses envoyées seront corrigées immédiatement.
           </p>
         }
+        extraAction={{
+          label: 'Aller à la première question sans réponse',
+          onClick: () => {
+            setConfirmKind(null);
+            jumpToFirstUnanswered();
+          },
+        }}
         safeLabel="Continuer"
         confirmLabel={session.isMockExam ? 'Soumettre l’examen' : 'Soumettre la série'}
         intent="primary"
