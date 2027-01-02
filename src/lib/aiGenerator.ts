@@ -472,7 +472,11 @@ export async function runAiQcuBatch(params: RunAiBatchParams): Promise<AiGenerat
     }
 
     if (!response.ok) {
-      const errMsg = data.error || `Erreur serveur IA (${response.status}).`;
+      const errMsg =
+        data.error ||
+        (response.status === 404
+          ? 'Serveur IA absent sur cet hébergement (404). Ouvrez le lien principal de l’app ou vérifiez la fonction /api.'
+          : `Erreur serveur IA (${response.status}).`);
       const entry: AiRunLogEntry = {
         id: `ai_${nowMs}`,
         atMs: nowMs,
