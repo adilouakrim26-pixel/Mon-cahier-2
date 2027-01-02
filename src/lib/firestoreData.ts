@@ -134,6 +134,7 @@ function mapLesson(id: string, data: Record<string, unknown>): Lesson {
     sizeBytes: typeof data.sizeBytes === 'number' ? data.sizeBytes : Number(data.sizeBytes) || undefined,
     sourceType: safeText(data.sourceType) || undefined,
     keywords: safeStringArray(data.keywords),
+    manualTitle: Boolean(data.manualTitle) || undefined,
     visibility: safeText(data.visibility, 'public'),
     createdAt: data.createdAt,
     debugFieldKeys: Object.keys(data).sort(),

@@ -528,7 +528,7 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
     try {
       await renameLessonTitle(lessonToRename.id, nextTitle);
       setLessonToRename(null);
-      onNotify?.('Leçon renommée.');
+      onNotify?.('Leçon renommée pour tous les étudiants.');
       await onRefreshData?.();
     } catch (err) {
       onNotify?.(formatFriendlyFirestoreError(err));

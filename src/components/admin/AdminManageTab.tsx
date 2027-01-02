@@ -4,6 +4,7 @@ import {
   Bell,
   BookOpen,
   CheckCircle2,
+  Edit3,
   EyeOff,
   Trash2,
   Users,
@@ -15,6 +16,7 @@ import {
   fetchAllUsersForAdmin,
   fetchAppUpdateConfig,
   isValidHttpsUrl,
+  renameLessonTitle,
   saveAppUpdateConfig,
   updateLessonModule,
   type AppUpdateConfig,
@@ -26,6 +28,7 @@ import {
 } from '../../lib/securityOps';
 import { formatFriendlyFirestoreError } from '../../lib/firebase';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { RenameDialog } from '../AdminQuickModals';
 import { AdminSecurityPanel } from './AdminSecurityPanel';
 import { AdminHealthPanel } from './AdminHealthPanel';
 import { AdminQualityPanel } from './AdminQualityPanel';
@@ -65,6 +68,7 @@ export const AdminManageTab: React.FC<AdminManageTabProps> = ({
   // Confirm dialogs
   const [moduleToWipe, setModuleToWipe] = useState<CourseModule | null>(null);
   const [wipeAllStep, setWipeAllStep] = useState<0 | 1 | 2>(0);
+  const [lessonToRename, setLessonToRename] = useState<Lesson | null>(null);
   const [lessonToDelete, setLessonToDelete] = useState<Lesson | null>(null);
   const [userToDelete, setUserToDelete] = useState<UserProfile | null>(null);
 
@@ -193,6 +197,33 @@ export const AdminManageTab: React.FC<AdminManageTabProps> = ({
       setNotice({
         type: 'ok',
         text: `${res.deleted} question(s) supprimée(s). Banque réinitialisée.`,
+      });
+      await onRefreshData();
+    } catch (err) {
+      setNotice({ type: 'err', text: formatFriendlyFirestoreError(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRenameLesson = async (nextTitle: string) => {
+    if (!lessonToRename) return;
+    const target = lessonToRename;
+    setBusy(true);
+    setNotice(null);
+    try {
+      await renameLessonTitle(target.id, nextTitle);
+      void logAdminAction(actor, {
+        action: 'rename_lesson',
+        entityType: 'lesson',
+        entityId: target.id,
+        summary: `Cours renommé : « ${target.title} » -> « ${nextTitle} ».`,
+      });
+      setSecurityRefreshKey((k) => k + 1);
+      setLessonToRename(null);
+      setNotice({
+        type: 'ok',
+        text: `Cours renommé en « ${nextTitle} » pour tous les étudiants.`,
       });
       await onRefreshData();
     } catch (err) {
@@ -428,6 +459,15 @@ export const AdminManageTab: React.FC<AdminManageTabProps> = ({
                     </option>
                   ))}
                 </select>
+                <button
+                  type="button"
+                  onClick={() => setLessonToRename(lesson)}
+                  disabled={busy}
+                  aria-label={`Renommer ${lesson.title}`}
+                  className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--primary-soft)] text-[var(--primary)]"
+                >
+                  <Edit3 className="h-3.5 w-3.5" />
+                </button>
                 <button
                   type="button"
                   onClick={() => setLessonToDelete(lesson)}
@@ -686,6 +726,16 @@ export const AdminManageTab: React.FC<AdminManageTabProps> = ({
         intent="destructive"
         onCancel={() => setUserToDelete(null)}
         onConfirm={() => void executeDeleteUser()}
+      />
+
+      <RenameDialog
+        open={Boolean(lessonToRename)}
+        title="Renommer la leçon"
+        label="Nouveau titre (visible chez tous les étudiants)"
+        initialValue={lessonToRename?.title || ''}
+        busy={busy}
+        onCancel={() => setLessonToRename(null)}
+        onSave={(nextTitle) => void handleRenameLesson(nextTitle)}
       />
     </div>
   );

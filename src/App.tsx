@@ -749,14 +749,22 @@ function MonCahierApp() {
             typeof remoteSync?.questionsVersion === 'number' ? remoteSync.questionsVersion : null;
           const cachedVersion = cached.questionsVersion;
 
+          const remoteMetaVersion =
+            typeof remoteSync?.metadataVersion === 'number' ? remoteSync.metadataVersion : null;
+          const cachedMetaVersion =
+            typeof cached.metadataVersion === 'number' ? cached.metadataVersion : null;
+
           const versionChanged =
             remoteVersion !== null && (cachedVersion === null || remoteVersion > cachedVersion);
+          const metadataVersionChanged =
+            remoteMetaVersion !== null &&
+            (cachedMetaVersion === null || remoteMetaVersion > cachedMetaVersion);
           const questionsEmpty = cached.questions.length === 0;
           const metadataStale = now - cached.metadataSavedAt > METADATA_TTL_MS;
           const fallbackStale =
             remoteVersion === null && now - cached.savedAt > FALLBACK_FULL_TTL_MS;
 
-          if (!versionChanged && !questionsEmpty && !metadataStale && !fallbackStale) {
+          if (!versionChanged && !metadataVersionChanged && !questionsEmpty && !metadataStale && !fallbackStale) {
             // Device cache is completely fresh — refresh only user profile/attempts silently
             const [profileRes, attemptsRes, countRes] = await Promise.allSettled([
               ensureUserProfile(currentUser),
@@ -788,8 +796,8 @@ function MonCahierApp() {
             return;
           }
 
-          // Only metadata expired (questions still up to date) -> fast small download!
-          if (!versionChanged && !questionsEmpty && (metadataStale || fallbackStale)) {
+          // Only metadata changed/expired (questions still up to date) -> fast small download!
+          if (!versionChanged && !questionsEmpty && (metadataVersionChanged || metadataStale || fallbackStale)) {
             const meta = await fetchMetadataOnly();
             if (meta.errors.length === 0 && meta.modules.length > 0) {
               setModules(meta.modules);
@@ -803,6 +811,7 @@ function MonCahierApp() {
                 quizzes: meta.quizzes,
                 exams: meta.exams,
                 syncConfig: remoteSync || cached.syncConfig,
+                metadataVersion: remoteMetaVersion ?? cachedMetaVersion ?? null,
                 metadataSavedAt: now,
               });
             }
@@ -866,6 +875,7 @@ function MonCahierApp() {
               questions: nextQuestions,
               syncConfig: remoteSync,
               questionsVersion: remoteVersion,
+              metadataVersion: remoteMetaVersion ?? cachedMetaVersion ?? null,
               metadataSavedAt: now,
               savedAt: now,
             });
@@ -906,6 +916,10 @@ function MonCahierApp() {
             questionsVersion:
               typeof publicData.syncConfig?.questionsVersion === 'number'
                 ? publicData.syncConfig.questionsVersion
+                : null,
+            metadataVersion:
+              typeof publicData.syncConfig?.metadataVersion === 'number'
+                ? publicData.syncConfig.metadataVersion
                 : null,
             metadataSavedAt: now,
             savedAt: now,

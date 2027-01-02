@@ -34,6 +34,7 @@ export interface Lesson {
   sizeBytes?: number;
   sourceType?: string;
   keywords: string[];
+  manualTitle?: boolean;
   visibility?: string;
   createdAt?: unknown;
   debugFieldKeys?: string[];
@@ -161,6 +162,7 @@ export interface ParsedExplanation {
 
 export interface AppConfigSync {
   questionsVersion?: number;
+  metadataVersion?: number;
   visibility?: string;
   updatedAt?: unknown;
 }

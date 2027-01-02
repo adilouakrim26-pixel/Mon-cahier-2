@@ -21,6 +21,7 @@ export interface CachedStudyBundle {
   questions: Question[];
   syncConfig: AppConfigSync | null;
   questionsVersion: number | null;
+  metadataVersion?: number | null;
   metadataSavedAt: number;
   savedAt: number;
 }

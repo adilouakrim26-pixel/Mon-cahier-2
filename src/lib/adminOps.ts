@@ -154,6 +154,20 @@ export async function bumpQuestionsVersion(): Promise<number> {
   return version;
 }
 
+export async function bumpMetadataVersion(): Promise<number> {
+  const version = Date.now();
+  await setDoc(
+    doc(db, 'app_config', 'sync'),
+    {
+      metadataVersion: version,
+      visibility: 'public',
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true }
+  );
+  return version;
+}
+
 export async function uploadCourseLesson(params: {
   moduleId: string;
   moduleTitle: string;
@@ -291,6 +305,7 @@ export async function updateLessonModule(
     moduleTitle,
     updatedAt: serverTimestamp(),
   });
+  await bumpMetadataVersion().catch(() => undefined);
 }
 
 export async function renameLessonTitle(lessonId: string, nextTitle: string): Promise<void> {
@@ -298,8 +313,10 @@ export async function renameLessonTitle(lessonId: string, nextTitle: string): Pr
   if (!clean) return;
   await updateDoc(doc(db, 'lessons', lessonId), {
     title: clean,
+    manualTitle: true,
     updatedAt: serverTimestamp(),
   });
+  await bumpMetadataVersion().catch(() => undefined);
 }
 
 export async function renameModuleTitle(moduleId: string, nextTitle: string): Promise<void> {
@@ -309,10 +326,12 @@ export async function renameModuleTitle(moduleId: string, nextTitle: string): Pr
     title: clean,
     updatedAt: serverTimestamp(),
   });
+  await bumpMetadataVersion().catch(() => undefined);
 }
 
 export async function deleteModuleById(moduleId: string): Promise<void> {
   await deleteDoc(doc(db, 'modules', moduleId));
+  await bumpMetadataVersion().catch(() => undefined);
 }
 
 export async function deleteLessonWithChunks(lessonId: string): Promise<void> {
@@ -327,6 +346,7 @@ export async function deleteLessonWithChunks(lessonId: string): Promise<void> {
     // Continue deleting parent doc cleanly
   }
   await deleteDoc(doc(db, 'lessons', lessonId));
+  await bumpMetadataVersion().catch(() => undefined);
 }
 
 export async function createMockExam(params: {

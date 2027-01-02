@@ -566,14 +566,17 @@ function isGenericPlaceholderTitle(text: string): boolean {
  *  - Falls back cleanly to "Chap 1" / "Cours 1" when lessons are numbered chapters without topic names
  */
 export function buildSmartLessonDisplayMap(
-  lessons: Array<Pick<Lesson, 'id' | 'title' | 'moduleId' | 'fileName'>>,
+  lessons: Array<Pick<Lesson, 'id' | 'title' | 'moduleId' | 'fileName' | 'manualTitle'>>,
   parentModule?: Pick<CourseModule, 'id' | 'title' | 'shortTitle' | 'code'> | null,
   pdfTitleOverrides?: Record<string, { inferredTitle?: string }>
 ): Map<string, SmartLessonDisplay> {
   const result = new Map<string, SmartLessonDisplay>();
   if (lessons.length === 0) return result;
 
-  const groups = new Map<string, Array<Pick<Lesson, 'id' | 'title' | 'moduleId' | 'fileName'>>>();
+  const groups = new Map<
+    string,
+    Array<Pick<Lesson, 'id' | 'title' | 'moduleId' | 'fileName' | 'manualTitle'>>
+  >();
   for (const lesson of lessons) {
     const key = parentModule?.id || lesson.moduleId || '__all__';
     const list = groups.get(key) || [];
@@ -661,6 +664,18 @@ export function buildSmartLessonDisplayMap(
 
     const collisionSeen = new Map<string, number>();
     for (const r of refined) {
+      if (r.lesson.manualTitle) {
+        const exactTitle = r.lesson.title.trim() || r.lesson.title;
+        result.set(r.lesson.id, {
+          displayTitle: exactTitle,
+          marker: null,
+          orderNum: r.orderNum,
+          orderRank: r.orderRank,
+          topicPart: exactTitle,
+        });
+        continue;
+      }
+
       const topicNorm = normalizeText(r.topicPart);
       const hasTopic = topicNorm.length >= 3 && !isGenericPlaceholderTitle(r.topicPart);
       const hasCollision = hasTopic && (topicCounts.get(topicNorm) || 0) > 1;
@@ -706,6 +721,7 @@ export function buildSmartLessonDisplayMap(
     }
     const finalSeen = new Map<string, number>();
     for (const r of refined) {
+      if (r.lesson.manualTitle) continue;
       const cur = result.get(r.lesson.id)!;
       const k = normalizeText(cur.displayTitle);
       if ((finalCounts.get(k) || 0) > 1) {
