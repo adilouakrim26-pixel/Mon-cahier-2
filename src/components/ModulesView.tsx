@@ -6,6 +6,8 @@ import {
   ArrowUp,
   ArrowUpToLine,
   BookOpen,
+  CalendarDays,
+  ChevronDown,
   ClipboardCheck,
   Download,
   Edit3,
@@ -24,8 +26,13 @@ import {
   type LessonPageProgress,
   type RecentItem,
 } from '../lib/studentState';
-import { getModuleAbbreviation, getModuleSemester } from '../lib/moduleMeta';
+import {
+  getLessonTopicVisual,
+  getModuleAbbreviation,
+  getModuleSemester,
+} from '../lib/moduleMeta';
 import { useLongPressReorder } from '../hooks/useLongPressReorder';
+import { useBackHandler } from '../hooks/useBackHandler';
 import { useLanguage } from '../hooks/useLanguage';
 import { formatFriendlyFirestoreError } from '../lib/firebase';
 import { deleteModuleById, renameModuleTitle } from '../lib/adminOps';
@@ -88,6 +95,7 @@ interface ModulesViewProps {
   onOpenLesson: (lesson: Lesson) => void;
   onPracticeModule: (moduleId: string) => void;
   onPracticeLesson: (lesson: Lesson) => void;
+  onOpenQuickQuiz?: (lesson: Lesson) => void;
   onRefreshData?: () => Promise<void>;
   onNotify?: (msg: string) => void;
 }
@@ -138,12 +146,15 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
   onOpenModule,
   onOpenLesson,
   onPracticeModule,
+  onPracticeLesson,
+  onOpenQuickQuiz,
   onRefreshData,
   onNotify,
 }) => {
   const { t } = useLanguage();
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
+  const [viewportH, setViewportH] = useState<number | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [semester, setSemester] = useState<'S1' | 'S2'>('S1');
   const [justCompletedModuleId, setJustCompletedModuleId] = useState<string | null>(null);
@@ -190,9 +201,50 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
     }
   }, [modules, lessonCounts]);
 
-  const trimmedQuery = query.trim().toLowerCase();
-  const filterActive = Boolean(trimmedQuery);
+  const closeSearch = () => {
+    setSearchOpen(false);
+    setQuery('');
+  };
+
+  useBackHandler(searchOpen, 'modules_spotlight_search', closeSearch);
+
+  // Track visual viewport height so search results stay cleanly above the mobile keyboard
+  useEffect(() => {
+    if (!searchOpen) {
+      setViewportH(null);
+      return;
+    }
+    const updateVh = () => {
+      const vv = window.visualViewport;
+      setViewportH(vv ? Math.round(vv.height) : window.innerHeight);
+    };
+    updateVh();
+    const timer = window.setTimeout(() => searchInputRef.current?.focus(), 40);
+    window.visualViewport?.addEventListener('resize', updateVh);
+    window.addEventListener('resize', updateVh);
+    return () => {
+      window.clearTimeout(timer);
+      window.visualViewport?.removeEventListener('resize', updateVh);
+      window.removeEventListener('resize', updateVh);
+    };
+  }, [searchOpen]);
+
+  const norm = (s: string) =>
+    s
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .trim();
+
+  const normalizedQuery = norm(query);
+  const filterActive = false;
   const pinnedSet = useMemo(() => new Set(pinnedModuleIds), [pinnedModuleIds]);
+
+  const moduleById = useMemo(() => {
+    const map = new Map<string, CourseModule>();
+    for (const m of modules) map.set(m.id, m);
+    return map;
+  }, [modules]);
 
   const semesterModules = useMemo(() => {
     return modules.filter((m) => getModuleSemester(m) === semester);
@@ -206,17 +258,58 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
     return [...pinned, ...rest];
   }, [semesterModules, pinnedModuleIds, pinnedSet]);
 
-  const filteredModules = useMemo(() => {
-    if (!trimmedQuery) return orderedWithPins;
-    return orderedWithPins.filter((m) => {
-      const abbr = getModuleAbbreviation(m);
-      const haystack = [abbr, m.code, m.title, m.shortTitle, m.subtitle, ...m.keywords]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase();
-      return haystack.includes(trimmedQuery);
-    });
-  }, [orderedWithPins, trimmedQuery]);
+  const filteredModules = orderedWithPins;
+
+  // Spotlight search results across ALL modules & lessons (works seamlessly across S1/S2)
+  const searchModuleMatches = useMemo(() => {
+    if (!normalizedQuery) return modules.slice(0, 6);
+    return modules
+      .filter((m) => {
+        const abbr = getModuleAbbreviation(m);
+        const haystack = norm(
+          [abbr, m.code, m.title, m.shortTitle, m.subtitle, ...(m.keywords || [])]
+            .filter(Boolean)
+            .join(' ')
+        );
+        return haystack.includes(normalizedQuery);
+      })
+      .slice(0, 5);
+  }, [modules, normalizedQuery]);
+
+  const searchLessonMatches = useMemo(() => {
+    if (!normalizedQuery) {
+      return lastLesson ? [lastLesson] : lessons.slice(0, 4);
+    }
+    return lessons
+      .filter((l) => {
+        const parent = moduleById.get(l.moduleId);
+        const parentAbbr = parent ? getModuleAbbreviation(parent) : '';
+        const haystack = norm(
+          [l.title, l.summaryText, ...(l.keywords || []), parent?.title, parentAbbr]
+            .filter(Boolean)
+            .join(' ')
+        );
+        return haystack.includes(normalizedQuery);
+      })
+      .slice(0, 10);
+  }, [lessons, moduleById, normalizedQuery, lastLesson]);
+
+  const semesterMenuItems: PopoverMenuItem[] = [
+    {
+      id: 'sem-s1',
+      label: 'S1',
+      icon: CalendarDays,
+      active: semester === 'S1',
+      onSelect: () => setSemester('S1'),
+    },
+    {
+      id: 'sem-s2',
+      label: 'S2',
+      icon: CalendarDays,
+      active: semester === 'S2',
+      onSelect: () => setSemester('S2'),
+    },
+  ];
 
   const {
     isDragging,
@@ -423,100 +516,30 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
         </div>
       </section>
 
-      {/* 2. Compact Controls Row: Icon-Only Search + Minimal S1 / S2 Slash Switcher */}
+      {/* 2. Compact Controls Row: Elongated Icon Search Pill + Single-Semester Dropdown (S1 ▾) */}
       <div className="flex min-h-[42px] items-center justify-between gap-3 px-0.5">
-        <div
-          className={`flex items-center transition-all duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-            searchOpen ? 'min-w-0 flex-1' : 'shrink-0'
-          }`}
+        <button
+          type="button"
+          onClick={() => setSearchOpen(true)}
+          aria-label={t.searchModulesPlaceholder}
+          className="flex h-[42px] w-[124px] items-center justify-center rounded-full border border-[var(--outline)] bg-[var(--surface)] text-[var(--ink)]/75 shadow-[0_4px_12px_-6px_rgba(11,31,20,0.14)] transition hover:border-[var(--primary)]/40 hover:text-[var(--primary)] active:scale-[0.95] sm:w-[152px]"
         >
-          {searchOpen ? (
-            <div className="relative w-full">
-              <Search
-                className="pointer-events-none absolute top-1/2 start-3.5 h-4 w-4 -translate-y-1/2 text-[var(--primary)]"
-                strokeWidth={2}
-                aria-hidden="true"
-              />
-              <input
-                ref={searchInputRef}
-                type="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape') {
-                    setQuery('');
-                    setSearchOpen(false);
-                  }
-                }}
-                placeholder={t.searchModulesPlaceholder}
-                aria-label={t.searchModulesPlaceholder}
-                className="h-[42px] w-full rounded-full border border-[var(--primary)]/35 bg-[var(--surface)] pe-9 ps-10 text-[14px] font-medium text-[var(--ink)] placeholder:text-[var(--subtle)] outline-none ring-2 ring-[var(--primary)]/12 transition"
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  setQuery('');
-                  setSearchOpen(false);
-                }}
-                aria-label={t.close}
-                className="absolute top-1/2 end-1.5 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-[var(--muted)] transition hover:bg-[var(--surface-variant)] active:scale-90"
-              >
-                <X className="h-3.5 w-3.5" strokeWidth={2.2} />
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                setSearchOpen(true);
-                window.setTimeout(() => searchInputRef.current?.focus(), 20);
-              }}
-              aria-label={t.searchModulesPlaceholder}
-              className="flex h-[42px] w-[42px] items-center justify-center rounded-full border border-[var(--outline)] bg-[var(--surface)] text-[var(--ink)]/80 shadow-[0_4px_12px_-6px_rgba(11,31,20,0.12)] transition hover:border-[var(--primary)]/40 hover:text-[var(--primary)] active:scale-90"
-            >
-              <Search className="h-[18px] w-[18px]" strokeWidth={2} />
-            </button>
-          )}
-        </div>
+          <Search className="h-[18px] w-[18px]" strokeWidth={2} />
+        </button>
 
-        {/* Ultra-compact inline S1 / S2 slash switcher */}
-        <div
-          role="group"
-          aria-label="Semester"
-          dir="ltr"
-          className="inline-flex shrink-0 items-center gap-0.5 select-none"
-        >
-          <button
-            type="button"
-            aria-pressed={semester === 'S1'}
-            onClick={() => setSemester('S1')}
-            className={`min-h-[38px] rounded-[10px] px-1.5 font-condensed text-[18px] leading-none tracking-wide transition-all duration-180 active:scale-90 ${
-              semester === 'S1'
-                ? 'font-extrabold text-[var(--primary)]'
-                : 'font-semibold text-[var(--subtle)] hover:text-[var(--ink)]'
-            }`}
-          >
-            S1
-          </button>
-          <span
-            aria-hidden="true"
-            className="text-[16px] font-light text-[var(--outline)] px-0.5"
-          >
-            /
-          </span>
-          <button
-            type="button"
-            aria-pressed={semester === 'S2'}
-            onClick={() => setSemester('S2')}
-            className={`min-h-[38px] rounded-[10px] px-1.5 font-condensed text-[18px] leading-none tracking-wide transition-all duration-180 active:scale-90 ${
-              semester === 'S2'
-                ? 'font-extrabold text-[var(--primary)]'
-                : 'font-semibold text-[var(--subtle)] hover:text-[var(--ink)]'
-            }`}
-          >
-            S2
-          </button>
-        </div>
+        {/* Shows ONLY current semester; tapping reveals S1 / S2 dropdown */}
+        <ActionPopoverMenu
+          menuId="semester_switcher"
+          ariaLabel="Semester"
+          items={semesterMenuItems}
+          buttonClassName="inline-flex h-[40px] items-center gap-1 rounded-full border border-[var(--outline)] bg-[var(--surface)] px-3.5 font-condensed text-[17px] font-extrabold leading-none tracking-wide text-[var(--primary)] shadow-[0_4px_12px_-6px_rgba(11,31,20,0.12)] hover:border-[var(--primary)]/40"
+          customTrigger={
+            <>
+              <span>{semester}</span>
+              <ChevronDown className="h-4 w-4 text-[var(--primary)]/80" strokeWidth={2.4} />
+            </>
+          }
+        />
       </div>
 
       {/* Active Module Offline Batch Download Progress */}
@@ -799,6 +822,181 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
               <p className="mt-0.5 truncate text-[12px] font-medium text-[var(--muted)]">
                 {draggingItem.title}
               </p>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Top-Anchored Spotlight Search Overlay (Always Sits Comfortably Above Mobile Keyboard) */}
+      {searchOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={t.searchModulesPlaceholder}
+            className="fixed inset-0 z-[130] flex flex-col items-center px-3 sm:px-6 mc-backdrop-in"
+            style={{
+              paddingTop: 'max(14px, calc(env(safe-area-inset-top) + 10px))',
+              backgroundColor: 'rgba(6, 26, 15, 0.36)',
+              backdropFilter: 'blur(4px)',
+              WebkitBackdropFilter: 'blur(4px)',
+            }}
+            onClick={closeSearch}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                maxHeight: viewportH ? `${Math.max(220, viewportH - 36)}px` : '68dvh',
+              }}
+              className="liquid-glass-modal flex w-full max-w-[560px] flex-col overflow-hidden rounded-[26px] border border-white/60 shadow-[0_24px_56px_-16px_rgba(6,37,21,0.38)] dark:border-white/15 mc-menu-spring"
+            >
+              {/* Search input header */}
+              <div className="flex items-center gap-2 border-b border-[var(--outline)]/70 px-3.5 py-2.5">
+                <Search
+                  className="h-[19px] w-[19px] shrink-0 text-[var(--primary)]"
+                  strokeWidth={2.1}
+                  aria-hidden="true"
+                />
+                <input
+                  ref={searchInputRef}
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') closeSearch();
+                  }}
+                  placeholder={t.searchModulesPlaceholder}
+                  aria-label={t.searchModulesPlaceholder}
+                  className="h-[42px] min-w-0 flex-1 bg-transparent text-[15px] font-medium text-[var(--ink)] placeholder:text-[var(--subtle)] outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={closeSearch}
+                  aria-label={t.close}
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--surface-variant)]/80 text-[var(--ink)]/75 transition active:scale-90"
+                >
+                  <X className="h-4 w-4" strokeWidth={2.2} />
+                </button>
+              </div>
+
+              {/* Scrollable suggestions right above the keyboard */}
+              <div className="flex-1 overflow-y-auto overscroll-contain p-3 space-y-3">
+                {/* Direct Lesson Results (with quick Exercices button!) */}
+                {searchLessonMatches.length > 0 && (
+                  <div className="space-y-1.5">
+                    {searchLessonMatches.map((lesson, idx) => {
+                      const parentMod = moduleById.get(lesson.moduleId);
+                      const parentAbbr = parentMod ? getModuleAbbreviation(parentMod) : '';
+                      const visual = getLessonTopicVisual(lesson, idx);
+                      const TopicIcon = visual.icon;
+
+                      return (
+                        <div
+                          key={lesson.id}
+                          className="flex items-center gap-2 rounded-[16px] border border-[var(--outline)]/70 bg-[var(--surface)]/92 p-2 transition hover:border-[var(--primary)]/35"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              closeSearch();
+                              onOpenLesson(lesson);
+                            }}
+                            className="flex min-w-0 flex-1 items-center gap-2.5 text-start active:scale-[0.98] transition"
+                          >
+                            <span
+                              style={{ backgroundColor: visual.soft, color: visual.accent }}
+                              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px]"
+                              aria-hidden="true"
+                            >
+                              <TopicIcon className="h-[18px] w-[18px]" strokeWidth={2} />
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-[13.5px] font-semibold text-[var(--ink)]">
+                                {lesson.title}
+                              </span>
+                              {parentAbbr && (
+                                <span
+                                  style={{ color: visual.accent }}
+                                  className="block font-condensed text-[11.5px] font-bold tracking-wide opacity-90"
+                                >
+                                  {parentAbbr}
+                                </span>
+                              )}
+                            </span>
+                          </button>
+
+                          {/* Direct Quick Exercices action right beside every lesson result */}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              closeSearch();
+                              if (onOpenQuickQuiz) onOpenQuickQuiz(lesson);
+                              else onPracticeLesson(lesson);
+                            }}
+                            aria-label={`${t.exercises} · ${lesson.title}`}
+                            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[12px] bg-[var(--primary-soft)] px-2.5 text-[11.5px] font-bold text-[var(--primary)] transition hover:opacity-90 active:scale-92"
+                          >
+                            <ClipboardCheck className="h-3.5 w-3.5 shrink-0" strokeWidth={2.2} />
+                            <span>{t.exercises}</span>
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Matching Modules (clean compact grid/chips) */}
+                {searchModuleMatches.length > 0 && (
+                  <div className="grid grid-cols-2 gap-2">
+                    {searchModuleMatches.map((mod) => {
+                      const tone = getModuleTone(mod.artworkKey, mod.code, mod.title);
+                      const abbr = getModuleAbbreviation(mod);
+                      return (
+                        <button
+                          key={mod.id}
+                          type="button"
+                          onClick={() => {
+                            closeSearch();
+                            onOpenModule(mod.id);
+                          }}
+                          style={{
+                            background: tone.cardBg,
+                            borderColor: tone.border,
+                          }}
+                          className="flex min-w-0 items-center gap-2.5 rounded-[16px] border p-2.5 text-start transition active:scale-[0.96]"
+                        >
+                          <ModuleArtwork
+                            artworkKey={mod.artworkKey}
+                            code={mod.code}
+                            title={mod.title}
+                            size="sm"
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span
+                              style={{ color: tone.accent }}
+                              className="block truncate font-condensed text-[16px] font-extrabold leading-none"
+                            >
+                              {abbr}
+                            </span>
+                            <span className="mt-0.5 block truncate text-[11px] font-medium text-[var(--ink)]/70">
+                              {t.coursesCount(lessonCounts.get(mod.id)?.total || 0)}
+                            </span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {normalizedQuery &&
+                  searchLessonMatches.length === 0 &&
+                  searchModuleMatches.length === 0 && (
+                    <div className="py-6 text-center text-[13px] font-medium text-[var(--muted)]">
+                      {t.noModulesSearch}
+                    </div>
+                  )}
+              </div>
             </div>
           </div>,
           document.body

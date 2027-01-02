@@ -2411,6 +2411,7 @@ function MonCahierApp() {
               onOpenLesson={handleOpenLessonDirect}
               onPracticeModule={(moduleId) => openQuizBuilder({ moduleId })}
               onPracticeLesson={handlePracticeLesson}
+              onOpenQuickQuiz={(lesson) => setQuickQuizLesson(lesson)}
               onRefreshData={() => loadStudyData(user, true)}
               onNotify={(msg) => showToast(msg)}
             />
