@@ -37,17 +37,17 @@
   --cours-deep: #0B4D25;
   --cours-soft: #DCFCE7;
 
-  --exercices: #0F766E;
-  --exercices-deep: #094E48;
-  --exercices-soft: #CCFBF1;
+  --exercices: #047857;
+  --exercices-deep: #064E3B;
+  --exercices-soft: #D1FAE5;
 
-  --polycop: #9A6B16;
-  --polycop-deep: #624108;
+  --polycop: #B45309;
+  --polycop-deep: #78350F;
   --polycop-soft: #FEF3C7;
 
-  --profil: #166534;
-  --profil-deep: #0D4221;
-  --profil-soft: #E2F5EA;
+  --profil: #065F46;
+  --profil-deep: #022C22;
+  --profil-soft: #A7F3D0;
 
   --accent: var(--primary);
   --accent-soft: var(--primary-soft);
