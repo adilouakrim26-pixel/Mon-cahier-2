@@ -19,6 +19,7 @@ interface ActionPopoverMenuProps {
   ariaLabel: string;
   items: PopoverMenuItem[];
   triggerLabel?: string;
+  customTrigger?: React.ReactNode;
   className?: string;
   buttonClassName?: string;
 }
@@ -37,6 +38,7 @@ export const ActionPopoverMenu: React.FC<ActionPopoverMenuProps> = ({
   ariaLabel,
   items,
   triggerLabel,
+  customTrigger,
   className = '',
   buttonClassName = '',
 }) => {
@@ -214,14 +216,24 @@ export const ActionPopoverMenu: React.FC<ActionPopoverMenuProps> = ({
             setGlobalOpenMenu(menuId);
           }
         }}
-        className={`flex h-11 items-center justify-center rounded-[14px] text-[var(--muted)] transition-colors hover:bg-[var(--surface-variant)] hover:text-[var(--ink)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/35 ${
-          triggerLabel ? 'px-2.5 gap-1 text-xs font-semibold text-[var(--ink)]' : 'w-11'
-        } ${
-          isOpen ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : ''
-        } ${buttonClassName}`}
+        className={
+          customTrigger
+            ? `flex items-center justify-center transition active:scale-[0.95] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]/35 ${buttonClassName}`
+            : `flex h-11 items-center justify-center rounded-[14px] text-[var(--muted)] transition-colors hover:bg-[var(--surface-variant)] hover:text-[var(--ink)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/35 ${
+                triggerLabel ? 'px-2.5 gap-1 text-xs font-semibold text-[var(--ink)]' : 'w-11'
+              } ${
+                isOpen ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : ''
+              } ${buttonClassName}`
+        }
       >
-        {triggerLabel && <span>{triggerLabel}</span>}
-        <MoreVertical className="h-[18px] w-[18px] shrink-0" strokeWidth={1.8} />
+        {customTrigger ? (
+          customTrigger
+        ) : (
+          <>
+            {triggerLabel && <span>{triggerLabel}</span>}
+            <MoreVertical className="h-[18px] w-[18px] shrink-0" strokeWidth={1.8} />
+          </>
+        )}
       </button>
 
       {isOpen &&

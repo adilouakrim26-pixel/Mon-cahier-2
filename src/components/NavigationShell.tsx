@@ -242,27 +242,19 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
           </nav>
 
           <div className="space-y-2 border-t border-[var(--outline-soft)] pt-4">
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={onToggleDarkMode}
-                aria-label={darkMode ? t.lightMode : t.darkMode}
-                className="flex min-h-[44px] flex-1 items-center gap-2.5 rounded-[14px] border border-[var(--outline)] bg-[var(--bg)] px-3 text-xs font-semibold text-[var(--ink)] transition hover:bg-[var(--surface-variant)] active:scale-[0.97]"
-              >
-                {darkMode ? (
-                  <Sun className="h-4 w-4 shrink-0 text-[var(--gold)]" strokeWidth={2} />
-                ) : (
-                  <Moon className="h-4 w-4 shrink-0 text-[var(--violet)]" strokeWidth={2} />
-                )}
-                <span className="truncate">{darkMode ? t.lightMode : t.darkMode}</span>
-              </button>
-              <ActionPopoverMenu
-                menuId="header_desktop"
-                ariaLabel={t.moreActions}
-                items={buildHeaderMenuItems()}
-                buttonClassName="h-[44px] w-[44px] border border-[var(--outline)] bg-[var(--bg)]"
-              />
-            </div>
+            <button
+              type="button"
+              onClick={onToggleDarkMode}
+              aria-label={darkMode ? t.lightMode : t.darkMode}
+              className="flex min-h-[44px] w-full items-center gap-2.5 rounded-[14px] border border-[var(--outline)] bg-[var(--bg)] px-3 text-xs font-semibold text-[var(--ink)] transition hover:bg-[var(--surface-variant)] active:scale-[0.97]"
+            >
+              {darkMode ? (
+                <Sun className="h-4 w-4 shrink-0 text-[var(--gold)]" strokeWidth={2} />
+              ) : (
+                <Moon className="h-4 w-4 shrink-0 text-[var(--violet)]" strokeWidth={2} />
+              )}
+              <span className="truncate">{darkMode ? t.lightMode : t.darkMode}</span>
+            </button>
 
             {!pwa.isInstalled && (pwa.isInstallable || pwa.isIOS) && (
               <button
@@ -279,27 +271,32 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={onOpenSettings}
-              className="flex min-h-[56px] w-full items-center gap-3 rounded-[16px] border border-[var(--outline)] bg-[var(--bg)] px-3 py-2 text-start transition hover:border-[var(--primary)]/45 active:scale-[0.98]"
-            >
-              <UserAvatar
-                avatarId={avatarId}
-                photoURL={photoURL}
-                customPhotoUrl={customPhotoUrl}
-                displayName={profile?.displayName}
-                initials={profile?.initials}
-                sizeClass="h-9 w-9"
-                roundedClass="rounded-full"
-              />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-semibold text-[var(--ink)]">
-                  {profile?.displayName || t.defaultStudentName}
-                </p>
-                <p className="truncate text-[11px] text-[var(--subtle)]">{t.settings}</p>
-              </div>
-            </button>
+            <ActionPopoverMenu
+              menuId="profile_desktop"
+              ariaLabel={t.settings}
+              items={buildHeaderMenuItems()}
+              className="w-full"
+              buttonClassName="min-h-[56px] w-full justify-start gap-3 rounded-[16px] border border-[var(--outline)] bg-[var(--bg)] px-3 py-2 text-start hover:border-[var(--primary)]/45"
+              customTrigger={
+                <>
+                  <UserAvatar
+                    avatarId={avatarId}
+                    photoURL={photoURL}
+                    customPhotoUrl={customPhotoUrl}
+                    displayName={profile?.displayName}
+                    initials={profile?.initials}
+                    sizeClass="h-9 w-9"
+                    roundedClass="rounded-full"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold text-[var(--ink)]">
+                      {profile?.displayName || t.defaultStudentName}
+                    </p>
+                    <p className="truncate text-[11px] text-[var(--subtle)]">{t.settings}</p>
+                  </div>
+                </>
+              }
+            />
           </div>
         </div>
       </aside>
@@ -362,28 +359,22 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
               )}
             </button>
 
-            <button
-              type="button"
-              onClick={onOpenSettings}
-              aria-label={t.settings}
-              className="flex h-10 w-10 items-center justify-center rounded-full transition active:scale-90"
-            >
-              <UserAvatar
-                avatarId={avatarId}
-                photoURL={photoURL}
-                customPhotoUrl={customPhotoUrl}
-                displayName={profile?.displayName}
-                initials={profile?.initials}
-                sizeClass="h-9 w-9"
-                roundedClass="rounded-full"
-              />
-            </button>
-
             <ActionPopoverMenu
-              menuId="header_tablet"
-              ariaLabel={t.moreActions}
+              menuId="profile_tablet"
+              ariaLabel={t.settings}
               items={buildHeaderMenuItems()}
-              buttonClassName="h-10 w-10 rounded-full"
+              buttonClassName="h-10 w-10 rounded-full ring-2 ring-transparent hover:ring-[var(--primary)]/25"
+              customTrigger={
+                <UserAvatar
+                  avatarId={avatarId}
+                  photoURL={photoURL}
+                  customPhotoUrl={customPhotoUrl}
+                  displayName={profile?.displayName}
+                  initials={profile?.initials}
+                  sizeClass="h-9 w-9"
+                  roundedClass="rounded-full"
+                />
+              }
             />
           </div>
         </div>
@@ -435,28 +426,22 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
               )}
             </button>
 
-            <button
-              type="button"
-              onClick={onOpenSettings}
-              aria-label={t.settings}
-              className="flex h-10 w-10 items-center justify-center rounded-full transition active:scale-90"
-            >
-              <UserAvatar
-                avatarId={avatarId}
-                photoURL={photoURL}
-                customPhotoUrl={customPhotoUrl}
-                displayName={profile?.displayName}
-                initials={profile?.initials}
-                sizeClass="h-8 w-8"
-                roundedClass="rounded-full"
-              />
-            </button>
-
             <ActionPopoverMenu
-              menuId="header_mobile"
-              ariaLabel={t.moreActions}
+              menuId="profile_mobile"
+              ariaLabel={t.settings}
               items={buildHeaderMenuItems()}
-              buttonClassName="h-10 w-10 rounded-full"
+              buttonClassName="h-10 w-10 rounded-full ring-2 ring-transparent hover:ring-[var(--primary)]/25"
+              customTrigger={
+                <UserAvatar
+                  avatarId={avatarId}
+                  photoURL={photoURL}
+                  customPhotoUrl={customPhotoUrl}
+                  displayName={profile?.displayName}
+                  initials={profile?.initials}
+                  sizeClass="h-9 w-9"
+                  roundedClass="rounded-full"
+                />
+              }
             />
           </div>
         </div>

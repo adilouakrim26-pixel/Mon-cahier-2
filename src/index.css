@@ -728,20 +728,20 @@ html.reduce-motion .mc-install-drop {
   position: relative;
   overflow: hidden;
   background:
-    radial-gradient(circle at 86% 18%, rgba(139, 92, 246, 0.44) 0%, rgba(124, 58, 237, 0.16) 28%, transparent 56%),
-    radial-gradient(circle at 14% 92%, rgba(74, 222, 128, 0.24) 0%, transparent 45%),
-    linear-gradient(135deg, #062515 0%, #0B4D25 58%, #104930 100%);
+    radial-gradient(circle at 86% 16%, rgba(168, 85, 247, 0.52) 0%, rgba(147, 51, 234, 0.22) 30%, transparent 58%),
+    radial-gradient(circle at 14% 92%, rgba(74, 222, 128, 0.26) 0%, transparent 46%),
+    linear-gradient(135deg, #062515 0%, #0B4D25 60%, #14532D 100%);
   color: #F4FBF6;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: 0 18px 40px -12px rgba(6, 37, 21, 0.32), 0 4px 12px rgba(124, 58, 237, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 18px 40px -12px rgba(6, 37, 21, 0.34), 0 4px 16px rgba(147, 51, 234, 0.18);
 }
 
 .dark .mc-welcome-stage {
   background:
-    radial-gradient(circle at 86% 18%, rgba(167, 139, 250, 0.34) 0%, rgba(124, 58, 237, 0.14) 30%, transparent 56%),
-    radial-gradient(circle at 14% 92%, rgba(74, 222, 128, 0.20) 0%, transparent 48%),
-    linear-gradient(135deg, #051F12 0%, #0A3E1E 56%, #172728 100%);
-  border-color: rgba(167, 139, 250, 0.22);
+    radial-gradient(circle at 86% 16%, rgba(168, 85, 247, 0.42) 0%, rgba(147, 51, 234, 0.18) 32%, transparent 58%),
+    radial-gradient(circle at 14% 92%, rgba(74, 222, 128, 0.22) 0%, transparent 48%),
+    linear-gradient(135deg, #051F12 0%, #0A3E1E 58%, #152D22 100%);
+  border-color: rgba(192, 132, 252, 0.26);
   box-shadow: 0 20px 44px -12px rgba(0, 0, 0, 0.55);
 }
 

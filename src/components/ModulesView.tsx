@@ -143,6 +143,8 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
 }) => {
   const { t } = useLanguage();
   const [query, setQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [semester, setSemester] = useState<'S1' | 'S2'>('S1');
   const [justCompletedModuleId, setJustCompletedModuleId] = useState<string | null>(null);
   const prevModuleCompleteRef = useRef<Map<string, boolean> | null>(null);
@@ -421,58 +423,99 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
         </div>
       </section>
 
-      {/* 2. Search Bar + S1 / S2 Semester Switcher */}
-      <div className="flex items-center gap-2.5">
-        <div className="relative min-w-0 flex-1">
-          <Search
-            className="pointer-events-none absolute top-1/2 start-3.5 h-4 w-4 -translate-y-1/2 text-[var(--muted)]"
-            strokeWidth={1.9}
-            aria-hidden="true"
-          />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={t.searchModulesPlaceholder}
-            aria-label={t.searchModulesPlaceholder}
-            className="h-[46px] w-full rounded-[16px] border border-[var(--outline)] bg-[var(--surface)] pe-9 ps-10 text-[14px] font-medium text-[var(--ink)] placeholder:text-[var(--subtle)] outline-none transition focus:border-[var(--primary)] focus:ring-2 focus:ring-[var(--primary)]/15"
-          />
-          {query && (
+      {/* 2. Compact Controls Row: Icon-Only Search + Minimal S1 / S2 Slash Switcher */}
+      <div className="flex min-h-[42px] items-center justify-between gap-3 px-0.5">
+        <div
+          className={`flex items-center transition-all duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            searchOpen ? 'min-w-0 flex-1' : 'shrink-0'
+          }`}
+        >
+          {searchOpen ? (
+            <div className="relative w-full">
+              <Search
+                className="pointer-events-none absolute top-1/2 start-3.5 h-4 w-4 -translate-y-1/2 text-[var(--primary)]"
+                strokeWidth={2}
+                aria-hidden="true"
+              />
+              <input
+                ref={searchInputRef}
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    setQuery('');
+                    setSearchOpen(false);
+                  }
+                }}
+                placeholder={t.searchModulesPlaceholder}
+                aria-label={t.searchModulesPlaceholder}
+                className="h-[42px] w-full rounded-full border border-[var(--primary)]/35 bg-[var(--surface)] pe-9 ps-10 text-[14px] font-medium text-[var(--ink)] placeholder:text-[var(--subtle)] outline-none ring-2 ring-[var(--primary)]/12 transition"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery('');
+                  setSearchOpen(false);
+                }}
+                aria-label={t.close}
+                className="absolute top-1/2 end-1.5 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-[var(--muted)] transition hover:bg-[var(--surface-variant)] active:scale-90"
+              >
+                <X className="h-3.5 w-3.5" strokeWidth={2.2} />
+              </button>
+            </div>
+          ) : (
             <button
               type="button"
-              onClick={() => setQuery('')}
-              aria-label={t.close}
-              className="absolute top-1/2 end-1.5 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-[var(--muted)] hover:bg-[var(--surface-variant)]"
+              onClick={() => {
+                setSearchOpen(true);
+                window.setTimeout(() => searchInputRef.current?.focus(), 20);
+              }}
+              aria-label={t.searchModulesPlaceholder}
+              className="flex h-[42px] w-[42px] items-center justify-center rounded-full border border-[var(--outline)] bg-[var(--surface)] text-[var(--ink)]/80 shadow-[0_4px_12px_-6px_rgba(11,31,20,0.12)] transition hover:border-[var(--primary)]/40 hover:text-[var(--primary)] active:scale-90"
             >
-              <X className="h-3.5 w-3.5" strokeWidth={2} />
+              <Search className="h-[18px] w-[18px]" strokeWidth={2} />
             </button>
           )}
         </div>
 
-        {/* Interactive S1 / S2 Segmented Control */}
+        {/* Ultra-compact inline S1 / S2 slash switcher */}
         <div
           role="group"
           aria-label="Semester"
-          className="inline-flex h-[46px] shrink-0 items-center rounded-[16px] border border-[var(--outline)] bg-[var(--surface)] p-1"
+          dir="ltr"
+          className="inline-flex shrink-0 items-center gap-0.5 select-none"
         >
-          {(['S1', 'S2'] as const).map((sem) => {
-            const active = semester === sem;
-            return (
-              <button
-                key={sem}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setSemester(sem)}
-                className={`flex h-full min-w-[48px] items-center justify-center rounded-[12px] px-3 font-condensed text-[15px] font-bold tracking-wide transition-all duration-200 active:scale-95 ${
-                  active
-                    ? 'bg-gradient-to-br from-[#0B4D25] to-[#15803D] text-white shadow-sm'
-                    : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                }`}
-              >
-                {sem}
-              </button>
-            );
-          })}
+          <button
+            type="button"
+            aria-pressed={semester === 'S1'}
+            onClick={() => setSemester('S1')}
+            className={`min-h-[38px] rounded-[10px] px-1.5 font-condensed text-[18px] leading-none tracking-wide transition-all duration-180 active:scale-90 ${
+              semester === 'S1'
+                ? 'font-extrabold text-[var(--primary)]'
+                : 'font-semibold text-[var(--subtle)] hover:text-[var(--ink)]'
+            }`}
+          >
+            S1
+          </button>
+          <span
+            aria-hidden="true"
+            className="text-[16px] font-light text-[var(--outline)] px-0.5"
+          >
+            /
+          </span>
+          <button
+            type="button"
+            aria-pressed={semester === 'S2'}
+            onClick={() => setSemester('S2')}
+            className={`min-h-[38px] rounded-[10px] px-1.5 font-condensed text-[18px] leading-none tracking-wide transition-all duration-180 active:scale-90 ${
+              semester === 'S2'
+                ? 'font-extrabold text-[var(--primary)]'
+                : 'font-semibold text-[var(--subtle)] hover:text-[var(--ink)]'
+            }`}
+          >
+            S2
+          </button>
         </div>
       </div>
 
@@ -600,30 +643,25 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                   onContextMenu={dragProps.onContextMenu}
                   style={{
                     ...dragProps.style,
-                    backgroundColor: dragProps.isDraggedItem ? tone.soft : undefined,
+                    background: dragProps.isDraggedItem ? tone.soft : tone.cardBg,
+                    borderColor: dragProps.isDraggedItem ? tone.accent : tone.border,
+                    boxShadow: dragProps.isDraggedItem
+                      ? undefined
+                      : `0 10px 24px -16px ${tone.accent}66`,
                   }}
                   className={`${spanClass} ${
                     dragProps.isDraggedItem
-                      ? 'flex min-h-[144px] items-center justify-center rounded-[24px] border-2 border-dashed border-[var(--primary)]/40'
-                      : 'group relative flex flex-col justify-between overflow-hidden rounded-[24px] border border-[var(--outline)] bg-[var(--surface)] p-4 select-none transition-all duration-200 hover:shadow-[0_12px_28px_-14px_rgba(11,31,20,0.16)] active:scale-[0.975]'
+                      ? 'flex min-h-[144px] items-center justify-center rounded-[24px] border-2 border-dashed'
+                      : 'group relative flex flex-col justify-between overflow-hidden rounded-[24px] border p-4 select-none transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.975]'
                   }`}
                 >
                   {!dragProps.isDraggedItem && (
                     <>
-                      {/* Soft color-coded ambient wash (subtle differentiation without heavy thick borders) */}
-                      <div
-                        aria-hidden="true"
-                        style={{
-                          background: `radial-gradient(circle at 92% 10%, ${tone.soft} 0%, transparent 62%), linear-gradient(180deg, ${tone.tint} 0%, transparent 55%)`,
-                        }}
-                        className="pointer-events-none absolute inset-0"
-                      />
-
-                      {/* Subtle oversized decorative illustration motif for visual depth */}
+                      {/* Subtle unobstructed oversized decorative illustration motif */}
                       <div
                         aria-hidden="true"
                         className={`pointer-events-none absolute ${
-                          isWide ? '-bottom-4 end-3' : '-bottom-3 -end-2'
+                          isWide ? '-bottom-3 end-2' : '-bottom-3 -end-2.5'
                         }`}
                       >
                         <ModuleArtwork
@@ -666,7 +704,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                                   />
                                 )}
                               </div>
-                              <p className="mt-1 truncate text-[12.5px] font-medium text-[var(--muted)]">
+                              <p className="mt-1 line-clamp-2 text-[12.5px] font-medium leading-snug text-[var(--ink)]/70">
                                 {mod.title}
                               </p>
                             </div>
@@ -709,33 +747,24 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                                 />
                               )}
                             </div>
-                            <p className="mt-1 truncate text-[11.5px] font-medium text-[var(--muted)]">
+                            <p className="mt-1 line-clamp-2 text-[11.5px] font-medium leading-snug text-[var(--ink)]/70">
                               {mod.title}
                             </p>
                           </>
                         )}
 
                         <div
-                          className={`flex items-center justify-between gap-2 text-[12px] font-medium text-[var(--muted)] tabular-nums ${
-                            isWide ? 'mt-0' : 'mt-3.5'
+                          className={`flex items-center gap-2 text-[12px] font-semibold text-[var(--ink)]/80 tabular-nums ${
+                            isWide ? 'mt-1' : 'mt-3.5'
                           }`}
                         >
-                          <span className="inline-flex items-center gap-1.5">
-                            {t.coursesCount(counts.total)}
-                            {isModuleComplete && (
-                              <span className="inline-flex items-center gap-0.5 font-semibold text-[var(--success)]">
-                                · <MilestoneFlagIcon size={11} animate={animateMilestone} />{' '}
-                                {t.completedLabel}
-                              </span>
-                            )}
-                          </span>
-                          <span
-                            style={{ color: tone.accent, backgroundColor: tone.soft }}
-                            className="inline-flex h-7 w-7 items-center justify-center rounded-full transition-transform duration-200 group-hover:translate-x-0.5 rtl:group-hover:-translate-x-0.5"
-                            aria-hidden="true"
-                          >
-                            <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" strokeWidth={2.2} />
-                          </span>
+                          <span>{t.coursesCount(counts.total)}</span>
+                          {isModuleComplete && (
+                            <span className="inline-flex items-center gap-0.5 font-semibold text-[var(--success)]">
+                              · <MilestoneFlagIcon size={11} animate={animateMilestone} />{' '}
+                              {t.completedLabel}
+                            </span>
+                          )}
                         </div>
                       </button>
                     </>

@@ -14,6 +14,8 @@ export interface ModuleTone {
   border: string;
   tint: string;
   deep: string;
+  cardBg: string;
+  badgeBg: string;
 }
 
 function normalize(artworkKey = '', code = '', title = ''): string {
@@ -30,86 +32,48 @@ function normalize(artworkKey = '', code = '', title = ''): string {
 export function getModuleTone(artworkKey = '', code = '', title = ''): ModuleTone {
   const key = normalize(artworkKey, code, title);
 
+  const buildTone = (
+    accent: string,
+    deep: string,
+    rgb: string,
+    mixStart = 12,
+    mixEnd = 22
+  ): ModuleTone => ({
+    accent,
+    deep,
+    soft: `rgba(${rgb}, 0.16)`,
+    border: `rgba(${rgb}, 0.34)`,
+    tint: `rgba(${rgb}, 0.08)`,
+    cardBg: `linear-gradient(145deg, color-mix(in srgb, ${accent} ${mixStart}%, var(--surface)) 0%, color-mix(in srgb, ${accent} ${mixEnd}%, var(--surface)) 100%)`,
+    badgeBg: `linear-gradient(145deg, color-mix(in srgb, #FFFFFF 82%, ${accent}) 0%, color-mix(in srgb, ${accent} 22%, var(--surface)) 100%)`,
+  });
+
   if (key.includes('anat') || key.includes('cardio') || key.includes('urg') || key.includes('reanim') || key.includes('hemato') || key.includes('sang')) {
-    return {
-      accent: '#DC2626',
-      soft: 'rgba(220, 38, 38, 0.11)',
-      border: 'rgba(220, 38, 38, 0.28)',
-      tint: 'rgba(220, 38, 38, 0.04)',
-      deep: '#7F1D1D',
-    };
+    return buildTone('#DC2626', '#7F1D1D', '220, 38, 38', 11, 21);
   }
   if (key.includes('psych') || key.includes('neuro') || key.includes('comm')) {
-    return {
-      accent: '#7C3AED',
-      soft: 'rgba(124, 58, 237, 0.12)',
-      border: 'rgba(124, 58, 237, 0.28)',
-      tint: 'rgba(124, 58, 237, 0.04)',
-      deep: '#4C1D95',
-    };
+    return buildTone('#7C3AED', '#4C1D95', '124, 58, 237', 12, 22);
   }
   if (key.includes('methodo') || key.includes('mtu') || key.includes('travail universitaire')) {
-    return {
-      accent: '#B45309',
-      soft: 'rgba(180, 83, 9, 0.11)',
-      border: 'rgba(180, 83, 9, 0.28)',
-      tint: 'rgba(180, 83, 9, 0.038)',
-      deep: '#78350F',
-    };
+    return buildTone('#D97706', '#78350F', '217, 119, 6', 13, 24);
   }
   if (key.includes('epidemio') || key.includes('sante publique') || key.includes('hyg') || key.includes('prevent')) {
-    return {
-      accent: '#0F766E',
-      soft: 'rgba(15, 118, 110, 0.12)',
-      border: 'rgba(15, 118, 110, 0.28)',
-      tint: 'rgba(15, 118, 110, 0.04)',
-      deep: '#094E48',
-    };
+    return buildTone('#0F766E', '#094E48', '15, 118, 110', 12, 22);
   }
   if (key.includes('semio') || key.includes('clin')) {
-    return {
-      accent: '#0F766E',
-      soft: 'rgba(15, 118, 110, 0.12)',
-      border: 'rgba(15, 118, 110, 0.28)',
-      tint: 'rgba(15, 118, 110, 0.04)',
-      deep: '#094E48',
-    };
+    return buildTone('#059669', '#064E3B', '5, 150, 105', 12, 22);
   }
   if (key.includes('biolog') || key.includes('genet') || key.includes('embryo') || key.includes('micro') || key.includes('parasit') || key.includes('immuno')) {
-    return {
-      accent: '#6D28D9',
-      soft: 'rgba(109, 40, 217, 0.11)',
-      border: 'rgba(109, 40, 217, 0.26)',
-      tint: 'rgba(109, 40, 217, 0.038)',
-      deep: '#3B0764',
-    };
+    return buildTone('#A21CAF', '#581C87', '162, 28, 175', 11, 21);
   }
   if (key.includes('pharm') || key.includes('chim') || key.includes('tox') || key.includes('bioch')) {
-    return {
-      accent: '#4D7C0F',
-      soft: 'rgba(77, 124, 15, 0.12)',
-      border: 'rgba(77, 124, 15, 0.28)',
-      tint: 'rgba(77, 124, 15, 0.04)',
-      deep: '#2A4309',
-    };
+    return buildTone('#65A30D', '#365314', '101, 163, 13', 13, 23);
   }
   if (key.includes('socio') || key.includes('ethiq') || key.includes('droit')) {
-    return {
-      accent: '#B45309',
-      soft: 'rgba(180, 83, 9, 0.11)',
-      border: 'rgba(180, 83, 9, 0.28)',
-      tint: 'rgba(180, 83, 9, 0.038)',
-      deep: '#78350F',
-    };
+    return buildTone('#B45309', '#78350F', '180, 83, 9', 12, 22);
   }
   // Introduction aux sciences infirmières / soins infirmiers & default
-  return {
-    accent: '#15803D',
-    soft: 'rgba(21, 128, 61, 0.12)',
-    border: 'rgba(21, 128, 61, 0.28)',
-    tint: 'rgba(21, 128, 61, 0.042)',
-    deep: '#0B4D25',
-  };
+  return buildTone('#15803D', '#0B4D25', '21, 128, 61', 12, 22);
 }
 
 /**
@@ -427,8 +391,8 @@ export const ModuleArtwork: React.FC<ModuleArtworkProps> = ({
     return (
       <div
         aria-hidden="true"
-        className="pointer-events-none select-none opacity-[0.16] transition-transform duration-300 group-hover:scale-105 group-hover:rotate-3"
-        style={{ width: size === 'lg' ? 112 : 84, height: size === 'lg' ? 112 : 84 }}
+        className="pointer-events-none select-none opacity-[0.23] transition-transform duration-300 group-hover:scale-105 group-hover:rotate-3"
+        style={{ width: size === 'lg' ? 108 : 80, height: size === 'lg' ? 108 : 80 }}
       >
         {svg}
       </div>
@@ -437,19 +401,19 @@ export const ModuleArtwork: React.FC<ModuleArtworkProps> = ({
 
   const dim =
     size === 'lg'
-      ? 'h-14 w-14 rounded-[18px] p-1.5'
+      ? 'h-14 w-14 rounded-[18px] p-1'
       : size === 'md'
-      ? 'h-[52px] w-[52px] rounded-[16px] p-1.5'
-      : 'h-12 w-12 rounded-[15px] p-1';
+      ? 'h-[54px] w-[54px] rounded-[16px] p-0.5'
+      : 'h-12 w-12 rounded-[15px] p-0.5';
 
   return (
     <div
       style={{
-        background: `linear-gradient(145deg, var(--surface) 0%, ${tone.soft} 100%)`,
-        borderColor: `${tone.accent}32`,
-        boxShadow: `0 6px 16px -8px ${tone.accent}55`,
+        background: tone.badgeBg,
+        borderColor: tone.border,
+        boxShadow: `0 6px 14px -8px ${tone.accent}66`,
       }}
-      className={`flex ${dim} shrink-0 items-center justify-center border transition-transform duration-200 group-hover:scale-[1.04]`}
+      className={`flex ${dim} shrink-0 items-center justify-center border transition-transform duration-200 group-hover:scale-[1.05]`}
       aria-hidden="true"
     >
       {svg}

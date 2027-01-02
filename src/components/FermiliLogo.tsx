@@ -66,10 +66,10 @@ interface FermiliSplashMorphProps {
 }
 
 /**
- * Crisp, brief launch animation (~1.5s total so it never drags):
+ * Balanced launch animation (~2.6s total — enough to read comfortably, tap anywhere to skip):
  * 1) Ornate emerald/white 'f' draws onto a luminous deep-forest stage.
  * 2) Smoothly morphs open to reveal "NAJA7 INCHALLAH / AWDA FRAMLIYA" with gentle motion.
- * 3) Fades out cleanly into the app. Tap anywhere to skip immediately.
+ * 3) Fades out smoothly into the app.
  */
 export const FermiliSplashMorph: React.FC<FermiliSplashMorphProps> = ({
   onDone,
@@ -85,13 +85,13 @@ export const FermiliSplashMorph: React.FC<FermiliSplashMorphProps> = ({
         window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
     if (prefersReduced) {
-      const quick = window.setTimeout(onDone, 280);
+      const quick = window.setTimeout(onDone, 900);
       return () => window.clearTimeout(quick);
     }
 
-    const tMorph = window.setTimeout(() => setPhase('morph'), 360);
-    const tExit = window.setTimeout(() => setPhase('exit'), 1180);
-    const tDone = window.setTimeout(onDone, 1520);
+    const tMorph = window.setTimeout(() => setPhase('morph'), 400);
+    const tExit = window.setTimeout(() => setPhase('exit'), 2150);
+    const tDone = window.setTimeout(onDone, 2600);
 
     return () => {
       window.clearTimeout(tMorph);
@@ -105,7 +105,7 @@ export const FermiliSplashMorph: React.FC<FermiliSplashMorphProps> = ({
       type="button"
       onClick={onDone}
       aria-label={t.skipIntro}
-      className={`fixed inset-0 z-[200] flex flex-col items-center justify-center overflow-hidden bg-gradient-to-br from-[#062616] via-[#0B4D25] to-[#126634] px-5 text-white transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+      className={`fixed inset-0 z-[200] flex flex-col items-center justify-center overflow-hidden bg-gradient-to-br from-[#062616] via-[#0B4D25] to-[#126634] px-5 text-white transition-opacity duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
         phase === 'exit' ? 'pointer-events-none opacity-0' : 'opacity-100'
       }`}
     >
