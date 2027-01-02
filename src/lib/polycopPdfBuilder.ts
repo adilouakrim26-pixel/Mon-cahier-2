@@ -2,7 +2,10 @@ import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
 import * as pdfjsLib from 'pdfjs-dist';
 import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { CourseModule, Lesson } from '../types';
+import { lessonMatchesModule } from './firestoreData';
 import { loadLessonPdfBytes } from './pdfChunks';
+import { buildSmartLessonDisplayMap, sortLessonsIntelligently } from './moduleMeta';
+import { getModuleTone } from '../components/ModuleArtwork';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerSrc;
 
@@ -41,6 +44,8 @@ interface ModuleTocGroup {
   moduleIndex: number;
   moduleCode: string;
   moduleTitle: string;
+  accentColor: string;
+  softColor: string;
   dividerPage: number;
   lessons: LessonTocItem[];
 }
@@ -50,7 +55,7 @@ function wrapCanvasText(
   text: string,
   maxWidth: number
 ): string[] {
-  const words = text.trim().split(/\s+/);
+  const words = text.trim().split(/\s+/).filter(Boolean);
   const lines: string[] = [];
   let line = '';
   for (const w of words) {
@@ -82,9 +87,6 @@ function canvasToPngBytes(canvas: HTMLCanvasElement): Promise<Uint8Array> {
   });
 }
 
-/**
- * Draws a crisp geometric hexagon path for scientific/medical cover ornamentation.
- */
 function drawHexagon(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -103,60 +105,111 @@ function drawHexagon(
 }
 
 /**
- * Draws subtle geometric hexagonal lattice + clean ECG waveform + minimal medical cross emblem.
+ * Draws Moroccan-inspired 8-point geometric star/rosette ornament for luxury editorial borders.
  */
-function drawMedicalGeometryMotifs(
+function drawCornerOrnament(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  size: number,
+  color: string
+) {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.8;
+  ctx.translate(cx, cy);
+  for (let r = 0; r < 2; r++) {
+    ctx.save();
+    ctx.rotate((Math.PI / 4) * r);
+    ctx.strokeRect(-size * 0.55, -size * 0.55, size * 1.1, size * 1.1);
+    ctx.restore();
+  }
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(0, 0, size * 0.16, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+/**
+ * Draws ornate calligraphy emblem ("f" inside Fermli seal) + molecular grid + gold ECG pulse.
+ */
+function drawFermliCoverOrnaments(
   ctx: CanvasRenderingContext2D,
   w: number,
   h: number,
-  headerHeight: number
+  headerHeight: number,
+  accentColors: string[]
 ) {
-  // 1. Subtle molecular hexagon grid inside upper-right of header
+  // Subtle geometric hexagon lattice inside upper-right of header
   ctx.save();
-  ctx.strokeStyle = 'rgba(230, 188, 115, 0.16)';
-  ctx.lineWidth = 1.6;
-  const hexR = 34;
+  ctx.strokeStyle = 'rgba(230, 188, 115, 0.17)';
+  ctx.lineWidth = 1.5;
+  const hexR = 36;
   const dx = hexR * Math.sqrt(3);
   const dy = hexR * 1.5;
-  for (let row = 0; row < 5; row++) {
+  for (let row = 0; row < 6; row++) {
     for (let col = 0; col < 5; col++) {
-      const cx = w - 310 + col * dx + (row % 2 ? dx / 2 : 0);
-      const cy = 70 + row * dy;
-      if (cy < headerHeight - 28 && cx < w - 52) {
-        drawHexagon(ctx, cx, cy, hexR * 0.88);
+      const cx = w - 330 + col * dx + (row % 2 ? dx / 2 : 0);
+      const cy = 62 + row * dy;
+      if (cy < headerHeight - 36 && cx < w - 58) {
+        drawHexagon(ctx, cx, cy, hexR * 0.86);
         ctx.stroke();
       }
     }
   }
   ctx.restore();
 
-  // 2. Geometric medical emblem (circle + clean cross + inner ring) in header right
+  // Ornate Fermli Botanical-Medical Crest Seal in upper right
   ctx.save();
-  const embX = w - 154;
-  const embY = 176;
-  ctx.strokeStyle = 'rgba(230, 188, 115, 0.55)';
-  ctx.lineWidth = 2.5;
+  const embX = w - 160;
+  const embY = 178;
+  ctx.strokeStyle = 'rgba(230, 188, 115, 0.72)';
+  ctx.lineWidth = 2.6;
   ctx.beginPath();
-  ctx.arc(embX, embY, 54, 0, Math.PI * 2);
+  ctx.arc(embX, embY, 60, 0, Math.PI * 2);
   ctx.stroke();
 
-  ctx.strokeStyle = 'rgba(250, 245, 236, 0.25)';
-  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = 'rgba(250, 245, 236, 0.34)';
+  ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.arc(embX, embY, 42, 0, Math.PI * 2);
+  ctx.arc(embX, embY, 47, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Crisp symmetric medical cross
-  ctx.fillStyle = '#E6BC73';
-  ctx.fillRect(embX - 7, embY - 24, 14, 48);
-  ctx.fillRect(embX - 24, embY - 7, 48, 14);
+  // Compass ticks at 4 cardinal points of the crest
+  for (let a = 0; a < 4; a++) {
+    const ang = (Math.PI / 2) * a;
+    ctx.beginPath();
+    ctx.moveTo(embX + Math.cos(ang) * 51, embY + Math.sin(ang) * 51);
+    ctx.lineTo(embX + Math.cos(ang) * 65, embY + Math.sin(ang) * 65);
+    ctx.strokeStyle = '#E6BC73';
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+  }
+
+  // Calligraphic "f" in the crest center
+  ctx.fillStyle = '#F7E7C6';
+  ctx.font = 'italic 700 66px "Playfair Display", Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('f', embX, embY + 3);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
   ctx.restore();
 
-  // 3. Geometric ECG pulse waveform line along bottom of header band
+  // Multi-tone color ribbon inspired by the included lessons/modules along header divider
+  const ribbonColors = accentColors.length > 0 ? accentColors.slice(0, 5) : ['#15803D', '#7C3AED', '#DC2626', '#0F766E', '#B45309'];
+  const segW = (w - 96) / ribbonColors.length;
+  ribbonColors.forEach((col, i) => {
+    ctx.fillStyle = col;
+    ctx.fillRect(48 + i * segW, headerHeight - 8, segW + 1, 8);
+  });
+
+  // Clean gold ECG pulse waveform gliding over the header boundary
   ctx.save();
-  const pulseY = headerHeight - 2;
-  ctx.strokeStyle = '#C99A4E';
-  ctx.lineWidth = 3.5;
+  const pulseY = headerHeight - 8;
+  ctx.strokeStyle = '#E6BC73';
+  ctx.lineWidth = 3.2;
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
   ctx.beginPath();
@@ -164,21 +217,27 @@ function drawMedicalGeometryMotifs(
   ctx.lineTo(w * 0.56, pulseY);
   ctx.lineTo(w * 0.585, pulseY - 14);
   ctx.lineTo(w * 0.605, pulseY + 12);
-  ctx.lineTo(w * 0.625, pulseY - 46);
-  ctx.lineTo(w * 0.645, pulseY + 28);
-  ctx.lineTo(w * 0.665, pulseY - 18);
+  ctx.lineTo(w * 0.625, pulseY - 48);
+  ctx.lineTo(w * 0.645, pulseY + 26);
+  ctx.lineTo(w * 0.665, pulseY - 16);
   ctx.lineTo(w * 0.69, pulseY);
   ctx.lineTo(w - 48, pulseY);
   ctx.stroke();
   ctx.restore();
 
-  // 4. Faint geometric corner honeycomb watermark at bottom right of paper
+  // 4-corner delicate geometric corner stars around the full A4 frame
+  drawCornerOrnament(ctx, 56, 56, 18, 'rgba(230, 188, 115, 0.72)');
+  drawCornerOrnament(ctx, w - 56, 56, 18, 'rgba(230, 188, 115, 0.72)');
+  drawCornerOrnament(ctx, 56, h - 56, 18, 'rgba(180, 134, 62, 0.72)');
+  drawCornerOrnament(ctx, w - 56, h - 56, 18, 'rgba(180, 134, 62, 0.72)');
+
+  // Faint geometric corner lattice at bottom-right of cover paper
   ctx.save();
-  ctx.strokeStyle = 'rgba(19, 111, 78, 0.09)';
-  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = 'rgba(21, 128, 61, 0.09)';
+  ctx.lineWidth = 1.4;
   for (let r = 0; r < 3; r++) {
     for (let c = 0; c < 3; c++) {
-      drawHexagon(ctx, w - 180 + c * 46 + (r % 2 ? 23 : 0), h - 200 + r * 40, 22);
+      drawHexagon(ctx, w - 185 + c * 46 + (r % 2 ? 23 : 0), h - 220 + r * 40, 21);
       ctx.stroke();
     }
   }
@@ -186,14 +245,17 @@ function drawMedicalGeometryMotifs(
 }
 
 /**
- * Renders the decorated Mon Cahier Cover Page with geometric medical motifs (2x A4 crispness).
+ * Page 1: Rich, full-color Fermli-inspired Cover Page with engraved lettering,
+ * lesson-derived module color palette, creator signature, app name & date.
  */
 async function renderCoverCanvasBytes(params: {
   selectedModulesCount: number;
   selectedLessonsCount: number;
-  moduleTitles: string[];
+  moduleInfos: Array<{ title: string; accent: string; soft: string; lessonCount: number }>;
   totalPages: number;
   coverTitle?: string;
+  creatorName?: string;
+  trackLabel?: string;
 }): Promise<Uint8Array> {
   const scale = 2;
   const w = Math.round(A4_WIDTH * scale);
@@ -203,132 +265,291 @@ async function renderCoverCanvasBytes(params: {
   canvas.height = h;
   const ctx = canvas.getContext('2d')!;
 
-  // Print-balanced crisp botanical paper background
+  // Botanical warm cream background
   ctx.fillStyle = '#F7FAF7';
   ctx.fillRect(0, 0, w, h);
 
-  // Rich Deep-Velvet-Forest-to-Emerald top cover header band
-  const headerH = Math.round(h * 0.41);
+  // Deep velvety Fermli pine-emerald header band
+  const headerH = Math.round(h * 0.415);
   const grad = ctx.createLinearGradient(0, 0, w, headerH);
-  grad.addColorStop(0, '#072013');
-  grad.addColorStop(0.55, '#0E4A26');
+  grad.addColorStop(0, '#061D11');
+  grad.addColorStop(0.54, '#0D4323');
   grad.addColorStop(1, '#15803D');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, headerH);
 
-  // Subtle left book spine fold
-  const spineGrad = ctx.createLinearGradient(0, 0, 26, 0);
-  spineGrad.addColorStop(0, 'rgba(15, 8, 10, 0.24)');
-  spineGrad.addColorStop(1, 'rgba(15, 8, 10, 0)');
+  // Subtle left book spine shading
+  const spineGrad = ctx.createLinearGradient(0, 0, 28, 0);
+  spineGrad.addColorStop(0, 'rgba(5, 18, 11, 0.3)');
+  spineGrad.addColorStop(1, 'rgba(5, 18, 11, 0)');
   ctx.fillStyle = spineGrad;
-  ctx.fillRect(0, 0, 26, h);
+  ctx.fillRect(0, 0, 28, h);
 
-  // Outer fine antique brass ornamental double border
+  // Ornamental gold double frame
   ctx.strokeStyle = '#C99A4E';
   ctx.lineWidth = 3;
   ctx.strokeRect(36, 36, w - 72, h - 72);
-  ctx.strokeStyle = 'rgba(201, 154, 78, 0.45)';
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(48, 48, w - 96, h - 96);
+  ctx.strokeStyle = 'rgba(201, 154, 78, 0.46)';
+  ctx.lineWidth = 1.4;
+  ctx.strokeRect(50, 50, w - 100, h - 100);
 
-  // Geometric medical accents (hex lattice + medical emblem + ECG pulse line)
-  drawMedicalGeometryMotifs(ctx, w, h, headerH);
-
-  // Top brass track badge
-  ctx.fillStyle = 'rgba(201, 154, 78, 0.16)';
-  ctx.fillRect(88, 96, 340, 44);
-  ctx.strokeStyle = 'rgba(230, 188, 115, 0.6)';
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(88, 96, 340, 44);
-
-  ctx.fillStyle = '#E6BC73';
-  ctx.font = '700 22px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText('PROGRAMME IPS1 · UM6SS', 110, 126);
-
-  // Main Editorial Title
-  ctx.fillStyle = '#FAF5EC';
-  ctx.font = '700 78px "Playfair Display", Georgia, serif';
-  ctx.fillText('Mon Cahier', 88, 240);
-
-  const subtitle = (params.coverTitle || '').trim() || 'Polycopié de Révision A4';
-  ctx.fillStyle = '#F3E5D8';
-  ctx.font = '600 30px "Plus Jakarta Sans", system-ui, sans-serif';
-  const subLines = wrapCanvasText(ctx, subtitle, w - 320);
-  ctx.fillText(subLines[0] || subtitle, 88, 298);
-
-  // Brass divider accent inside obsidian-bordeaux header
-  ctx.fillStyle = '#C99A4E';
-  ctx.fillRect(88, 332, 150, 5);
-
-  ctx.fillStyle = '#F5EAE0';
-  ctx.font = '500 22px "DM Sans", system-ui, sans-serif';
-  ctx.fillText(
-    `${params.selectedModulesCount} module(s) · ${params.selectedLessonsCount} cours · ${params.totalPages} pages`,
-    88,
-    384
+  drawFermliCoverOrnaments(
+    ctx,
+    w,
+    h,
+    headerH,
+    params.moduleInfos.map((m) => m.accent)
   );
 
-  // Middle crisp paper card listing included modules
-  const cardY = h * 0.46;
-  const cardH = h * 0.38;
+  // Top App + Track eyebrow
+  const trackText = (params.trackLabel || 'Sciences Infirmières · UM6SS').toUpperCase();
+  ctx.fillStyle = 'rgba(230, 188, 115, 0.16)';
+  ctx.fillRect(88, 92, 410, 42);
+  ctx.strokeStyle = 'rgba(230, 188, 115, 0.55)';
+  ctx.lineWidth = 1.4;
+  ctx.strokeRect(88, 92, 410, 42);
+
+  ctx.fillStyle = '#F2D08B';
+  ctx.font = '700 18px "Plus Jakarta Sans", system-ui, sans-serif';
+  ctx.fillText(`FERMLI · ${trackText.slice(0, 32)}`, 108, 120);
+
+  // Sculpted / Engraved Main Title ("اسم منقوش")
+  const rawMainTitle = (params.coverTitle || '').trim() || 'Fermli';
+  const isCustomTitle = Boolean((params.coverTitle || '').trim());
+
+  ctx.font = isCustomTitle
+    ? '700 62px "Playfair Display", Georgia, serif'
+    : '700 88px "Playfair Display", Georgia, serif';
+
+  const titleLines = wrapCanvasText(ctx, rawMainTitle, w - 340).slice(0, 2);
+  let titleY = isCustomTitle ? 228 : 244;
+
+  for (const tl of titleLines) {
+    // Deep recessed engraving shadow
+    ctx.fillStyle = 'rgba(3, 18, 9, 0.58)';
+    ctx.fillText(tl, 91, titleY + 4);
+    // Warm gold subtle bevel highlight
+    ctx.fillStyle = 'rgba(242, 208, 139, 0.55)';
+    ctx.fillText(tl, 87, titleY - 1.5);
+    // Luminous ivory crisp face
+    ctx.fillStyle = '#FAF5EC';
+    ctx.fillText(tl, 88, titleY);
+    titleY += isCustomTitle ? 72 : 84;
+  }
+
+  // Refined subtitle underneath engraved title
+  const subLabel = isCustomTitle
+    ? 'Polycopié d’étude en couleurs · Édition Fermli'
+    : 'Polycopié de Révision & Synthèse A4';
+  ctx.fillStyle = '#C7F2D7';
+  ctx.font = '600 26px "Plus Jakarta Sans", system-ui, sans-serif';
+  ctx.fillText(subLabel, 88, titleY + 8);
+
+  // Gold filigree rule
+  ctx.fillStyle = '#E6BC73';
+  ctx.fillRect(88, titleY + 28, 160, 4);
+
+  // Stats line in cream mint
+  ctx.fillStyle = '#EAFBF0';
+  ctx.font = '600 21px "DM Sans", system-ui, sans-serif';
+  ctx.fillText(
+    `${params.selectedModulesCount} module${params.selectedModulesCount > 1 ? 's' : ''} · ${params.selectedLessonsCount} cours · ${params.totalPages} pages`,
+    88,
+    titleY + 74
+  );
+
+  // Center crisp paper card showcasing the modules with their real identity colors
+  const cardY = h * 0.455;
+  const cardH = h * 0.39;
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(88, cardY, w - 176, cardH);
-  ctx.strokeStyle = 'rgba(19, 111, 78, 0.25)';
+  ctx.strokeStyle = 'rgba(21, 128, 61, 0.22)';
   ctx.lineWidth = 2;
   ctx.strokeRect(88, cardY, w - 176, cardH);
 
-  ctx.fillStyle = '#111C17';
+  // Subtle module color swatches in top-right of card
+  const swatches = params.moduleInfos.slice(0, 6);
+  swatches.forEach((m, idx) => {
+    ctx.fillStyle = m.accent;
+    ctx.beginPath();
+    ctx.arc(w - 134 - idx * 24, cardY + 46, 7, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  ctx.fillStyle = '#0B1F14';
   ctx.font = '700 26px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText('Modules inclus dans ce recueil', 124, cardY + 56);
+  ctx.fillText('Programme inclus dans ce recueil', 124, cardY + 54);
 
   ctx.fillStyle = '#C99A4E';
-  ctx.fillRect(124, cardY + 74, 84, 3);
+  ctx.fillRect(124, cardY + 74, 96, 3.5);
 
   let y = cardY + 124;
-  ctx.font = '600 23px "DM Sans", system-ui, sans-serif';
-  for (let i = 0; i < Math.min(9, params.moduleTitles.length); i++) {
-    const modTitle = params.moduleTitles[i];
-    ctx.fillStyle = '#136F4E';
-    ctx.font = '700 19px "IBM Plex Mono", monospace';
-    ctx.fillText(String(i + 1).padStart(2, '0'), 124, y);
+  for (let i = 0; i < Math.min(8, params.moduleInfos.length); i++) {
+    const mod = params.moduleInfos[i];
+    // Module color pill marker
+    ctx.fillStyle = mod.soft;
+    ctx.fillRect(124, y - 24, 42, 32);
+    ctx.fillStyle = mod.accent;
+    ctx.fillRect(124, y - 24, 5, 32);
 
-    ctx.fillStyle = '#111C17';
+    ctx.font = '700 18px "IBM Plex Mono", monospace';
+    ctx.fillText(String(i + 1).padStart(2, '0'), 136, y - 2);
+
+    ctx.fillStyle = '#0B1F14';
     ctx.font = '600 22px "DM Sans", system-ui, sans-serif';
-    const lines = wrapCanvasText(ctx, modTitle, w - 310);
-    ctx.fillText(lines[0] || modTitle, 166, y);
-    y += 46;
+    const lines = wrapCanvasText(ctx, mod.title, w - 350);
+    ctx.fillText(lines[0] || mod.title, 182, y);
+
+    ctx.fillStyle = mod.accent;
+    ctx.font = '700 18px "IBM Plex Mono", monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText(`${mod.lessonCount} cours`, w - 124, y);
+    ctx.textAlign = 'left';
+
+    y += 50;
     if (y > cardY + cardH - 36) break;
   }
 
-  if (params.moduleTitles.length > 9) {
+  if (params.moduleInfos.length > 8) {
     ctx.fillStyle = '#4E6157';
-    ctx.font = 'italic 20px "DM Sans", system-ui, sans-serif';
-    ctx.fillText(`+ ${params.moduleTitles.length - 9} autre(s) module(s)`, 166, y);
+    ctx.font = 'italic 19px "DM Sans", system-ui, sans-serif';
+    ctx.fillText(`+ ${params.moduleInfos.length - 8} autre(s) module(s)`, 182, y);
   }
 
-  // Footer print seal (compact numeric date)
+  // Bottom corner: Creator name on bottom-left + Fermli & Date on bottom-right
   const dateStr = new Date().toLocaleDateString('fr-FR', {
     day: '2-digit',
     month: '2-digit',
-    year: '2-digit',
+    year: 'numeric',
   });
-  ctx.fillStyle = '#4E6157';
-  ctx.font = '500 20px "DM Sans", system-ui, sans-serif';
-  ctx.fillText(`Édition A4 · ${dateStr}`, 88, h - 92);
+  const creator = (params.creatorName || '').trim() || 'Étudiant Fermli';
 
-  ctx.fillStyle = '#136F4E';
-  ctx.font = '700 20px "Noto Sans Arabic", "DM Sans", sans-serif';
+  ctx.fillStyle = '#456051';
+  ctx.font = '600 18px "DM Sans", system-ui, sans-serif';
+  ctx.fillText('Préparé par', 88, h - 114);
+
+  ctx.fillStyle = '#0D4323';
+  ctx.font = '700 24px "Plus Jakarta Sans", system-ui, sans-serif';
+  ctx.fillText(creator.slice(0, 36), 88, h - 84);
+
   ctx.textAlign = 'right';
-  ctx.fillText('بالتوفيق والنجاح · Mon Cahier', w - 88, h - 92);
+  ctx.fillStyle = '#15803D';
+  ctx.font = '700 23px "Playfair Display", Georgia, serif';
+  ctx.fillText('Fermli', w - 88, h - 112);
+
+  ctx.fillStyle = '#456051';
+  ctx.font = '600 18px "IBM Plex Mono", monospace';
+  ctx.fillText(dateStr, w - 88, h - 84);
   ctx.textAlign = 'left';
 
   return canvasToPngBytes(canvas);
 }
 
 /**
- * Renders a full A4 decorated Module Divider Page ("comme dans un cahier/classeur"):
- * - Large decorated module name
- * - Ordered numbered list of lessons in that module underneath with page numbers.
+ * Optional Page 2: Golden-framed personal dedication / motto page.
+ */
+async function renderQuotePageCanvasBytes(params: {
+  quoteText?: string;
+  creatorName?: string;
+}): Promise<Uint8Array> {
+  const scale = 2;
+  const w = Math.round(A4_WIDTH * scale);
+  const h = Math.round(A4_HEIGHT * scale);
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  // Warm parchment botanical white
+  ctx.fillStyle = '#FAFBF8';
+  ctx.fillRect(0, 0, w, h);
+
+  // Fine outer emerald-gold border
+  ctx.strokeStyle = 'rgba(201, 154, 78, 0.45)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(42, 42, w - 84, h - 84);
+
+  // Centered ornate Golden Frame ("إطار ذهبي")
+  const frameX = 110;
+  const frameY = Math.round(h * 0.24);
+  const frameW = w - 220;
+  const frameH = Math.round(h * 0.5);
+
+  // Soft warm ivory tint inside frame
+  ctx.fillStyle = '#FFFDF7';
+  ctx.fillRect(frameX, frameY, frameW, frameH);
+
+  // Double gold frame lines
+  ctx.strokeStyle = '#C99A4E';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(frameX, frameY, frameW, frameH);
+
+  ctx.strokeStyle = 'rgba(201, 154, 78, 0.55)';
+  ctx.lineWidth = 1.6;
+  ctx.strokeRect(frameX + 16, frameY + 16, frameW - 32, frameH - 32);
+
+  // 4 Golden corner rosettes
+  drawCornerOrnament(ctx, frameX + 16, frameY + 16, 20, '#C99A4E');
+  drawCornerOrnament(ctx, frameX + frameW - 16, frameY + 16, 20, '#C99A4E');
+  drawCornerOrnament(ctx, frameX + 16, frameY + frameH - 16, 20, '#C99A4E');
+  drawCornerOrnament(ctx, frameX + frameW - 16, frameY + frameH - 16, 20, '#C99A4E');
+
+  // Top decorative emblem inside golden frame
+  ctx.fillStyle = '#C99A4E';
+  ctx.font = '700 64px "Playfair Display", Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('« »', w / 2, frameY + 115);
+
+  ctx.strokeStyle = 'rgba(201, 154, 78, 0.6)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(w / 2 - 70, frameY + 142);
+  ctx.lineTo(w / 2 + 70, frameY + 142);
+  ctx.stroke();
+
+  const text =
+    (params.quoteText || '').trim() ||
+    'La rigueur d’aujourd’hui forge la maîtrise et l’humanité du soin de demain.';
+
+  ctx.fillStyle = '#0F2A1C';
+  ctx.font = 'italic 600 34px "Playfair Display", "Noto Sans Arabic", Georgia, serif';
+  const lines = wrapCanvasText(ctx, text, frameW - 140).slice(0, 7);
+  const lineH = 52;
+  const blockH = lines.length * lineH;
+  let ty = frameY + frameH / 2 - blockH / 2 + 34;
+
+  for (const line of lines) {
+    ctx.fillText(line, w / 2, ty);
+    ty += lineH;
+  }
+
+  // Bottom golden flourish + author signature
+  ctx.strokeStyle = 'rgba(201, 154, 78, 0.6)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(w / 2 - 60, frameY + frameH - 110);
+  ctx.lineTo(w / 2 + 60, frameY + frameH - 110);
+  ctx.stroke();
+
+  const author = (params.creatorName || '').trim();
+  if (author) {
+    ctx.fillStyle = '#8F6A2B';
+    ctx.font = '600 22px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.fillText(`— ${author}`, w / 2, frameY + frameH - 68);
+  }
+
+  // Subtle Fermli watermark footer
+  ctx.fillStyle = '#567060';
+  ctx.font = '500 18px "DM Sans", system-ui, sans-serif';
+  ctx.fillText('Fermli · Cahier d’étude', w / 2, h - 66);
+  ctx.textAlign = 'left';
+
+  return canvasToPngBytes(canvas);
+}
+
+/**
+ * Ornate Module Divider Cover Sheet matching each module's distinct color identity
+ * with big sculpted module name & ordered lessons underneath.
  */
 async function renderModuleDividerCanvasBytes(group: ModuleTocGroup): Promise<Uint8Array> {
   const scale = 2;
@@ -339,81 +560,90 @@ async function renderModuleDividerCanvasBytes(group: ModuleTocGroup): Promise<Ui
   canvas.height = h;
   const ctx = canvas.getContext('2d')!;
 
-  // Botanical ivory section divider sheet
-  ctx.fillStyle = '#F7FAF7';
+  ctx.fillStyle = '#FAFBF8';
   ctx.fillRect(0, 0, w, h);
 
-  // Subtle decorative left margin tab stripe (classic notebook divider look)
-  ctx.fillStyle = '#136F4E';
-  ctx.fillRect(0, 0, 26, h);
+  // Colored left binder tab stripe in the module's identity color
+  ctx.fillStyle = group.accentColor;
+  ctx.fillRect(0, 0, 28, h);
 
-  // Clean outer double frame
-  ctx.strokeStyle = 'rgba(201, 154, 78, 0.72)';
+  // Soft upper color wash tinted with module accent
+  const washGrad = ctx.createLinearGradient(28, 0, w, 390);
+  washGrad.addColorStop(0, group.softColor);
+  washGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = washGrad;
+  ctx.fillRect(28, 0, w - 28, 390);
+
+  // Ornate double frame with gold corner details
+  ctx.strokeStyle = group.accentColor;
   ctx.lineWidth = 2.5;
   ctx.strokeRect(52, 48, w - 100, h - 96);
+  drawCornerOrnament(ctx, w - 68, 64, 16, '#C99A4E');
+  drawCornerOrnament(ctx, w - 68, h - 64, 16, '#C99A4E');
 
-  // Subtle geometric hexagons top-right
+  // Subtle geometric hexagons top-right in module color
   ctx.save();
-  ctx.strokeStyle = 'rgba(19, 111, 78, 0.14)';
-  ctx.lineWidth = 1.6;
-  drawHexagon(ctx, w - 135, 130, 42);
+  ctx.strokeStyle = group.accentColor;
+  ctx.globalAlpha = 0.16;
+  ctx.lineWidth = 1.8;
+  drawHexagon(ctx, w - 140, 140, 44);
   ctx.stroke();
-  drawHexagon(ctx, w - 185, 178, 28);
+  drawHexagon(ctx, w - 196, 190, 28);
   ctx.stroke();
   ctx.restore();
 
-  // Giant muted background chapter number accent in top-right (tasteful editorial style)
+  // Giant sculptural module index number
   const modNumStr = String(group.moduleIndex).padStart(2, '0');
-  ctx.fillStyle = 'rgba(19, 111, 78, 0.11)';
-  ctx.font = '800 130px "Barlow Condensed", "Plus Jakarta Sans", sans-serif';
+  ctx.save();
+  ctx.fillStyle = group.accentColor;
+  ctx.globalAlpha = 0.12;
+  ctx.font = '800 136px "Barlow Condensed", "Plus Jakarta Sans", sans-serif';
   ctx.textAlign = 'right';
-  ctx.fillText(modNumStr, w - 96, 200);
-  ctx.textAlign = 'left';
+  ctx.fillText(modNumStr, w - 96, 206);
+  ctx.restore();
 
   // Module eyebrow badge
-  ctx.fillStyle = '#136F4E';
+  ctx.fillStyle = group.accentColor;
   ctx.font = '700 22px "IBM Plex Mono", monospace';
   const eyebrow = group.moduleCode
-    ? `MODULE ${modNumStr} · ${group.moduleCode.toUpperCase()}`
+    ? `CHAPITRE ${modNumStr} · ${group.moduleCode.toUpperCase()}`
     : `MODULE ${modNumStr}`;
-  ctx.fillText(eyebrow, 96, 150);
+  ctx.fillText(eyebrow, 96, 148);
 
-  // Large decorated Module Title
-  ctx.fillStyle = '#111C17';
-  ctx.font = '700 56px "Playfair Display", Georgia, serif';
-  const titleLines = wrapCanvasText(ctx, group.moduleTitle, w - 210);
-  let y = 236;
-  for (const tl of titleLines.slice(0, 3)) {
+  // Big Sculpted Ornate Module Title
+  ctx.font = '700 58px "Playfair Display", Georgia, serif';
+  const titleLines = wrapCanvasText(ctx, group.moduleTitle, w - 210).slice(0, 3);
+  let y = 232;
+  for (const tl of titleLines) {
+    ctx.fillStyle = 'rgba(11, 31, 20, 0.08)';
+    ctx.fillText(tl, 99, y + 3);
+    ctx.fillStyle = '#0B1F14';
     ctx.fillText(tl, 96, y);
-    y += 68;
+    y += 70;
   }
 
-  // Ornamental ECG pulse & brass rule directly under module title
+  // Ornamental gold & module-colored rule
   const ruleY = y + 12;
   ctx.strokeStyle = '#C99A4E';
   ctx.lineWidth = 3;
   ctx.beginPath();
   ctx.moveTo(96, ruleY);
-  ctx.lineTo(250, ruleY);
-  ctx.lineTo(264, ruleY - 12);
-  ctx.lineTo(276, ruleY + 14);
-  ctx.lineTo(290, ruleY - 26);
-  ctx.lineTo(304, ruleY + 10);
-  ctx.lineTo(316, ruleY);
+  ctx.lineTo(240, ruleY);
+  ctx.lineTo(254, ruleY - 12);
+  ctx.lineTo(266, ruleY + 14);
+  ctx.lineTo(280, ruleY - 26);
+  ctx.lineTo(294, ruleY + 10);
+  ctx.lineTo(306, ruleY);
   ctx.lineTo(w - 96, ruleY);
   ctx.stroke();
 
-  // Ordered Lessons Card directly underneath the module title
+  // Ordered Lessons Checklist directly underneath
   const listStartY = ruleY + 62;
-  ctx.fillStyle = '#4E6157';
+  ctx.fillStyle = group.accentColor;
   ctx.font = '700 21px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText(
-    `COURS DU MODULE (${group.lessons.length})`,
-    96,
-    listStartY
-  );
+  ctx.fillText(`COURS ORDONNÉS (${group.lessons.length})`, 96, listStartY);
 
-  let rowY = listStartY + 48;
+  let rowY = listStartY + 50;
   const maxLessonsOnDivider = 18;
   const displayedLessons = group.lessons.slice(0, maxLessonsOnDivider);
 
@@ -423,27 +653,23 @@ async function renderModuleDividerCanvasBytes(group: ModuleTocGroup): Promise<Ui
     const cleanTitle =
       item.lessonTitle.length > 56 ? `${item.lessonTitle.slice(0, 54)}…` : item.lessonTitle;
 
-    // Number pill
-    ctx.fillStyle = '#E5F4EE';
-    ctx.fillRect(96, rowY - 24, 40, 32);
-    ctx.fillStyle = '#136F4E';
+    ctx.fillStyle = group.softColor;
+    ctx.fillRect(96, rowY - 24, 42, 32);
+    ctx.fillStyle = group.accentColor;
     ctx.font = '700 18px "IBM Plex Mono", monospace';
-    ctx.fillText(num, 105, rowY - 2);
+    ctx.fillText(num, 106, rowY - 2);
 
-    // Lesson title
-    ctx.fillStyle = '#111C17';
+    ctx.fillStyle = '#0B1F14';
     ctx.font = '600 22px "DM Sans", "Noto Sans Arabic", sans-serif';
-    ctx.fillText(cleanTitle, 152, rowY);
+    ctx.fillText(cleanTitle, 154, rowY);
 
-    // Page number right-aligned
-    ctx.fillStyle = '#136F4E';
+    ctx.fillStyle = group.accentColor;
     ctx.font = '700 20px "IBM Plex Mono", monospace';
     ctx.textAlign = 'right';
     ctx.fillText(`p. ${String(item.startPage).padStart(2, '0')}`, w - 96, rowY);
     ctx.textAlign = 'left';
 
-    // Hairline divider
-    ctx.strokeStyle = 'rgba(180, 200, 188, 0.52)';
+    ctx.strokeStyle = 'rgba(180, 200, 188, 0.5)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(96, rowY + 14);
@@ -464,22 +690,21 @@ async function renderModuleDividerCanvasBytes(group: ModuleTocGroup): Promise<Ui
     );
   }
 
-  // Subtle bottom seal
   ctx.fillStyle = '#4E6157';
   ctx.font = '500 18px "DM Sans", sans-serif';
-  ctx.fillText(`Mon Cahier · Intercalaire de module`, 96, h - 68);
+  ctx.fillText('Fermli · Séparateur de module', 96, h - 68);
 
   return canvasToPngBytes(canvas);
 }
 
 type FlatTocRow =
-  | { kind: 'module'; moduleIndex: number; title: string; page: number }
+  | { kind: 'module'; moduleIndex: number; title: string; page: number; accent: string; soft: string }
   | { kind: 'lesson'; title: string; page: number };
 
 const TOC_ROWS_PER_PAGE = 22;
 
 /**
- * Renders numbered Table of Contents (Sommaire / الفهرس) pages cleanly in 2x A4 crispness.
+ * Renders numbered Table of Contents (Sommaire / الفهرس) pages in full color.
  */
 async function renderTocCanvasesBytes(groups: ModuleTocGroup[]): Promise<Uint8Array[]> {
   const flatRows: FlatTocRow[] = [];
@@ -489,6 +714,8 @@ async function renderTocCanvasesBytes(groups: ModuleTocGroup[]): Promise<Uint8Ar
       moduleIndex: g.moduleIndex,
       title: g.moduleTitle,
       page: g.dividerPage,
+      accent: g.accentColor,
+      soft: g.softColor,
     });
     for (const l of g.lessons) {
       flatRows.push({
@@ -518,19 +745,17 @@ async function renderTocCanvasesBytes(groups: ModuleTocGroup[]): Promise<Uint8Ar
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, w, h);
 
-    // Top emerald accent bar & fine border frame
-    ctx.fillStyle = '#0F543B';
+    ctx.fillStyle = '#0D4323';
     ctx.fillRect(0, 0, w, 16);
-    ctx.strokeStyle = 'rgba(201, 154, 78, 0.45)';
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = 'rgba(201, 154, 78, 0.5)';
+    ctx.lineWidth = 1.6;
     ctx.strokeRect(42, 42, w - 84, h - 84);
 
-    // Header: Sommaire / الفهرس
-    ctx.fillStyle = '#111C17';
+    ctx.fillStyle = '#0B1F14';
     ctx.font = '700 44px "Playfair Display", Georgia, serif';
     ctx.fillText('Sommaire · ', 84, 118);
     const leftW = ctx.measureText('Sommaire · ').width;
-    ctx.fillStyle = '#136F4E';
+    ctx.fillStyle = '#15803D';
     ctx.font = '700 40px "Noto Sans Arabic", sans-serif';
     ctx.fillText('الفهرس', 84 + leftW, 118);
 
@@ -548,13 +773,14 @@ async function renderTocCanvasesBytes(groups: ModuleTocGroup[]): Promise<Uint8Ar
     let y = 230;
     for (const row of slice) {
       if (row.kind === 'module') {
-        ctx.fillStyle = '#E5F4EE';
+        ctx.fillStyle = row.soft;
         ctx.fillRect(84, y - 26, w - 168, 38);
+        ctx.fillStyle = row.accent;
+        ctx.fillRect(84, y - 26, 6, 38);
 
-        ctx.fillStyle = '#136F4E';
         ctx.font = '700 20px "Plus Jakarta Sans", sans-serif';
         const modLabel = `${String(row.moduleIndex).padStart(2, '0')} · ${row.title.toUpperCase()}`;
-        ctx.fillText(modLabel.slice(0, 56), 98, y);
+        ctx.fillText(modLabel.slice(0, 56), 102, y);
 
         ctx.font = '700 19px "IBM Plex Mono", monospace';
         ctx.textAlign = 'right';
@@ -566,7 +792,7 @@ async function renderTocCanvasesBytes(groups: ModuleTocGroup[]): Promise<Uint8Ar
         const titleText = row.title.length > 62 ? `${row.title.slice(0, 60)}…` : row.title;
         const pageStr = `p. ${String(row.page).padStart(2, '0')}`;
 
-        ctx.fillStyle = '#111C17';
+        ctx.fillStyle = '#0B1F14';
         ctx.font = '500 20px "DM Sans", "Noto Sans Arabic", sans-serif';
         ctx.fillText(titleText, 108, y);
 
@@ -587,10 +813,9 @@ async function renderTocCanvasesBytes(groups: ModuleTocGroup[]): Promise<Uint8Ar
       }
     }
 
-    // Bottom footer
     ctx.fillStyle = '#4E6157';
     ctx.font = '500 18px "DM Sans", sans-serif';
-    ctx.fillText('Mon Cahier · Polycopié IPS1 — UM6SS', 84, h - 56);
+    ctx.fillText('Fermli · Polycopié A4 en couleurs', 84, h - 56);
 
     results.push(await canvasToPngBytes(canvas));
   }
@@ -598,12 +823,13 @@ async function renderTocCanvasesBytes(groups: ModuleTocGroup[]): Promise<Uint8Ar
 }
 
 /**
- * Renders a Markdown/Text summary lesson onto crisp A4 pages with Arabic & French support.
+ * Renders a Markdown/Text summary lesson onto crisp full-color A4 pages.
  */
 async function renderSummaryLessonCanvases(
   lessonTitle: string,
   moduleTitle: string,
-  summaryText: string
+  summaryText: string,
+  accentColor = '#15803D'
 ): Promise<Uint8Array[]> {
   const scale = 2;
   const w = Math.round(A4_WIDTH * scale);
@@ -626,17 +852,17 @@ async function renderSummaryLessonCanvases(
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, w, h);
 
-    ctx.fillStyle = '#0F543B';
+    ctx.fillStyle = accentColor;
     ctx.fillRect(0, 0, w, 12);
 
     let y = 84;
     if (isFirst) {
-      ctx.fillStyle = '#136F4E';
+      ctx.fillStyle = accentColor;
       ctx.font = '700 20px "Plus Jakarta Sans", sans-serif';
       ctx.fillText(moduleTitle.toUpperCase().slice(0, 62), marginX, y);
       y += 42;
 
-      ctx.fillStyle = '#111C17';
+      ctx.fillStyle = '#0B1F14';
       ctx.font = '700 34px "Playfair Display", Georgia, serif';
       const titleLines = wrapCanvasText(ctx, lessonTitle, maxTextW);
       for (const tl of titleLines) {
@@ -671,7 +897,7 @@ async function renderSummaryLessonCanvases(
         cur = startNewPage(false);
         cur.ctx.font = '400 22px "DM Sans", "Noto Sans Arabic", sans-serif';
       }
-      cur.ctx.fillStyle = '#111C17';
+      cur.ctx.fillStyle = '#0B1F14';
       cur.ctx.fillText(wl, marginX, cur.y);
       cur.y += 32;
     }
@@ -683,16 +909,17 @@ async function renderSummaryLessonCanvases(
 async function appendPdfViaPdfJsRaster(
   pdfBytes: Uint8Array,
   bodyDoc: PDFDocument,
-  ecoBw = false
+  signal?: AbortSignal
 ): Promise<number> {
   const task = pdfjsLib.getDocument({ data: pdfBytes.slice(0) });
   const srcPdf = await task.promise;
   let added = 0;
   try {
     for (let p = 1; p <= srcPdf.numPages; p++) {
+      throwIfAborted(signal);
       const page = await srcPdf.getPage(p);
       const baseVp = page.getViewport({ scale: 1 });
-      const targetWidth = ecoBw ? 1050 : 1190;
+      const targetWidth = 1190;
       const scale = targetWidth / baseVp.width;
       const vp = page.getViewport({ scale });
 
@@ -706,23 +933,8 @@ async function appendPdfViaPdfJsRaster(
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       await page.render({ canvas, canvasContext: ctx, viewport: vp }).promise;
 
-      if (ecoBw) {
-        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const px = imgData.data;
-        for (let i = 0; i < px.length; i += 4) {
-          const lum = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
-          let v = (lum - 128) * 1.15 + 132;
-          if (v > 238) v = 255;
-          if (v < 0) v = 0;
-          px[i] = v;
-          px[i + 1] = v;
-          px[i + 2] = v;
-        }
-        ctx.putImageData(imgData, 0, 0);
-      }
-
       const jpgBlob = await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob(resolve, 'image/jpeg', ecoBw ? 0.72 : 0.92)
+        canvas.toBlob(resolve, 'image/jpeg', 0.92)
       );
       if (!jpgBlob) continue;
       const jpgImg = await bodyDoc.embedJpg(new Uint8Array(await jpgBlob.arrayBuffer()));
@@ -757,59 +969,97 @@ function throwIfAborted(signal?: AbortSignal): void {
 }
 
 /**
- * Generates a complete printable A4 PDF combining:
- * 1) Decorated Geometric Medical Cover Page
- * 2) Clear Decorated Sommaire (الفهرس)
- * 3) Dedicated Module Divider Pages (big decorated module title + ordered lessons list)
- * 4) All selected lessons with synchronized A4 page numbering
+ * Generates a full-color printable A4 Fermli booklet combining:
+ * 1) Ornate Fermli Cover Page with engraved lettering, lesson colors & creator signature
+ * 2) Optional Page 2 Golden-Framed personal quote/dedication page
+ * 3) Clear Color Sommaire (الفهرس)
+ * 4) Ornate Color Module Divider Sheets (large module name + ordered lessons)
+ * 5) Ordered lessons in full color with synchronized A4 page numbering
  */
 export async function buildPrintablePolycopPdf(params: {
   selectedLessons: Lesson[];
   modules: CourseModule[];
-  ecoBw?: boolean;
   coverTitle?: string;
+  includeQuotePage?: boolean;
+  quoteText?: string;
+  creatorName?: string;
+  trackLabel?: string;
+  applyLessonOrder?: (moduleId: string, moduleLessons: Lesson[]) => Lesson[];
+  hasCustomLessonOrderForModule?: (moduleId: string) => boolean;
   onProgress?: (p: PolycopBuildProgress) => void;
   signal?: AbortSignal;
 }): Promise<PolycopBuildResult> {
-  const { selectedLessons, modules, ecoBw = false, coverTitle, onProgress, signal } = params;
+  const {
+    selectedLessons,
+    modules,
+    coverTitle,
+    includeQuotePage = true,
+    quoteText,
+    creatorName,
+    trackLabel,
+    applyLessonOrder,
+    hasCustomLessonOrderForModule,
+    onProgress,
+    signal,
+  } = params;
   throwIfAborted(signal);
-  const modMap = new Map(modules.map((m) => [m.id, m]));
 
-  // Sort selected lessons cleanly by module sortOrder, then lesson title
-  const orderedLessons = [...selectedLessons].sort((a, b) => {
-    const ma = modMap.get(a.moduleId);
-    const mb = modMap.get(b.moduleId);
-    const sa = ma?.sortOrder ?? 999;
-    const sb = mb?.sortOrder ?? 999;
-    if (sa !== sb) return sa - sb;
-    return a.title.localeCompare(b.title, 'fr');
-  });
+  const selectedSet = new Set(selectedLessons.map((l) => l.id));
+  const assigned = new Set<string>();
 
-  // Group ordered lessons by module
+  // Group in the exact order of `modules`, ordering lessons inside each module cleanly
   const groupedModules: {
     moduleId: string;
     moduleCode: string;
     moduleTitle: string;
+    accentColor: string;
+    softColor: string;
     lessons: Lesson[];
+    displayMap: Map<string, { displayTitle: string }>;
   }[] = [];
 
-  for (const lesson of orderedLessons) {
-    const mod = modMap.get(lesson.moduleId);
-    const modId = mod?.id || lesson.moduleId || '__other__';
-    const modTitle = mod?.title || lesson.moduleTitle || 'Module IPS1';
-    const modCode = mod?.code || '';
-    const lastGrp = groupedModules[groupedModules.length - 1];
-    if (lastGrp && lastGrp.moduleId === modId) {
-      lastGrp.lessons.push(lesson);
-    } else {
-      groupedModules.push({
-        moduleId: modId,
-        moduleCode: modCode,
-        moduleTitle: modTitle,
-        lessons: [lesson],
-      });
-    }
+  for (const mod of modules) {
+    const rawModLessons = selectedLessons.filter(
+      (l) => selectedSet.has(l.id) && (l.moduleId === mod.id || lessonMatchesModule(l, mod)) && !assigned.has(l.id)
+    );
+    if (rawModLessons.length === 0) continue;
+    rawModLessons.forEach((l) => assigned.add(l.id));
+
+    const orderedModLessons =
+      applyLessonOrder && hasCustomLessonOrderForModule?.(mod.id)
+        ? applyLessonOrder(mod.id, rawModLessons)
+        : sortLessonsIntelligently(rawModLessons, mod);
+
+    const tone = getModuleTone(mod.artworkKey, mod.code, mod.title);
+    const displayMap = buildSmartLessonDisplayMap(orderedModLessons, mod);
+
+    groupedModules.push({
+      moduleId: mod.id,
+      moduleCode: mod.code || '',
+      moduleTitle: mod.title || 'Module',
+      accentColor: tone.accent,
+      softColor: tone.soft,
+      lessons: orderedModLessons,
+      displayMap,
+    });
   }
+
+  const remaining = selectedLessons.filter((l) => !assigned.has(l.id));
+  if (remaining.length > 0) {
+    const tone = getModuleTone('other', 'AUTRES', 'Autres cours');
+    const orderedRem = sortLessonsIntelligently(remaining);
+    groupedModules.push({
+      moduleId: '__other__',
+      moduleCode: 'AUTRES',
+      moduleTitle: 'Autres cours',
+      accentColor: tone.accent,
+      softColor: tone.soft,
+      lessons: orderedRem,
+      displayMap: buildSmartLessonDisplayMap(orderedRem),
+    });
+  }
+
+  const totalToProcess = groupedModules.reduce((sum, g) => sum + g.lessons.length, 0);
 
   const bodyDoc = await PDFDocument.create();
   const helvetica = await bodyDoc.embedFont(StandardFonts.Helvetica);
@@ -817,6 +1067,8 @@ export async function buildPrintablePolycopPdf(params: {
   interface PendingModuleBlock {
     moduleCode: string;
     moduleTitle: string;
+    accentColor: string;
+    softColor: string;
     dividerOffsetInBody: number;
     lessons: { lessonTitle: string; startOffsetInBody: number; pageCount: number }[];
   }
@@ -829,7 +1081,6 @@ export async function buildPrintablePolycopPdf(params: {
 
   for (const grp of groupedModules) {
     throwIfAborted(signal);
-    // Reserve dedicated A4 divider page slot before this module's lessons
     const dividerOffsetInBody = bodyDoc.getPageCount();
     bodyDoc.addPage([A4_WIDTH, A4_HEIGHT]);
 
@@ -842,12 +1093,13 @@ export async function buildPrintablePolycopPdf(params: {
     for (const lesson of grp.lessons) {
       throwIfAborted(signal);
       processedLessons += 1;
+      const smartTitle = grp.displayMap.get(lesson.id)?.displayTitle || lesson.title;
 
       onProgress?.({
         stage: 'loading',
         done: processedLessons,
-        total: orderedLessons.length,
-        currentTitle: lesson.title,
+        total: totalToProcess,
+        currentTitle: smartTitle,
       });
 
       const startOffsetInBody = bodyDoc.getPageCount();
@@ -861,30 +1113,23 @@ export async function buildPrintablePolycopPdf(params: {
       );
       if (shouldTryPdf) {
         const pdfRes = await loadLessonPdfBytes(lesson);
+        throwIfAborted(signal);
         if (pdfRes.bytes && pdfRes.bytes.byteLength > 100) {
-          if (ecoBw) {
+          try {
+            const srcDoc = await PDFDocument.load(pdfRes.bytes, { ignoreEncryption: true });
+            const copied = await bodyDoc.copyPages(srcDoc, srcDoc.getPageIndices());
+            for (const page of copied) {
+              bodyDoc.addPage(page);
+              addedHere += 1;
+            }
+          } catch (err) {
+            console.warn(`pdf-lib merge fallback to pdfjs raster for "${lesson.title}":`, err);
             try {
-              addedHere = await appendPdfViaPdfJsRaster(pdfRes.bytes, bodyDoc, true);
+              addedHere = await appendPdfViaPdfJsRaster(pdfRes.bytes, bodyDoc, signal);
             } catch (rasterErr) {
+              if (rasterErr instanceof PolycopCancelledError) throw rasterErr;
               pdfAttemptReason =
                 rasterErr instanceof Error ? rasterErr.message : 'PDF protégé ou illisible';
-            }
-          } else {
-            try {
-              const srcDoc = await PDFDocument.load(pdfRes.bytes, { ignoreEncryption: true });
-              const copied = await bodyDoc.copyPages(srcDoc, srcDoc.getPageIndices());
-              for (const page of copied) {
-                bodyDoc.addPage(page);
-                addedHere += 1;
-              }
-            } catch (err) {
-              console.warn(`pdf-lib merge fallback to pdfjs raster for "${lesson.title}":`, err);
-              try {
-                addedHere = await appendPdfViaPdfJsRaster(pdfRes.bytes, bodyDoc, false);
-              } catch (rasterErr) {
-                pdfAttemptReason =
-                  rasterErr instanceof Error ? rasterErr.message : 'PDF protégé ou illisible';
-              }
             }
           }
         } else if (pdfRes.error) {
@@ -894,9 +1139,10 @@ export async function buildPrintablePolycopPdf(params: {
 
       if (addedHere === 0 && lesson.summaryText && lesson.summaryText.trim().length > 0) {
         const pngPages = await renderSummaryLessonCanvases(
-          lesson.title,
+          smartTitle,
           grp.moduleTitle,
-          lesson.summaryText
+          lesson.summaryText,
+          grp.accentColor
         );
         for (const pngBytes of pngPages) {
           const img = await bodyDoc.embedPng(pngBytes);
@@ -908,14 +1154,14 @@ export async function buildPrintablePolycopPdf(params: {
 
       if (addedHere > 0) {
         addedModuleLessons.push({
-          lessonTitle: lesson.title,
+          lessonTitle: smartTitle,
           startOffsetInBody,
           pageCount: addedHere,
         });
       } else {
-        skippedLessons.push(lesson.title);
+        skippedLessons.push(smartTitle);
         skipDetails.push({
-          title: lesson.title,
+          title: smartTitle,
           reason: pdfAttemptReason || 'Aucun PDF ni résumé trouvé pour ce cours.',
         });
       }
@@ -925,30 +1171,33 @@ export async function buildPrintablePolycopPdf(params: {
       pendingModuleBlocks.push({
         moduleCode: grp.moduleCode,
         moduleTitle: grp.moduleTitle,
+        accentColor: grp.accentColor,
+        softColor: grp.softColor,
         dividerOffsetInBody,
         lessons: addedModuleLessons,
       });
     } else {
-      // Remove unused blank divider page if zero lessons succeeded in this module
       bodyDoc.removePage(dividerOffsetInBody);
     }
   }
 
   throwIfAborted(signal);
-  onProgress?.({ stage: 'toc', done: orderedLessons.length, total: orderedLessons.length });
+  onProgress?.({ stage: 'toc', done: totalToProcess, total: totalToProcess });
 
-  // Exact TOC row count (1 row per module divider + 1 row per included lesson)
   const totalTocRows = pendingModuleBlocks.reduce(
     (sum, m) => sum + 1 + m.lessons.length,
     0
   );
   const tocPageCount = Math.max(1, Math.ceil(totalTocRows / TOC_ROWS_PER_PAGE));
-  const frontMatterPages = 1 + tocPageCount; // Cover (1) + Sommaire (tocPageCount)
+  const quotePageCount = includeQuotePage ? 1 : 0;
+  const frontMatterPages = 1 + quotePageCount + tocPageCount; // Cover (1) + Optional Quote (0|1) + Sommaire
 
   const moduleTocGroups: ModuleTocGroup[] = pendingModuleBlocks.map((block, idx) => ({
     moduleIndex: idx + 1,
     moduleCode: block.moduleCode,
     moduleTitle: block.moduleTitle,
+    accentColor: block.accentColor,
+    softColor: block.softColor,
     dividerPage: frontMatterPages + block.dividerOffsetInBody + 1,
     lessons: block.lessons.map((l) => ({
       lessonTitle: l.lessonTitle,
@@ -959,12 +1208,16 @@ export async function buildPrintablePolycopPdf(params: {
 
   const totalIncludedLessons = moduleTocGroups.reduce((s, g) => s + g.lessons.length, 0);
   const totalPages = frontMatterPages + bodyDoc.getPageCount();
-  const uniqueModTitles = moduleTocGroups.map((g) => g.moduleTitle);
+  const coverModInfos = moduleTocGroups.map((g) => ({
+    title: g.moduleTitle,
+    accent: g.accentColor,
+    soft: g.softColor,
+    lessonCount: g.lessons.length,
+  }));
 
   throwIfAborted(signal);
-  onProgress?.({ stage: 'cover', done: orderedLessons.length, total: orderedLessons.length });
+  onProgress?.({ stage: 'cover', done: totalToProcess, total: totalToProcess });
 
-  // Render Module Divider Pages into their reserved slots inside bodyDoc
   for (let i = 0; i < pendingModuleBlocks.length; i++) {
     throwIfAborted(signal);
     const dividerPng = await renderModuleDividerCanvasBytes(moduleTocGroups[i]);
@@ -973,37 +1226,52 @@ export async function buildPrintablePolycopPdf(params: {
     dividerPage.drawImage(dividerImg, { x: 0, y: 0, width: A4_WIDTH, height: A4_HEIGHT });
   }
 
-  const [coverPng, tocPngList] = await Promise.all([
+  const [coverPng, quotePng, tocPngList] = await Promise.all([
     renderCoverCanvasBytes({
-      selectedModulesCount: uniqueModTitles.length || 1,
+      selectedModulesCount: coverModInfos.length || 1,
       selectedLessonsCount: totalIncludedLessons,
-      moduleTitles: uniqueModTitles.length > 0 ? uniqueModTitles : ['Aucun cours PDF/Résumé'],
+      moduleInfos:
+        coverModInfos.length > 0
+          ? coverModInfos
+          : [{ title: 'Aucun cours PDF/Résumé', accent: '#15803D', soft: '#E8F7EE', lessonCount: 0 }],
       totalPages,
       coverTitle,
+      creatorName,
+      trackLabel,
     }),
+    includeQuotePage
+      ? renderQuotePageCanvasBytes({ quoteText, creatorName })
+      : Promise.resolve(null),
     renderTocCanvasesBytes(moduleTocGroups),
   ]);
 
   throwIfAborted(signal);
-  onProgress?.({ stage: 'finalizing', done: orderedLessons.length, total: orderedLessons.length });
+  onProgress?.({ stage: 'finalizing', done: totalToProcess, total: totalToProcess });
 
   const finalDoc = await PDFDocument.create();
-  finalDoc.setTitle('Mon Cahier — Polycopié A4 IPS1');
-  finalDoc.setCreator('Mon Cahier (IPS1 — UM6SS)');
+  finalDoc.setTitle('Fermli — Polycopié A4');
+  finalDoc.setCreator('Fermli');
 
-  // 1) Insert Geometric Medical Cover Page
+  // 1) Ornate Fermli Cover Page
   const coverImg = await finalDoc.embedPng(coverPng);
   const coverPage = finalDoc.addPage([A4_WIDTH, A4_HEIGHT]);
   coverPage.drawImage(coverImg, { x: 0, y: 0, width: A4_WIDTH, height: A4_HEIGHT });
 
-  // 2) Insert Clear Decorated Sommaire / الفهرس pages
+  // 2) Optional Golden-Framed Dedication / Quote Page
+  if (quotePng) {
+    const quoteImg = await finalDoc.embedPng(quotePng);
+    const quotePage = finalDoc.addPage([A4_WIDTH, A4_HEIGHT]);
+    quotePage.drawImage(quoteImg, { x: 0, y: 0, width: A4_WIDTH, height: A4_HEIGHT });
+  }
+
+  // 3) Sommaire / الفهرس pages
   for (const tocPng of tocPngList) {
     const tocImg = await finalDoc.embedPng(tocPng);
     const tocPage = finalDoc.addPage([A4_WIDTH, A4_HEIGHT]);
     tocPage.drawImage(tocImg, { x: 0, y: 0, width: A4_WIDTH, height: A4_HEIGHT });
   }
 
-  // 3) Copy module divider + lesson pages & stamp subtle footer page numbering
+  // 4) Module dividers + ordered lessons with synchronized footer page numbers
   if (bodyDoc.getPageCount() > 0) {
     const bodyPages = await finalDoc.copyPages(bodyDoc, bodyDoc.getPageIndices());
     const finalFont = await finalDoc.embedFont(StandardFonts.HelveticaBold);
@@ -1037,13 +1305,13 @@ export async function buildPrintablePolycopPdf(params: {
 
   const finalPageCount = finalDoc.getPageCount();
   const baseTag =
-    uniqueModTitles.length === 1
-      ? uniqueModTitles[0].replace(/[^\w\u00C0-\u024F]+/g, '_').replace(/^_|_$/g, '').slice(0, 28)
+    coverModInfos.length === 1
+      ? coverModInfos[0].title.replace(/[^\w\u00C0-\u024F]+/g, '_').replace(/^_|_$/g, '').slice(0, 28)
       : 'Polycop';
   return {
     bytes: copy,
     blob,
-    fileName: `MonCahier_${baseTag}_${totalIncludedLessons}cours_${finalPageCount}p${ecoBw ? '_EcoNB' : ''}.pdf`,
+    fileName: `Fermli_${baseTag}_${totalIncludedLessons}cours_${finalPageCount}p.pdf`,
     totalPages: finalPageCount,
     includedLessons: totalIncludedLessons,
     skippedLessons,

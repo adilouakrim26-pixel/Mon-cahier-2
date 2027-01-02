@@ -1,12 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  ArrowDownRight,
   BookOpen,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Download,
   Eye,
+  MessageSquareQuote,
   Minus,
+  Plus,
   Printer,
   Share2,
   Sparkles,
@@ -21,28 +26,31 @@ import {
   type PolycopBuildResult,
 } from '../lib/polycopPdfBuilder';
 import {
+  buildSmartLessonDisplayMap,
+  sortLessonsIntelligently,
+} from '../lib/moduleMeta';
+import {
   estimateLessonBytes,
   formatBytesCompact,
   readPolycopPrefs,
   savePolycopPrefs,
 } from '../lib/studentState';
 import { useBackHandler } from '../hooks/useBackHandler';
-import { ModuleArtwork } from './ModuleArtwork';
+import { getModuleTone, ModuleArtwork } from './ModuleArtwork';
 import { PdfReader } from './PdfReader';
-import {
-  InstallMotionIcon,
-  StepsDots,
-  VerifyCheckIcon,
-} from './MicroMotions';
+import { TriSpinLoader, VerifyCheckIcon } from './MicroMotions';
 
 interface PolycopA4BuilderProps {
   uid?: string;
+  creatorName?: string;
+  trackLabel?: string;
   modules: CourseModule[];
   lessons: Lesson[];
   completedLessonIds: Set<string>;
   selectedLessonIds: Set<string>;
   onChangeSelectedLessonIds: React.Dispatch<React.SetStateAction<Set<string>>>;
-  onBack?: () => void;
+  applyLessonOrder?: (moduleId: string, moduleLessons: Lesson[]) => Lesson[];
+  hasCustomLessonOrderForModule?: (moduleId: string) => boolean;
 }
 
 interface ModuleGroup {
@@ -52,23 +60,33 @@ interface ModuleGroup {
 
 export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
   uid = 'anon',
+  creatorName = '',
+  trackLabel = '',
   modules,
   lessons,
   completedLessonIds,
   selectedLessonIds,
   onChangeSelectedLessonIds,
+  applyLessonOrder,
+  hasCustomLessonOrderForModule,
 }) => {
   const setSelectedLessonIds = onChangeSelectedLessonIds;
+
+  // Group lessons in exact module & chapter order
   const moduleGroups: ModuleGroup[] = useMemo(() => {
     const groups: ModuleGroup[] = [];
     const assigned = new Set<string>();
 
     for (const mod of modules) {
-      const modLessons = lessons.filter(
-        (l) => l.moduleId === mod.id || lessonMatchesModule(l, mod)
+      const rawLessons = lessons.filter(
+        (l) => !assigned.has(l.id) && (l.moduleId === mod.id || lessonMatchesModule(l, mod))
       );
-      modLessons.forEach((l) => assigned.add(l.id));
-      groups.push({ module: mod, lessons: modLessons });
+      rawLessons.forEach((l) => assigned.add(l.id));
+      const ordered =
+        applyLessonOrder && hasCustomLessonOrderForModule?.(mod.id)
+          ? applyLessonOrder(mod.id, rawLessons)
+          : sortLessonsIntelligently(rawLessons, mod);
+      groups.push({ module: mod, lessons: ordered });
     }
 
     const unassigned = lessons.filter((l) => !assigned.has(l.id));
@@ -83,28 +101,35 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
           sortOrder: 999,
           keywords: [],
         },
-        lessons: unassigned,
+        lessons: sortLessonsIntelligently(unassigned),
       });
     }
 
     return groups;
-  }, [modules, lessons]);
+  }, [modules, lessons, applyLessonOrder, hasCustomLessonOrderForModule]);
+
+  const initialPrefs = useMemo(() => readPolycopPrefs(uid), [uid]);
 
   const [expandedModuleIds, setExpandedModuleIds] = useState<Set<string>>(new Set());
   const [building, setBuilding] = useState(false);
   const [progress, setProgress] = useState<PolycopBuildProgress | null>(null);
+  const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
   const [buildError, setBuildError] = useState<string | null>(null);
   const [builtResult, setBuiltResult] = useState<PolycopBuildResult | null>(null);
   const [justBuilt, setJustBuilt] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [printing, setPrinting] = useState(false);
   const [cancelledNotice, setCancelledNotice] = useState(false);
-  const [ecoBw, setEcoBw] = useState<boolean>(() => readPolycopPrefs(uid).ecoBw);
   const [coverTitle, setCoverTitle] = useState<string>('');
+  const [includeQuotePage, setIncludeQuotePage] = useState<boolean>(initialPrefs.includeQuotePage);
+  const [quoteText, setQuoteText] = useState<string>(initialPrefs.quoteText);
+
   const abortControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    setEcoBw(readPolycopPrefs(uid).ecoBw);
+    const prefs = readPolycopPrefs(uid);
+    setIncludeQuotePage(prefs.includeQuotePage);
+    setQuoteText(prefs.quoteText);
   }, [uid]);
 
   useBackHandler(previewOpen, 'polycop_pdf_preview', () => {
@@ -123,6 +148,14 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
       return changed ? next : prev;
     });
   }, [lessons, setSelectedLessonIds]);
+
+  const persistQuotePrefs = (nextInclude: boolean, nextText: string) => {
+    savePolycopPrefs(uid, {
+      ecoBw: false,
+      includeQuotePage: nextInclude,
+      quoteText: nextText,
+    });
+  };
 
   const toggleExpandModule = (moduleId: string) => {
     setExpandedModuleIds((prev) => {
@@ -188,13 +221,13 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
       return null;
     }
     const contentPages = mergeable.reduce((sum, l) => sum + (l.pageCount || 0), 0);
-    return contentPages + 2 + selectedModulesCount; // Cover + Sommaire + Module Dividers
-  }, [selectedLessonsList, selectedModulesCount]);
+    return contentPages + 2 + (includeQuotePage ? 1 : 0) + selectedModulesCount;
+  }, [selectedLessonsList, selectedModulesCount, includeQuotePage]);
 
-  const estimatedBytes = useMemo(() => {
-    const raw = selectedLessonsList.reduce((sum, l) => sum + estimateLessonBytes(l), 0);
-    return ecoBw ? Math.round(raw * 0.58) : raw;
-  }, [selectedLessonsList, ecoBw]);
+  const estimatedBytes = useMemo(
+    () => selectedLessonsList.reduce((sum, l) => sum + estimateLessonBytes(l), 0),
+    [selectedLessonsList]
+  );
 
   const unmergeableSelected = useMemo(
     () =>
@@ -206,46 +239,51 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
     [selectedLessonsList]
   );
 
-  const isLargeExport =
-    (estimatedPages !== null && estimatedPages > 80) || estimatedBytes > 15 * 1024 * 1024;
-
   const handleGenerate = async () => {
     if (selectedLessonsList.length === 0 || building) return;
     const controller = new AbortController();
     abortControllerRef.current = controller;
     setBuilding(true);
+    setConfirmCancelOpen(false);
     setBuildError(null);
     setCancelledNotice(false);
     setProgress({ stage: 'loading', done: 0, total: selectedLessonsList.length });
+
     try {
       const res = await buildPrintablePolycopPdf({
         selectedLessons: selectedLessonsList,
         modules,
-        ecoBw,
         coverTitle: coverTitle.trim() || undefined,
+        includeQuotePage,
+        quoteText: quoteText.trim() || undefined,
+        creatorName: creatorName.trim() || undefined,
+        trackLabel: trackLabel.trim() || undefined,
+        applyLessonOrder,
+        hasCustomLessonOrderForModule,
         onProgress: setProgress,
         signal: controller.signal,
       });
-      if (controller.signal.aborted) {
-        return;
-      }
+      if (controller.signal.aborted) return;
+
       if (res.includedLessons === 0) {
         setBuildError(
-          'Aucun des cours sélectionnés ne contient de PDF intégré ou de résumé imprimable (liens Drive externes exclus).'
+          'Aucun des cours sélectionnés ne contient de PDF intégré ou de résumé imprimable.'
         );
         setBuiltResult(null);
       } else {
         setBuiltResult(res);
         setJustBuilt(true);
+        // Open generated Polycop PDF immediately so the student sees the result in 0 extra taps
+        setPreviewOpen(true);
         window.setTimeout(() => setJustBuilt(false), 1400);
       }
     } catch (err) {
       if (err instanceof PolycopCancelledError || controller.signal.aborted) {
         setCancelledNotice(true);
-        window.setTimeout(() => setCancelledNotice(false), 3000);
+        window.setTimeout(() => setCancelledNotice(false), 3200);
       } else {
         setBuildError(
-          err instanceof Error ? err.message : 'Erreur lors de la génération du Polycop A4.'
+          err instanceof Error ? err.message : 'Erreur lors de la création du Polycopié.'
         );
       }
     } finally {
@@ -253,11 +291,13 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
         abortControllerRef.current = null;
       }
       setBuilding(false);
+      setConfirmCancelOpen(false);
       setProgress(null);
     }
   };
 
-  const handleCancelGenerate = () => {
+  const handleConfirmStopGeneration = () => {
+    setConfirmCancelOpen(false);
     abortControllerRef.current?.abort();
   };
 
@@ -316,8 +356,8 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
       try {
         await navigator.share({
-          title: 'Mon Cahier — Polycopié A4',
-          text: `Polycopié A4 (${res.totalPages} pages · ${res.includedLessons} cours)`,
+          title: 'Fermli — Polycopié A4',
+          text: `Polycopié en couleurs (${res.totalPages} pages · ${res.includedLessons} cours)`,
           files: [file],
         });
         return;
@@ -342,139 +382,40 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
     if (!progress) return 0;
     const total = Math.max(1, progress.total);
     if (progress.stage === 'loading') {
-      return Math.min(72, Math.round((progress.done / total) * 72));
+      return Math.min(72, Math.max(8, Math.round((progress.done / total) * 72)));
     }
-    if (progress.stage === 'toc') return 80;
-    if (progress.stage === 'cover') return 90;
-    return 97;
+    if (progress.stage === 'toc') return 82;
+    if (progress.stage === 'cover') return 92;
+    return 98;
   }, [progress]);
 
-  const progressText = (() => {
-    if (!progress) return 'Générer';
-    if (progress.stage === 'loading') {
-      return `Reliure en cours (${progress.done}/${progress.total})${
-        progress.currentTitle ? ` · ${progress.currentTitle}` : '…'
-      }`;
-    }
-    if (progress.stage === 'toc') return 'Mise en page du Sommaire & intercalaires…';
-    if (progress.stage === 'cover') return 'Gravure de la couverture médicale…';
-    return 'Numérotation & export PDF A4…';
-  })();
+  const generationStages = useMemo(
+    () => [
+      {
+        id: 'loading',
+        label:
+          progress?.stage === 'loading'
+            ? `Assemblage des cours (${progress.done}/${progress.total})`
+            : 'Assemblage des cours sélectionnés',
+      },
+      { id: 'toc', label: 'Numérotation & Sommaire' },
+      { id: 'cover', label: 'Couverture Fermli, cadre doré & intercalaires' },
+      { id: 'finalizing', label: 'Finalisation du document A4 en couleurs' },
+    ],
+    [progress?.stage, progress?.done, progress?.total]
+  );
 
   return (
-    <div
-      data-section="polycop"
-      className={selectedLessonsList.length > 0 ? 'space-y-4 pb-36 sm:pb-28' : 'space-y-4'}
-    >
-      {/* Simple Cover Customizer + Live Preview */}
-      <section aria-label="Aperçu en direct de la couverture" className="grid gap-3.5 md:grid-cols-[232px_1fr] md:items-stretch">
-        <div
-          style={{
-            background: 'linear-gradient(155deg, #072013 0%, #0E4A26 58%, #15803D 100%)',
-          }}
-          className="relative flex min-h-[218px] flex-col justify-between overflow-hidden rounded-[20px] border border-[#5BE394]/40 p-4 ps-5 text-[#ECFDF3] shadow-[var(--shadow-hero)]"
-        >
-          {/* Left tactile book binding spine */}
-          <div
-            className="pointer-events-none absolute inset-y-0 start-0 w-3 bg-gradient-to-r from-black/45 via-black/15 to-transparent"
-            aria-hidden="true"
-          />
-          <div
-            className="pointer-events-none absolute inset-2 rounded-[13px] border border-[#5BE394]/30"
-            aria-hidden="true"
-          />
-
-          {/* Decorative miniature geometric medical emblem + ECG pulse SVG */}
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 120 60"
-            className="pointer-events-none absolute end-2 top-2 h-14 w-24 opacity-35"
-            fill="none"
-          >
-            <polygon points="90,8 104,16 104,32 90,40 76,32 76,16" stroke="#5BE394" strokeWidth="1.5" />
-            <path d="M87 18 h6 v12 h-6 z M84 21 h12 v6 h-12 z" fill="#5BE394" />
-            <path d="M4 50 H48 L54 42 L60 54 L66 32 L72 56 L78 46 L84 50 H116" stroke="#E6BC73" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-
-          <div className="relative space-y-1.5 pt-1">
-            <span className="inline-block rounded-md border border-[#5BE394]/40 bg-[#5BE394]/15 px-2 py-0.5 font-condensed text-[10px] font-bold tracking-[0.14em] text-[#6EE7B7] uppercase">
-              IPS1 · UM6SS
-            </span>
-            <h2 className="font-editorial text-[22px] font-bold leading-none text-white">
-              Mon <span className="text-[#5BE394]">Cahier</span>
-            </h2>
-            <p className="line-clamp-2 text-xs font-semibold text-[#D1FAE5]">
-              {coverTitle.trim() || 'Polycopié de Révision A4'}
-            </p>
-          </div>
-
-          <div className="relative mt-3 rounded-[12px] border border-white/15 bg-[#F2F8F4] p-2.5 text-[#0B1F14]">
-            <p className="font-condensed text-[10px] font-bold tracking-[0.12em] text-[#15803D] uppercase">
-              Sommaire + Intercalaires
-            </p>
-            {selectedLessonsList.length === 0 ? (
-              <p className="mt-1 text-[11px] font-medium text-[#456051]">
-                Cochez au moins un module ci-dessous.
-              </p>
-            ) : (
-              <p className="mt-1 font-mono-num text-[11px] font-bold text-[#0B1F14] tabular-nums">
-                {selectedModulesCount} mod. · {selectedLessonsList.length} cours
-                {estimatedPages !== null ? ` · ≈ ${estimatedPages} p.` : ''}
-              </p>
-            )}
-          </div>
-        </div>
-
-        <div className="mc-card flex flex-col justify-between gap-3 p-4">
-          <div className="space-y-1.5">
-            <label
-              htmlFor="polycop-cover-title"
-              className="block font-condensed text-xs font-bold tracking-[0.12em] text-[var(--polycop)] uppercase"
-            >
-              Titre sur la couverture (optionnel)
-            </label>
-            <input
-              id="polycop-cover-title"
-              type="text"
-              maxLength={54}
-              value={coverTitle}
-              onChange={(e) => setCoverTitle(e.target.value)}
-              placeholder="Ex. Révision S1 — Tout le programme"
-              className="min-h-[44px] w-full rounded-[12px] border border-[var(--outline)] bg-[var(--bg)] px-3.5 text-sm font-medium text-[var(--ink)] placeholder:text-[var(--subtle)] outline-none transition focus:border-[var(--polycop)]"
-            />
-            <p className="text-xs text-[var(--muted)]">
-              Inclut couverture décorée, sommaire clair et une page d’intercalaire avant chaque module.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--outline)] pt-2.5 text-xs">
-            <span className="font-medium text-[var(--muted)]">
-              {ecoBw ? 'Impression économique N&B' : 'Édition couleur A4'}
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                const next = !ecoBw;
-                setEcoBw(next);
-                savePolycopPrefs(uid, { ecoBw: next });
-              }}
-              className="rounded-lg border border-[var(--outline)] bg-[var(--surface-warm)] px-2.5 py-1 text-xs font-bold text-[var(--polycop)] transition hover:border-[var(--polycop)]"
-            >
-              {ecoBw ? 'Passer en Couleur' : 'Mode N&B Éco'}
-            </button>
-          </div>
-        </div>
-      </section>
-
-      {/* Modules Selection List (All Pre-Selected by Default + Arrow to Customize Lessons) */}
-      <section className="mc-card p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--outline)] pb-3">
+    <div data-section="polycop" className="space-y-4 pb-28 sm:pb-12">
+      {/* Liquid Glass Module Checklist — Modules pre-selected with expand/collapse chevrons */}
+      <section className="rounded-[24px] border border-white/55 bg-[var(--surface)]/78 p-4 shadow-[0_12px_34px_-18px_rgba(11,31,20,0.18)] backdrop-blur-xl sm:p-5 dark:border-white/10 dark:bg-[var(--surface)]/72">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--outline-soft)] pb-3">
           <div>
-            <h3 className="text-base font-bold text-[var(--ink)]">
-              Modules à inclure
-            </h3>
+            <h2 className="text-base font-bold text-[var(--ink)]">
+              Modules du Polycopié
+            </h2>
             <p className="text-xs text-[var(--muted)]">
-              Tous cochés par défaut · Touchez la flèche pour choisir les cours.
+              Cochez les modules souhaités ou ouvrez la flèche pour trier les cours.
             </p>
           </div>
 
@@ -483,7 +424,7 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
               type="button"
               onClick={handleSelectAll}
               disabled={lessons.length === 0 || selectedLessonIds.size === lessons.length}
-              className="text-[var(--polycop)] hover:underline disabled:opacity-45"
+              className="min-h-[36px] text-[var(--primary)] hover:underline disabled:opacity-40"
             >
               Tout cocher
             </button>
@@ -494,7 +435,7 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
               type="button"
               onClick={handleClearAll}
               disabled={selectedLessonIds.size === 0}
-              className="text-[var(--muted)] hover:underline disabled:opacity-45"
+              className="min-h-[36px] text-[var(--muted)] hover:underline disabled:opacity-40"
             >
               Tout décocher
             </button>
@@ -513,44 +454,60 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
               const allChecked = totalInMod > 0 && selectedInMod === totalInMod;
               const partialChecked = selectedInMod > 0 && selectedInMod < totalInMod;
               const isExpanded = expandedModuleIds.has(group.module.id);
+              const tone = getModuleTone(
+                group.module.artworkKey,
+                group.module.code,
+                group.module.title
+              );
+              const smartMap = buildSmartLessonDisplayMap(group.lessons, group.module);
 
               return (
                 <div
                   key={group.module.id}
-                  className={`overflow-hidden rounded-[14px] border transition-colors ${
-                    allChecked || partialChecked
-                      ? 'border-[var(--polycop)]/45 bg-[var(--polycop-soft)]/35'
-                      : 'border-[var(--outline)] bg-[var(--surface)]'
-                  }`}
+                  style={{
+                    borderColor: allChecked || partialChecked ? tone.border : undefined,
+                    background:
+                      allChecked || partialChecked
+                        ? `linear-gradient(135deg, ${tone.soft} 0%, rgba(255,255,255,0.45) 100%)`
+                        : undefined,
+                  }}
+                  className="overflow-hidden rounded-[18px] border border-[var(--outline-soft)] bg-[var(--surface)]/75 backdrop-blur-md transition-all dark:bg-[var(--surface)]/65"
                 >
-                  <div className="flex min-h-[56px] items-center gap-3 px-3.5 py-2.5">
+                  <div className="flex min-h-[60px] items-center gap-3 px-3.5 py-2.5">
                     <button
                       type="button"
                       onClick={() => toggleModuleAll(group)}
                       disabled={totalInMod === 0}
                       aria-label={`Sélectionner tous les cours du module ${group.module.title}`}
                       aria-pressed={allChecked}
-                      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px] border-2 transition active:scale-90 disabled:opacity-35 ${
+                      style={
                         allChecked
-                          ? 'border-[var(--polycop)] bg-[var(--polycop)] text-white dark:text-[#140F11]'
+                          ? { backgroundColor: tone.accent, borderColor: tone.accent }
                           : partialChecked
-                          ? 'border-[var(--polycop)] bg-[var(--polycop-soft)] text-[var(--polycop)]'
-                          : 'border-[var(--outline)] bg-[var(--bg)] text-transparent hover:border-[var(--polycop)]'
+                          ? { borderColor: tone.accent, backgroundColor: tone.soft, color: tone.accent }
+                          : undefined
+                      }
+                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] border-2 transition active:scale-90 disabled:opacity-35 ${
+                        allChecked
+                          ? 'text-white shadow-sm'
+                          : partialChecked
+                          ? ''
+                          : 'border-[var(--outline)] bg-[var(--bg)]/80 text-transparent hover:border-[var(--primary)]'
                       }`}
                     >
                       {allChecked ? (
-                        <Check className="h-3.5 w-3.5 stroke-[3]" />
+                        <Check className="h-4 w-4 stroke-[3]" />
                       ) : partialChecked ? (
-                        <Minus className="h-3.5 w-3.5 stroke-[3]" />
+                        <Minus className="h-4 w-4 stroke-[3]" />
                       ) : (
-                        <Check className="h-3.5 w-3.5" />
+                        <Check className="h-4 w-4" />
                       )}
                     </button>
 
                     <button
                       type="button"
                       onClick={() => toggleExpandModule(group.module.id)}
-                      className="flex min-w-0 flex-1 items-center justify-between gap-2.5 text-left"
+                      className="flex min-w-0 flex-1 items-center justify-between gap-2.5 text-start"
                     >
                       <div className="flex min-w-0 flex-1 items-center gap-2.5">
                         <ModuleArtwork
@@ -560,90 +517,99 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
                           size="sm"
                         />
                         <div className="min-w-0 flex-1">
-                          <p className="text-sm font-bold leading-snug text-[var(--ink)]">
-                            {group.module.code ? `${group.module.code} — ` : ''}
+                          <p className="line-clamp-2 text-[14px] font-bold leading-snug text-[var(--ink)]">
                             {group.module.title}
                           </p>
-                          <p className="text-xs font-medium text-[var(--subtle)] tabular-nums">
-                            {selectedInMod}/{totalInMod} cours sélectionné{selectedInMod > 1 ? 's' : ''}
+                          <p className="mt-0.5 text-[11.5px] font-semibold text-[var(--muted)] tabular-nums">
+                            {selectedInMod}/{totalInMod} cours
                           </p>
                         </div>
                       </div>
 
                       <span
-                        aria-label="Afficher les cours du module"
-                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-[var(--bg)] text-[var(--polycop)]"
+                        aria-label={isExpanded ? 'Fermer la liste des cours' : 'Ouvrir la liste des cours'}
+                        style={{ color: tone.accent, borderColor: tone.border }}
+                        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] border bg-[var(--surface)]/80 backdrop-blur-sm transition"
                       >
                         {isExpanded ? (
-                          <ChevronDown className="h-4 w-4" strokeWidth={2} />
+                          <ChevronDown className="h-4 w-4" strokeWidth={2.2} />
                         ) : (
-                          <ChevronRight className="h-4 w-4" strokeWidth={2} />
+                          <ChevronRight className="h-4 w-4" strokeWidth={2.2} />
                         )}
                       </span>
                     </button>
                   </div>
 
                   {isExpanded && (
-                    <div className="border-t border-[var(--outline)] bg-[var(--bg)]/60 px-3.5 py-2.5">
+                    <div className="border-t border-[var(--outline-soft)] bg-[var(--bg)]/45 px-3.5 py-2.5 backdrop-blur-sm">
                       {group.lessons.length === 0 ? (
-                        <p className="py-2 pl-9 text-xs text-[var(--subtle)]">
+                        <p className="py-2 ps-9 text-xs text-[var(--subtle)]">
                           Aucun cours publié dans ce module.
                         </p>
                       ) : (
                         <div className="space-y-1.5">
-                          {group.lessons.map((lesson) => {
+                          {group.lessons.map((lesson, idx) => {
                             const checked = selectedLessonIds.has(lesson.id);
                             const isDone = completedLessonIds.has(lesson.id);
                             const hasPdf = Boolean(
                               (lesson.chunkCount && lesson.chunkCount > 0) ||
                                 lesson.contentType === 'pdf'
                             );
-                            const isDriveOnly = Boolean(
-                              lesson.driveUrl && (!lesson.chunkCount || lesson.chunkCount === 0)
-                            );
+                            const cleanTitle = smartMap.get(lesson.id)?.displayTitle || lesson.title;
 
                             return (
                               <button
                                 key={lesson.id}
                                 type="button"
                                 onClick={() => toggleLesson(lesson.id)}
-                                className={`flex min-h-[46px] w-full items-center gap-3 rounded-[12px] border px-3 py-2 text-left transition ${
+                                style={
                                   checked
-                                    ? 'border-[var(--polycop)]/45 bg-[var(--surface)]'
-                                    : 'border-transparent bg-[var(--surface)]/70 hover:border-[var(--outline)]'
+                                    ? { borderColor: tone.border }
+                                    : undefined
+                                }
+                                className={`flex min-h-[46px] w-full items-center gap-3 rounded-[13px] border px-3 py-2 text-start transition ${
+                                  checked
+                                    ? 'bg-[var(--surface)]/90 shadow-xs'
+                                    : 'border-transparent bg-[var(--surface)]/55 opacity-75 hover:border-[var(--outline)]'
                                 }`}
                               >
                                 <span
+                                  style={
+                                    checked
+                                      ? { backgroundColor: tone.accent, borderColor: tone.accent }
+                                      : undefined
+                                  }
                                   className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-[6px] border-2 transition ${
                                     checked
-                                      ? 'border-[var(--polycop)] bg-[var(--polycop)] text-white dark:text-[#140F11]'
+                                      ? 'text-white'
                                       : 'border-[var(--outline)] bg-[var(--bg)] text-transparent'
                                   }`}
                                 >
                                   <Check className="h-3 w-3 stroke-[3]" />
                                 </span>
 
+                                <span
+                                  style={{ color: tone.accent }}
+                                  className="w-5 shrink-0 font-condensed text-sm font-extrabold opacity-75 tabular-nums"
+                                >
+                                  {String(idx + 1).padStart(2, '0')}
+                                </span>
+
                                 <div className="min-w-0 flex-1">
-                                  <p className="text-[13px] font-semibold leading-snug text-[var(--ink)] break-words">
-                                    {lesson.title}
+                                  <p className="line-clamp-2 text-[13px] font-semibold leading-snug text-[var(--ink)]">
+                                    {cleanTitle}
                                   </p>
-                                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--subtle)]">
-                                    <span className="font-bold text-[var(--polycop)]">
-                                      {hasPdf ? 'PDF' : 'Résumé'}
-                                    </span>
+                                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--muted)] tabular-nums">
                                     {lesson.pageCount ? (
-                                      <span className="tabular-nums font-mono-num">
-                                        · {lesson.pageCount} p.
+                                      <span className="font-bold text-[var(--ink)]">
+                                        {lesson.pageCount} {lesson.pageCount > 1 ? 'pages' : 'page'}
                                       </span>
-                                    ) : null}
+                                    ) : (
+                                      <span>{hasPdf ? 'PDF' : 'Résumé'}</span>
+                                    )}
                                     {isDone && (
                                       <span className="font-semibold text-[var(--success)]">
-                                        · Lu
-                                      </span>
-                                    )}
-                                    {isDriveOnly && (
-                                      <span className="text-[var(--warning)]">
-                                        · Lien Drive (non fusionnable si sans résumé)
+                                        · Terminé
                                       </span>
                                     )}
                                   </div>
@@ -660,55 +626,159 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
             })}
           </div>
         )}
+      </section>
 
-        {selectedLessonsList.length === 0 && !building && (
-          <div className="mt-4 rounded-[14px] border border-[var(--outline)] bg-[var(--surface-warm)] p-3.5 text-center text-xs text-[var(--subtle)]">
-            Cochez au moins un module ou un cours pour générer votre Polycop A4.
+      {/* Page 2 Golden-Framed Citation Customizer + Optional Cover Title */}
+      <section className="space-y-3">
+        {includeQuotePage ? (
+          <div className="relative rounded-[22px] border border-[#C99A4E]/55 bg-gradient-to-br from-[#FFFDF7]/92 via-[#F9F5E8]/85 to-[#F3ECDA]/80 p-4 shadow-[0_12px_30px_-16px_rgba(180,134,62,0.28)] backdrop-blur-xl dark:border-[#D4A853]/35 dark:from-[#1B2A22]/88 dark:via-[#16231C]/88 dark:to-[#131E18]/90">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-[#9A712C] dark:text-[#E6BC73]">
+                <MessageSquareQuote className="h-4 w-4 shrink-0" strokeWidth={2} />
+                <span>Page 2 · Cadre doré personnel</span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setIncludeQuotePage(false);
+                  persistQuotePrefs(false, quoteText);
+                }}
+                aria-label="Supprimer la page 2 du polycopié"
+                title="Retirer cette page"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#C99A4E]/40 bg-white/70 text-[#8F6A2B] transition hover:bg-[#C99A4E]/15 active:scale-90 dark:bg-black/25 dark:text-[#E6BC73]"
+              >
+                <X className="h-4 w-4" strokeWidth={2.2} />
+              </button>
+            </div>
+
+            <div className="mt-2 flex items-center gap-1.5 text-[12px] font-medium text-[#7A5922] dark:text-[#E6BC73]/85">
+              <ArrowDownRight className="h-3.5 w-3.5 shrink-0" strokeWidth={2.2} />
+              <span>Écrivez ici votre phrase ou dédicace (ou retirez la page avec ×)</span>
+            </div>
+
+            <textarea
+              rows={2}
+              maxLength={180}
+              value={quoteText}
+              onChange={(e) => {
+                const v = e.target.value;
+                setQuoteText(v);
+                persistQuotePrefs(true, v);
+              }}
+              placeholder="Ex. À chaque page révisée, un pas de plus vers la maîtrise…"
+              className="mt-2 w-full resize-none rounded-[14px] border border-[#C99A4E]/45 bg-white/85 px-3.5 py-2.5 text-[13.5px] font-medium text-[var(--ink)] placeholder:text-[var(--subtle)] outline-none transition focus:border-[#C99A4E] dark:bg-black/25"
+            />
+          </div>
+        ) : (
+          <div className="flex items-center justify-between rounded-[18px] border border-dashed border-[#C99A4E]/45 bg-[var(--surface)]/65 px-4 py-2.5 backdrop-blur-md">
+            <span className="text-xs font-medium text-[var(--muted)]">
+              Page 2 (cadre doré) retirée
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setIncludeQuotePage(true);
+                persistQuotePrefs(true, quoteText);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-[10px] bg-[#C99A4E]/15 px-3 py-1.5 text-xs font-bold text-[#8F6A2B] transition hover:bg-[#C99A4E]/25 dark:text-[#E6BC73]"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Ajouter la page 2</span>
+            </button>
           </div>
         )}
 
-        {cancelledNotice && (
-          <div className="mt-3 rounded-[14px] border border-[var(--outline)] bg-[var(--surface-variant)]/70 p-3.5 text-xs font-medium text-[var(--ink)]">
-            Génération annulée — votre sélection est intacte.
+        {/* Cover Title + Main Create Polycop Glass Bar (short scroll right underneath modules) */}
+        <div className="rounded-[24px] border border-white/60 bg-[var(--surface)]/82 p-4 shadow-[0_16px_38px_-18px_rgba(11,31,20,0.22)] backdrop-blur-xl sm:p-5 dark:border-white/10 dark:bg-[var(--surface)]/78">
+          <div className="space-y-2">
+            <label
+              htmlFor="polycop-cover-title"
+              className="block text-xs font-bold text-[var(--ink)]"
+            >
+              Titre gravé sur la couverture (optionnel)
+            </label>
+            <input
+              id="polycop-cover-title"
+              type="text"
+              maxLength={54}
+              value={coverTitle}
+              onChange={(e) => setCoverTitle(e.target.value)}
+              placeholder="Ex. Révision S1 — Sciences Infirmières"
+              className="min-h-[44px] w-full rounded-[14px] border border-[var(--outline)] bg-[var(--bg)]/85 px-3.5 text-sm font-medium text-[var(--ink)] placeholder:text-[var(--subtle)] outline-none transition focus:border-[var(--primary)]"
+            />
           </div>
-        )}
 
-        {buildError && (
-          <div className="mt-3 rounded-[14px] border border-[var(--mistake)]/40 bg-[var(--mistake-soft)] p-3.5 text-xs font-medium text-[var(--mistake)]">
-            {buildError}
+          {unmergeableSelected.length > 0 && (
+            <p className="mt-3 rounded-[12px] bg-[var(--warning-soft)] px-3 py-2 text-[11.5px] font-medium text-[var(--warning)]">
+              {unmergeableSelected.length} cours sans PDF intégré ni résumé seront ignorés.
+            </p>
+          )}
+
+          {cancelledNotice && (
+            <div className="mt-3 rounded-[12px] border border-[var(--outline)] bg-[var(--surface-variant)]/70 px-3 py-2 text-xs font-medium text-[var(--ink)]">
+              Création arrêtée — votre sélection est conservée.
+            </div>
+          )}
+
+          {buildError && (
+            <div className="mt-3 rounded-[12px] border border-[var(--mistake)]/40 bg-[var(--mistake-soft)] px-3 py-2 text-xs font-medium text-[var(--mistake)]">
+              {buildError}
+            </div>
+          )}
+
+          <div className="mt-4 flex flex-col gap-3 border-t border-[var(--outline-soft)] pt-3.5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-0.5 text-xs tabular-nums">
+              <p className="font-semibold text-[var(--ink)]">
+                <span className="font-bold text-[var(--primary)]">{selectedModulesCount} mod.</span>
+                {' · '}
+                <span className="font-bold text-[var(--primary)]">{selectedLessonsList.length} cours</span>
+                {estimatedPages !== null ? (
+                  <span className="text-[var(--muted)]"> · ≈ {estimatedPages} p.</span>
+                ) : null}
+                {estimatedBytes > 0 ? (
+                  <span className="text-[var(--subtle)]"> · ~{formatBytesCompact(estimatedBytes)}</span>
+                ) : null}
+              </p>
+              <p className="text-[11px] text-[var(--muted)]">
+                Édition couleur · Couverture · {includeQuotePage ? 'Page 2 dorée · ' : ''}Sommaire · Intercalaires
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void handleGenerate()}
+              disabled={selectedLessonsList.length === 0 || building}
+              className="mc-btn-primary min-h-[48px] shrink-0 whitespace-nowrap px-6 text-sm"
+            >
+              <Sparkles className="h-4 w-4 shrink-0" strokeWidth={2} />
+              <span>Créer le Polycopié</span>
+            </button>
           </div>
-        )}
+        </div>
 
-        {builtResult && (
-          <div className="mt-4 rounded-[18px] border border-[var(--success)]/40 bg-[var(--success-soft)]/55 p-4 text-[var(--ink)]">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div className="flex items-start gap-2.5">
-                <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[var(--success)] text-white dark:text-[#140F11]">
-                  <VerifyCheckIcon
-                    size={20}
-                    done
-                    animate={justBuilt}
-                    className="!text-current"
-                  />
-                </div>
-                <div>
-                  <p className="text-sm font-bold text-[var(--ink)]">
-                    Polycopié A4 prêt
-                  </p>
-                  <p className="text-xs font-medium text-[var(--muted)] tabular-nums">
-                    A4 · {builtResult.includedLessons} cours ·{' '}
-                    <span className="whitespace-nowrap font-mono-num font-bold text-[var(--ink)]">
-                      {builtResult.totalPages} pages
-                    </span>
-                  </p>
-                </div>
+        {/* Saved Result Card (if student closes preview and wants to reopen/download/share later) */}
+        {builtResult && !previewOpen && (
+          <div className="rounded-[22px] border border-[var(--success)]/45 bg-[var(--success-soft)]/55 p-4 text-[var(--ink)] backdrop-blur-md">
+            <div className="flex items-start gap-2.5">
+              <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[var(--success)] text-white">
+                <VerifyCheckIcon size={20} done animate={justBuilt} className="!text-current" />
+              </div>
+              <div>
+                <p className="text-sm font-bold text-[var(--ink)]">Polycopié en couleurs prêt</p>
+                <p className="text-xs font-medium text-[var(--muted)] tabular-nums">
+                  A4 · {builtResult.includedLessons} cours ·{' '}
+                  <span className="font-mono-num font-bold text-[var(--ink)]">
+                    {builtResult.totalPages} pages
+                  </span>
+                </p>
               </div>
             </div>
 
             {builtResult.skipDetails.length > 0 && (
               <div className="mt-2.5 space-y-1 rounded-[12px] bg-[var(--warning-soft)] px-3 py-2 text-[11.5px] font-medium text-[var(--warning)]">
                 <p className="font-bold">Cours non inclus ({builtResult.skipDetails.length}) :</p>
-                <ul className="list-disc space-y-0.5 pl-4">
+                <ul className="list-disc space-y-0.5 ps-4">
                   {builtResult.skipDetails.map((item, idx) => (
                     <li key={idx}>
                       <strong>{item.title}</strong> — {item.reason}
@@ -722,45 +792,180 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
               <button
                 type="button"
                 onClick={() => setPreviewOpen(true)}
-                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[12px] bg-[var(--polycop)] px-3 text-xs font-bold text-white transition active:scale-95 dark:text-[#140F11]"
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[12px] bg-[var(--primary)] px-3 text-xs font-bold text-white transition active:scale-95"
               >
-                <Eye className="h-4 w-4 shrink-0" strokeWidth={1.8} />
+                <Eye className="h-4 w-4 shrink-0" strokeWidth={1.9} />
                 <span>Ouvrir</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => handleDownload(builtResult)}
-                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[12px] border border-[var(--outline)] bg-[var(--surface)] px-3 text-xs font-bold text-[var(--ink)] transition hover:border-[var(--polycop)]"
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[12px] border border-[var(--outline)] bg-[var(--surface)] px-3 text-xs font-bold text-[var(--ink)] transition hover:border-[var(--primary)]"
               >
-                <InstallMotionIcon size={16} status="idle" className="text-[var(--polycop)]" />
-                <span>Enregistrer</span>
+                <Download className="h-4 w-4 shrink-0 text-[var(--primary)]" strokeWidth={1.9} />
+                <span>Télécharger</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleShare(builtResult)}
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[12px] border border-[var(--outline)] bg-[var(--surface)] px-3 text-xs font-bold text-[var(--ink)] transition hover:border-[var(--primary)]"
+              >
+                <Share2 className="h-4 w-4 shrink-0 text-[var(--primary)]" strokeWidth={1.9} />
+                <span>Partager</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => handlePrint(builtResult)}
                 disabled={printing}
-                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[12px] border border-[var(--outline)] bg-[var(--surface)] px-3 text-xs font-bold text-[var(--ink)] transition hover:border-[var(--polycop)] disabled:opacity-60"
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[12px] border border-[var(--outline)] bg-[var(--surface)] px-3 text-xs font-bold text-[var(--ink)] transition hover:border-[var(--primary)] disabled:opacity-60"
               >
-                <Printer className="h-4 w-4 shrink-0 text-[var(--polycop)]" strokeWidth={1.8} />
+                <Printer className="h-4 w-4 shrink-0 text-[var(--primary)]" strokeWidth={1.9} />
                 <span>{printing ? 'Ouverture…' : 'Imprimer'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => void handleShare(builtResult)}
-                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[12px] border border-[var(--outline)] bg-[var(--surface)] px-3 text-xs font-bold text-[var(--ink)] transition hover:border-[var(--polycop)]"
-              >
-                <Share2 className="h-4 w-4 shrink-0 text-[var(--polycop)]" strokeWidth={1.8} />
-                <span>Partager</span>
               </button>
             </div>
           </div>
         )}
       </section>
 
-      {/* Fullscreen Interactive Preview of Generated A4 PDF */}
+      {/* Stepped Liquid Glass Progress Popup Modal during Polycop Generation */}
+      {building &&
+        progress &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[130] flex items-center justify-center bg-[#061D11]/55 p-4 backdrop-blur-md"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Création du Polycopié"
+          >
+            <div className="relative w-full max-w-[420px] overflow-hidden rounded-[26px] border border-white/45 bg-[var(--surface)]/92 p-5 shadow-[0_26px_64px_-20px_rgba(6,29,17,0.48)] backdrop-blur-2xl dark:border-white/15 dark:bg-[#111E17]/94">
+              {/* Top Modal Header with Clear Close X */}
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-[12px] bg-[var(--primary-soft)] text-[var(--primary)]">
+                    <BookOpen className="h-5 w-5 animate-pulse" strokeWidth={2} />
+                  </span>
+                  <div>
+                    <h3 className="text-base font-bold text-[var(--ink)]">
+                      Création du Polycopié
+                    </h3>
+                    <p className="text-[11.5px] font-medium text-[var(--muted)]">
+                      Édition A4 en couleurs
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setConfirmCancelOpen(true)}
+                  aria-label="Arrêter la création"
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--outline)] bg-[var(--bg)]/80 text-[var(--ink)] transition hover:border-[var(--mistake)]/50 hover:text-[var(--mistake)] active:scale-90"
+                >
+                  <X className="h-4.5 w-4.5" strokeWidth={2.2} />
+                </button>
+              </div>
+
+              {/* Fluid Filling Progress Bar + Tabular Percentage */}
+              <div className="mt-5 space-y-2">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="truncate text-xs font-semibold text-[var(--muted)]">
+                    {progress.currentTitle ? `Cours : ${progress.currentTitle}` : 'Préparation en cours…'}
+                  </span>
+                  <span className="shrink-0 font-mono-num text-xl font-extrabold text-[var(--primary)] tabular-nums">
+                    {progressPercent}%
+                  </span>
+                </div>
+
+                <div className="relative h-3 w-full overflow-hidden rounded-full bg-[var(--surface-variant)]">
+                  <div
+                    style={{
+                      width: `${progressPercent}%`,
+                      background: 'linear-gradient(90deg, #0E4A26 0%, #15803D 55%, #34D399 100%)',
+                    }}
+                    className="h-full rounded-full transition-all duration-300 ease-out"
+                  />
+                </div>
+              </div>
+
+              {/* Live Stage-by-Stage Checklist with Animated Checkmarks */}
+              <ul className="mt-5 space-y-2.5 border-t border-[var(--outline-soft)] pt-4">
+                {generationStages.map((st, idx) => {
+                  const isCompleted = idx < stageIndex;
+                  const isCurrent = idx === stageIndex;
+                  return (
+                    <li
+                      key={st.id}
+                      className={`flex items-center gap-3 text-xs transition-opacity ${
+                        isCompleted || isCurrent ? 'opacity-100' : 'opacity-45'
+                      }`}
+                    >
+                      {isCompleted ? (
+                        <CheckCircle2
+                          className="h-5 w-5 shrink-0 text-[var(--success)]"
+                          strokeWidth={2.2}
+                        />
+                      ) : isCurrent ? (
+                        <span className="flex h-5 w-5 shrink-0 items-center justify-center">
+                          <TriSpinLoader size={17} className="text-[var(--primary)]" />
+                        </span>
+                      ) : (
+                        <span
+                          className="h-4.5 w-4.5 shrink-0 rounded-full border-2 border-[var(--outline)]"
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span
+                        className={
+                          isCurrent
+                            ? 'font-bold text-[var(--ink)]'
+                            : isCompleted
+                            ? 'font-semibold text-[var(--success)]'
+                            : 'font-medium text-[var(--muted)]'
+                        }
+                      >
+                        {st.label}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+
+              {/* Clear Cancel Confirmation Overlay inside the Progress Modal */}
+              {confirmCancelOpen && (
+                <div className="absolute inset-0 z-10 flex flex-col justify-center bg-[var(--surface)]/96 p-5 text-center backdrop-blur-xl dark:bg-[#111E17]/97">
+                  <p className="font-editorial text-lg font-bold text-[var(--ink)]">
+                    Arrêter la création ?
+                  </p>
+                  <p className="mt-1.5 text-xs text-[var(--muted)]">
+                    Le document ne sera pas généré.
+                  </p>
+                  <div className="mt-5 grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmCancelOpen(false)}
+                      className="min-h-[46px] rounded-[14px] bg-[var(--primary)] px-4 text-sm font-bold text-white transition active:scale-95"
+                    >
+                      Non
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleConfirmStopGeneration}
+                      className="min-h-[46px] rounded-[14px] border border-[var(--mistake)]/45 bg-[var(--mistake-soft)] px-4 text-sm font-bold text-[var(--mistake)] transition active:scale-95"
+                    >
+                      Oui
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Fullscreen Auto-Opened PDF Result Viewer with Download & Share Right at the Top */}
       {previewOpen &&
         builtResult &&
         typeof document !== 'undefined' &&
@@ -770,40 +975,60 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
             className="fixed inset-0 z-[125] flex h-dvh w-screen flex-col bg-[var(--bg)]"
             role="dialog"
             aria-modal="true"
-            aria-label="Aperçu du Polycopié A4"
+            aria-label="Polycopié Fermli A4"
           >
             <div
               style={{ paddingTop: 'max(8px, env(safe-area-inset-top))' }}
-              className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--outline)] bg-[var(--surface-warm)] px-3.5 py-2.5"
+              className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--outline)] bg-[var(--surface)]/90 px-3 py-2.5 backdrop-blur-xl"
             >
-              <div className="min-w-0">
-                <p className="text-sm font-bold leading-snug text-[var(--ink)]">
-                  Aperçu Polycopié A4
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-bold leading-snug text-[var(--ink)]">
+                  Polycopié prêt
                 </p>
-                <p className="text-[11px] font-medium text-[var(--subtle)] tabular-nums">
-                  A4 · {builtResult.includedLessons} cours ·{' '}
-                  <span className="whitespace-nowrap font-mono-num font-bold text-[var(--ink)]">
+                <p className="text-[11px] font-medium text-[var(--muted)] tabular-nums">
+                  {builtResult.includedLessons} cours ·{' '}
+                  <span className="font-mono-num font-bold text-[var(--ink)]">
                     {builtResult.totalPages} pages
                   </span>
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleDownload(builtResult)}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-[12px] bg-[var(--primary)] px-3 text-xs font-bold text-white transition active:scale-95"
+                >
+                  <Download className="h-4 w-4 shrink-0" strokeWidth={2} />
+                  <span>Télécharger</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void handleShare(builtResult)}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-[12px] border border-[var(--outline)] bg-[var(--surface)] px-3 text-xs font-bold text-[var(--ink)] transition hover:border-[var(--primary)] active:scale-95"
+                >
+                  <Share2 className="h-4 w-4 shrink-0 text-[var(--primary)]" strokeWidth={2} />
+                  <span>Partager</span>
+                </button>
+
                 <button
                   type="button"
                   onClick={() => handlePrint(builtResult)}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-[var(--outline)] bg-[var(--surface)] px-3 text-xs font-bold text-[var(--ink)]"
+                  aria-label="Imprimer"
+                  className="hidden h-10 items-center gap-1.5 rounded-[12px] border border-[var(--outline)] bg-[var(--surface)] px-3 text-xs font-bold text-[var(--ink)] sm:inline-flex"
                 >
-                  <Printer className="h-4 w-4 text-[var(--polycop)]" strokeWidth={1.8} />
-                  <span className="hidden sm:inline">Imprimer</span>
+                  <Printer className="h-4 w-4 text-[var(--primary)]" strokeWidth={1.9} />
+                  <span>Imprimer</span>
                 </button>
+
                 <button
                   type="button"
                   onClick={() => setPreviewOpen(false)}
                   aria-label="Fermer l’aperçu"
-                  className="inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-[var(--polycop)] px-3 text-xs font-bold text-white dark:text-[#140F11]"
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[var(--outline)] bg-[var(--surface)] text-[var(--ink)] transition active:scale-90"
                 >
-                  <X className="h-4 w-4" strokeWidth={1.8} />
-                  <span>Fermer</span>
+                  <X className="h-4.5 w-4.5" strokeWidth={2.2} />
                 </button>
               </div>
             </div>
@@ -813,121 +1038,11 @@ export const PolycopA4Builder: React.FC<PolycopA4BuilderProps> = ({
                 data={builtResult.bytes}
                 title={builtResult.fileName}
                 fileName={builtResult.fileName}
-                grayscale={ecoBw}
               />
             </div>
           </div>,
           document.body
         )}
-
-      {/* Persistent Bottom Generate Bar + Engaging Animated Waiting State */}
-      {(selectedLessonsList.length > 0 || building) && (
-        <div
-          className="pointer-events-none fixed inset-x-0 bottom-[calc(max(14px,env(safe-area-inset-bottom))+74px)] z-30 px-4 sm:bottom-5 lg:ps-[264px]"
-        >
-          <div
-            style={{ boxShadow: 'var(--shadow-float)' }}
-            className="pointer-events-auto mx-auto flex max-w-[820px] flex-col gap-3 rounded-[20px] border border-[var(--outline)] bg-[var(--surface-warm)]/96 p-4 backdrop-blur-md"
-          >
-            {building && progress ? (
-              <div className="space-y-3">
-                <div className="flex items-center gap-3.5">
-                  {/* Engaging Animated Book/Page Assembly Graphic */}
-                  <div
-                    aria-hidden="true"
-                    className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-[14px] bg-[var(--polycop-soft)] text-[var(--polycop)]"
-                  >
-                    <BookOpen className="h-6 w-6 animate-pulse" strokeWidth={1.9} />
-                    <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-[var(--polycop)] text-[9px] font-bold text-white dark:text-[#140F11]">
-                      {stageIndex + 1}
-                    </span>
-                  </div>
-
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <StepsDots total={4} current={stageIndex} className="text-[var(--polycop)]" />
-                      <span className="font-mono-num text-xs font-extrabold text-[var(--polycop)] tabular-nums">
-                        {progressPercent}%
-                      </span>
-                    </div>
-                    <p className="mt-1 truncate text-xs font-bold text-[var(--ink)]">
-                      {progressText}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Animated Progress Track */}
-                <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--surface-variant)]">
-                  <div
-                    className="h-full rounded-full bg-[var(--polycop)] transition-all duration-300"
-                    style={{ width: `${Math.max(8, progressPercent)}%` }}
-                  />
-                </div>
-
-                <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--muted)]">
-                  <span>Création de votre livret A4…</span>
-                  <button
-                    type="button"
-                    onClick={handleCancelGenerate}
-                    className="inline-flex min-h-[32px] items-center gap-1 rounded-[10px] border border-[var(--outline)] bg-[var(--surface)] px-3 text-xs font-bold text-[var(--ink)] transition hover:border-[var(--mistake)]/50 hover:text-[var(--mistake)]"
-                  >
-                    <X className="h-3.5 w-3.5" strokeWidth={2} />
-                    <span>Annuler</span>
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {unmergeableSelected.length > 0 && (
-                  <p className="rounded-[12px] bg-[var(--warning-soft)] px-3 py-1.5 text-[11px] font-medium text-[var(--warning)]">
-                    {unmergeableSelected.length} cours sans PDF intégré ni résumé seront ignorés.
-                  </p>
-                )}
-                {isLargeExport && (
-                  <p className="rounded-[12px] bg-[var(--warning-soft)] px-3 py-1.5 text-[11px] font-medium text-[var(--warning)]">
-                    Fichier volumineux — le mode N&amp;B Éco est recommandé.
-                  </p>
-                )}
-                <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="min-w-0 space-y-0.5 px-0.5 text-xs font-medium text-[var(--ink)] tabular-nums">
-                    <p>
-                      <strong className="text-[var(--polycop)]">
-                        {selectedModulesCount} mod.
-                      </strong>{' '}
-                      ·{' '}
-                      <strong className="text-[var(--polycop)]">
-                        {selectedLessonsList.length} cours
-                      </strong>
-                      {estimatedPages !== null ? (
-                        <span className="text-[var(--muted)]"> · ≈ {estimatedPages} p.</span>
-                      ) : null}
-                      {estimatedBytes > 0 ? (
-                        <span className="text-[var(--subtle)]">
-                          {' '}
-                          · ~{formatBytesCompact(estimatedBytes)}
-                        </span>
-                      ) : null}
-                    </p>
-                    <p className="text-[11px] text-[var(--muted)]">
-                      Couverture · Sommaire · Intercalaires inclus
-                    </p>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => void handleGenerate()}
-                    disabled={selectedLessonsList.length === 0 || building}
-                    className="mc-btn-primary shrink-0 whitespace-nowrap"
-                  >
-                    <Sparkles className="h-4 w-4 shrink-0" strokeWidth={1.9} />
-                    <span>Générer{ecoBw ? ' (N&B)' : ''}</span>
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
     </div>
   );
 };

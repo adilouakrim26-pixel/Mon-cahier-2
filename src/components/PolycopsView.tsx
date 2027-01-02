@@ -6,6 +6,8 @@ import { PolycopA4Builder } from './PolycopA4Builder';
 
 interface PolycopsViewProps {
   uid?: string;
+  creatorName?: string;
+  trackLabel?: string;
   modules: CourseModule[];
   lessons: Lesson[];
   questions?: Question[];
@@ -13,14 +15,17 @@ interface PolycopsViewProps {
   recentItems?: RecentItem[];
   onSelectSearchTarget?: (target: SearchTarget) => void;
   completedLessonIds: Set<string>;
+  applyLessonOrder?: (moduleId: string, moduleLessons: Lesson[]) => Lesson[];
+  hasCustomLessonOrderForModule?: (moduleId: string) => boolean;
 }
 
 /**
- * Polycop tab: strictly dedicated to assembling & printing/downloading A4 booklets (NEVER inline reading).
- * Opens directly into the module checklist with ALL modules pre-selected by default.
+ * Polycop tab: Liquid Glass module/lesson checklist + full-color A4 Fermli booklet generator.
  */
 export const PolycopsView: React.FC<PolycopsViewProps> = ({
   uid = 'anon',
+  creatorName = '',
+  trackLabel = '',
   modules,
   lessons,
   questions = [],
@@ -28,6 +33,8 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
   recentItems = [],
   onSelectSearchTarget,
   completedLessonIds,
+  applyLessonOrder,
+  hasCustomLessonOrderForModule,
 }) => {
   const [selectedLessonIds, setSelectedLessonIds] = useState<Set<string>>(
     () => new Set(lessons.map((l) => l.id))
@@ -47,14 +54,14 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
   };
 
   return (
-    <div data-section="polycop" className="space-y-5 mc-animate-in">
+    <div data-section="polycop" className="space-y-4 mc-animate-in">
       <header className="flex flex-wrap items-center justify-between gap-3 pt-1">
         <div className="min-w-0 flex-1">
           <h1 className="font-editorial text-[29px] sm:text-[34px] font-bold leading-[1.08] text-[var(--ink)]">
             Polycop
           </h1>
           <p className="mt-1 text-xs font-medium text-[var(--muted)] tabular-nums">
-            {modules.length} modules · {lessons.length} cours prêts à imprimer
+            {modules.length} modules · {lessons.length} cours prêts en couleurs
           </p>
         </div>
 
@@ -73,11 +80,15 @@ export const PolycopsView: React.FC<PolycopsViewProps> = ({
 
       <PolycopA4Builder
         uid={uid}
+        creatorName={creatorName}
+        trackLabel={trackLabel}
         modules={modules}
         lessons={lessons}
         completedLessonIds={completedLessonIds}
         selectedLessonIds={selectedLessonIds}
         onChangeSelectedLessonIds={handleChangeSelected}
+        applyLessonOrder={applyLessonOrder}
+        hasCustomLessonOrderForModule={hasCustomLessonOrderForModule}
       />
     </div>
   );

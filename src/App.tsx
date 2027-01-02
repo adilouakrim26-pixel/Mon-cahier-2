@@ -2580,6 +2580,8 @@ function MonCahierApp() {
         ) : activeTab === 'polycops' ? (
           <PolycopsView
             uid={user.uid}
+            creatorName={profile?.displayName || user.displayName || 'Étudiant'}
+            trackLabel={normalizeTrack(profile?.track || DEFAULT_TRACK)}
             modules={orderedModules}
             lessons={lessons}
             questions={questions}
@@ -2587,6 +2589,8 @@ function MonCahierApp() {
             recentItems={recentItems}
             onSelectSearchTarget={handleSelectSearchTarget}
             completedLessonIds={completedLessonIds}
+            applyLessonOrder={personalPrefs.applyLessonOrder}
+            hasCustomLessonOrderForModule={personalPrefs.hasCustomLessonOrderForModule}
           />
         ) : activeTab === 'admin' && adminAccess ? (
           <Suspense

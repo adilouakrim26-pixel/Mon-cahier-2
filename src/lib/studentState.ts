@@ -41,6 +41,8 @@ export interface ExercisePrefs {
 
 export interface PolycopPrefs {
   ecoBw: boolean;
+  includeQuotePage: boolean;
+  quoteText: string;
 }
 
 export interface RecentItem {
@@ -601,7 +603,11 @@ export function saveExercisePrefs(uid: string, prefs: ExercisePrefs): void {
 
 export function readPolycopPrefs(uid: string): PolycopPrefs {
   const raw = readJson<Partial<PolycopPrefs>>(polycopPrefsKey(uid), {});
-  return { ecoBw: Boolean(raw.ecoBw) };
+  return {
+    ecoBw: false,
+    includeQuotePage: raw.includeQuotePage !== undefined ? Boolean(raw.includeQuotePage) : true,
+    quoteText: typeof raw.quoteText === 'string' ? raw.quoteText : '',
+  };
 }
 
 export function savePolycopPrefs(uid: string, prefs: PolycopPrefs): void {
