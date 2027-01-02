@@ -312,6 +312,89 @@ export function prioritizeQuestions(
   return ordered.slice(0, Math.max(0, count));
 }
 
+/* ── 4b) Correctly Answered / Mastered Question Memory (No-Repeat Smart Sampling) ─ */
+const masteredKey = (uid: string) => `mc_mastered_questions_v1_${uidPart(uid)}`;
+
+export function readMasteredQuestionIds(uid: string): string[] {
+  const raw = readJson<string[]>(masteredKey(uid), []);
+  return Array.isArray(raw) ? raw : [];
+}
+
+export function updateMasteredQuestionsFromOutcomes(
+  uid: string,
+  outcomes: Record<string, 'exact' | 'wrong' | 'skipped' | 'idk'>
+): string[] {
+  const set = new Set(readMasteredQuestionIds(uid));
+  for (const [qId, outcome] of Object.entries(outcomes)) {
+    if (outcome === 'exact') {
+      set.add(qId);
+    } else if (outcome === 'wrong' || outcome === 'idk') {
+      // Wrong questions become eligible again in future sessions!
+      set.delete(qId);
+    }
+  }
+  const next = Array.from(set).slice(-5000);
+  writeJson(masteredKey(uid), next);
+  return next;
+}
+
+/**
+ * Smart selector requested by the user:
+ * 1) Never-seen questions first (shuffled)
+ * 2) Previously WRONG / IDK questions next (shuffled)
+ * 3) Previously CORRECT (mastered) questions LAST (only if needed to hit count)
+ */
+export function selectSmartQuestions(
+  pool: Question[],
+  seenCounts: Record<string, number>,
+  masteredIds: ReadonlySet<string>,
+  wrongIds: ReadonlySet<string>,
+  count: number
+): { questions: Question[]; reusedCorrectCount: number } {
+  const uniqueMap = new Map<string, Question>();
+  for (const q of pool) {
+    if (!uniqueMap.has(q.id)) uniqueMap.set(q.id, q);
+  }
+  const unique = Array.from(uniqueMap.values());
+
+  const shuffle = (arr: Question[]) => {
+    const copy = [...arr];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  };
+
+  const tierNew: Question[] = [];
+  const tierWrong: Question[] = [];
+  const tierSeenNotMastered: Question[] = [];
+  const tierMastered: Question[] = [];
+
+  for (const q of unique) {
+    if (wrongIds.has(q.id)) {
+      tierWrong.push(q);
+    } else if (masteredIds.has(q.id)) {
+      tierMastered.push(q);
+    } else if (!seenCounts[q.id]) {
+      tierNew.push(q);
+    } else {
+      tierSeenNotMastered.push(q);
+    }
+  }
+
+  const ordered = [
+    ...shuffle(tierNew),
+    ...shuffle(tierWrong),
+    ...shuffle(tierSeenNotMastered),
+    ...shuffle(tierMastered),
+  ];
+
+  const picked = ordered.slice(0, Math.max(0, count));
+  const reusedCorrectCount = picked.filter((q) => masteredIds.has(q.id) && !wrongIds.has(q.id)).length;
+  return { questions: picked, reusedCorrectCount };
+}
+
 /* ── 5) Recent Items (max 5) ────────────────────────────────────────────── */
 const recentKey = (uid: string) => `mc_recent_items_v1_${uidPart(uid)}`;
 
@@ -531,6 +614,7 @@ export function clearAllStudentLocalState(uid: string): void {
     lessonPagesKey(uid),
     mistakesKey(uid),
     seenKey(uid),
+    masteredKey(uid),
     recentKey(uid),
     pinnedKey(uid),
     dismissedKey(uid),

@@ -108,12 +108,34 @@ export interface AttemptRecord {
   createdAt?: unknown;
 }
 
+export type SharedQuizScope = 'lesson' | 'module_exam';
+
+export interface SharedQuizRecord {
+  id: string;
+  scope: SharedQuizScope;
+  moduleId: string;
+  moduleTitle?: string;
+  lessonId?: string;
+  lessonTitle?: string;
+  lessonIds: string[];
+  format: 'QCU' | 'QCM' | 'Mixte';
+  questionIds: string[];
+  questionCount: number;
+  creatorUid: string;
+  creatorName: string;
+  createdAt?: unknown;
+  visibility?: string;
+}
+
 export interface ActiveQuizSession {
   id: string;
   title: string;
   subtitle?: string;
   moduleId?: string;
   lessonId?: string;
+  lessonIds?: string[];
+  sharedQuizId?: string;
+  isModuleExam?: boolean;
   source: AttemptSource;
   isMockExam: boolean;
   isMistakeReview?: boolean;

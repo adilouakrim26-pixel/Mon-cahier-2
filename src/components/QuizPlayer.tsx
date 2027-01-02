@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowDown,
   ArrowLeft,
   Bookmark,
   BookOpen,
@@ -9,6 +8,7 @@ import {
   Flag,
   HelpCircle,
   MinusCircle,
+  Pause,
   RotateCcw,
   Send,
   XCircle,
@@ -20,7 +20,7 @@ import {
   submitQuestionReport,
   type ReportReason,
 } from '../lib/contentAudit';
-import { formatCountdown, formatMoroccanGrade, indexToLetter } from '../lib/sanitize';
+import { formatCountdown, indexToLetter } from '../lib/sanitize';
 import { ConfirmDialog } from './ConfirmDialog';
 import { useKeyboardOpen } from '../hooks/useKeyboardOpen';
 import { VerifyCheckIcon } from './MicroMotions';
@@ -113,6 +113,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
   });
   const [submitted, setSubmitted] = useState(initialSubmitted);
   const [justSubmitted, setJustSubmitted] = useState(false);
+  const [mistakesOnly, setMistakesOnly] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [activeCardIdx, setActiveCardIdx] = useState(0);
@@ -213,54 +214,54 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
     [session.questions, answers, idkIds]
   );
 
-  const mistakeQuestions = useMemo(
-    () =>
-      session.questions.filter((q) => {
-        const o = outcomes.map[q.id];
-        return o === 'wrong' || o === 'idk';
-      }),
+  const reviewIssueQuestions = useMemo(
+    () => session.questions.filter((q) => outcomes.map[q.id] !== 'exact'),
     [session.questions, outcomes.map]
   );
 
-  const percentScore = outcomes.percentScore;
   const grade20 = outcomes.grade20;
+  const numericGrade20 = total > 0 ? (outcomes.exact / total) * 20 : 0;
 
   const tier = useMemo(() => {
-    if (percentScore >= 85) {
+    if (numericGrade20 >= 16) {
       return {
-        label: 'Excellence',
-        stamp: 'ممتاز',
-        verdict: 'إتقان ممتاز لهاد السلسلة.',
+        label: 'Excellent',
+        verdict: 'Bravo, maîtrise remarquable ! Tu peux être fier(e) de toi.',
         accentVar: 'var(--success)',
         softVar: 'var(--success-soft)',
       };
     }
-    if (percentScore >= 60) {
+    if (numericGrade20 >= 14) {
       return {
-        label: 'Objectif atteint',
-        stamp: 'تقدم واضح',
-        verdict: 'قاعدة مزيانة، راجع غير التفاصيل اللي فاتتك.',
-        accentVar: 'var(--exercices)',
-        softVar: 'var(--exercices-soft)',
+        label: 'Très bien',
+        verdict: 'Très beau résultat, quelques petits détails et c’est parfait.',
+        accentVar: 'var(--success)',
+        softVar: 'var(--success-soft)',
       };
     }
-    if (percentScore >= 40) {
+    if (numericGrade20 >= 12) {
       return {
-        label: 'En progression',
-        stamp: 'قريب',
-        verdict: 'قريب، الأخطاء قليلة. راجع الشرح لتحت.',
+        label: 'Bien',
+        verdict: 'Bon travail ! Revois tes erreurs pour consolider encore plus.',
+        accentVar: 'var(--primary)',
+        softVar: 'var(--primary-soft)',
+      };
+    }
+    if (numericGrade20 >= 10) {
+      return {
+        label: 'Encouragé',
+        verdict: 'La moyenne est là ! Encore un petit effort et tu vas décoller.',
         accentVar: 'var(--warning)',
         softVar: 'var(--warning-soft)',
       };
     }
     return {
-      label: 'À retravailler',
-      stamp: 'خاصها إعادة',
-      verdict: 'هاد الدرس خاصو إعادة وقراءة سريعة.',
+      label: 'Courage',
+      verdict: 'Chaque erreur est un pas en avant. Lis les corrections tranquillement.',
       accentVar: 'var(--mistake)',
       softVar: 'var(--mistake-soft)',
     };
-  }, [percentScore]);
+  }, [numericGrade20]);
 
   const toggleOption = useCallback(
     (question: Question, optIndex: number) => {
@@ -433,12 +434,6 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [activeCardIdx, confirmKind, requestExit, session.questions, submitted, toggleOption]);
 
-  const scrollToFirstError = () => {
-    const idx = session.questions.findIndex((q) => outcomes.map[q.id] !== 'exact');
-    if (idx >= 0 && cardRefs.current[idx]) {
-      cardRefs.current[idx]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
-  };
 
   const jumpToFirstUnanswered = () => {
     const idx = session.questions.findIndex(
@@ -456,7 +451,6 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
     }
   };
 
-  const canOpenCourse = Boolean(onReadCourse && (session.lessonId || session.moduleId));
 
   const handleRestart = () => {
     submittedRef.current = false;
@@ -464,6 +458,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
     setAnswers({});
     setIdkIds(new Set());
     setSubmitted(false);
+    setMistakesOnly(false);
     setSaveNotice(null);
     setSecondsLeft(session.isMockExam && session.durationMinutes ? session.durationMinutes * 60 : 0);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -529,181 +524,110 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
         {submitted && (
           <section
             ref={summaryRef}
-            className="mc-card-hero mc-animate-in relative overflow-hidden p-6 sm:p-8 text-center"
+            className="mc-card-hero mc-animate-in relative overflow-hidden p-5 sm:p-7 text-center"
           >
-            <p className="text-xs font-medium tracking-wide text-[var(--subtle)]">
-              Bilan de la session
+            <p
+              style={{ color: tier.accentVar }}
+              className="font-condensed text-[12px] font-bold tracking-[0.14em] uppercase"
+            >
+              {tier.label}
             </p>
 
-            {/* Centered Score + Single Tilted Semantic Stamp */}
-            <div className="mt-4 flex flex-col items-center justify-center gap-3">
-              <div className="flex flex-wrap items-center justify-center gap-3">
-                <p className="font-mono-num text-[38px] sm:text-[46px] font-bold leading-none text-[var(--ink)] tabular-nums">
-                  {grade20}
-                </p>
-                <span
-                  dir="rtl"
-                  className="mc-stamp inline-flex items-center px-3 py-1 font-hand text-[17px] font-bold select-none"
-                  style={{
-                    color: tier.accentVar,
-                    borderColor: tier.accentVar,
-                    backgroundColor: tier.softVar,
-                  }}
-                >
-                  {tier.stamp}
-                </span>
-              </div>
-
-              <p className="text-sm font-medium text-[var(--muted)] tabular-nums">
-                {outcomes.exact} bonne{outcomes.exact > 1 ? 's' : ''} réponse{outcomes.exact > 1 ? 's' : ''} sur{' '}
-                {total} · {percentScore}%
+            {/* Decimal /20 Grade (NO percentage) + Encouraging Phrase */}
+            <div className="mt-2.5 flex flex-col items-center justify-center gap-2">
+              <p className="font-mono-num text-[42px] sm:text-[48px] font-extrabold leading-none text-[var(--ink)] tabular-nums">
+                {grade20}
               </p>
-
-              <p dir="rtl" className="font-arabic text-[15px] font-medium text-[var(--ink)]">
+              <p className="max-w-[380px] text-[14px] font-medium leading-snug text-[var(--muted)]">
                 {tier.verdict}
               </p>
             </div>
 
-            {/* Quiet Proportional Bar */}
-            <div className="mx-auto mt-5 flex h-2 max-w-[420px] overflow-hidden rounded-full bg-[var(--surface-variant)]">
+            {/* Clean Proportional Bar */}
+            <div className="mx-auto mt-5 flex h-2 max-w-[380px] overflow-hidden rounded-full bg-[var(--surface-variant)]">
               {outcomes.exact > 0 && (
                 <div
                   className="h-full bg-[var(--success)] transition-all duration-500"
                   style={{ width: `${(outcomes.exact / Math.max(1, total)) * 100}%` }}
-                  title={`Exactes: ${outcomes.exact}`}
                 />
               )}
               {outcomes.wrong > 0 && (
                 <div
                   className="h-full bg-[var(--mistake)] transition-all duration-500"
                   style={{ width: `${(outcomes.wrong / Math.max(1, total)) * 100}%` }}
-                  title={`Erreurs: ${outcomes.wrong}`}
                 />
               )}
-              {outcomes.idk > 0 && (
-                <div
-                  className="h-full bg-[var(--profil)] transition-all duration-500"
-                  style={{ width: `${(outcomes.idk / Math.max(1, total)) * 100}%` }}
-                  title={`Je ne sais pas: ${outcomes.idk}`}
-                />
-              )}
-              {outcomes.skipped > 0 && (
+              {(outcomes.idk + outcomes.skipped) > 0 && (
                 <div
                   className="h-full bg-[var(--warning)] transition-all duration-500"
-                  style={{ width: `${(outcomes.skipped / Math.max(1, total)) * 100}%` }}
-                  title={`Sans réponse: ${outcomes.skipped}`}
+                  style={{ width: `${((outcomes.idk + outcomes.skipped) / Math.max(1, total)) * 100}%` }}
                 />
               )}
             </div>
 
-            {/* Quiet Breakdown Row */}
-            <div className="mx-auto mt-4 flex max-w-[520px] flex-wrap items-center justify-center gap-x-5 gap-y-2 border-y border-[var(--outline)] py-3 text-xs tabular-nums">
+            {/* Simple Counts Row: Correct / Faux / Passées */}
+            <div className="mx-auto mt-4 flex max-w-[420px] items-center justify-center gap-x-6 border-y border-[var(--outline)] py-3 text-[12.5px] tabular-nums">
               <span className="font-medium text-[var(--muted)]">
                 Correct :{' '}
-                <strong className="font-mono-num text-sm font-bold text-[var(--success)]">
+                <strong className="font-mono-num text-[15px] font-bold text-[var(--success)]">
                   {outcomes.exact}
                 </strong>
               </span>
               <span className="font-medium text-[var(--muted)]">
                 Faux :{' '}
-                <strong className="font-mono-num text-sm font-bold text-[var(--mistake)]">
+                <strong className="font-mono-num text-[15px] font-bold text-[var(--mistake)]">
                   {outcomes.wrong}
                 </strong>
               </span>
               <span className="font-medium text-[var(--muted)]">
-                Je ne sais pas :{' '}
-                <strong className="font-mono-num text-sm font-bold text-[var(--profil)]">
-                  {outcomes.idk}
+                Passées :{' '}
+                <strong className="font-mono-num text-[15px] font-bold text-[var(--warning)]">
+                  {outcomes.idk + outcomes.skipped}
                 </strong>
               </span>
-              {outcomes.skipped > 0 && (
-                <span className="font-medium text-[var(--muted)]">
-                  Sans réponse :{' '}
-                  <strong className="font-mono-num text-sm font-bold text-[var(--warning)]">
-                    {outcomes.skipped}
-                  </strong>
-                </span>
-              )}
             </div>
 
-            {/* Clear Next Steps — ONE primary button */}
-            <div className="mt-5 flex flex-col items-center gap-2.5">
-              {onRetryMistakesOnly && mistakeQuestions.length > 0 ? (
+            {/* Compact Toggle: Voir mes erreurs (does NOT dominate screen) */}
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+              {reviewIssueQuestions.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => onRetryMistakesOnly(mistakeQuestions)}
-                  className="mc-btn-primary w-full max-w-[360px]"
+                  onClick={() => {
+                    const next = !mistakesOnly;
+                    setMistakesOnly(next);
+                    if (next) {
+                      window.setTimeout(() => {
+                        const first = document.querySelector('[data-qindex]');
+                        first?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      }, 60);
+                    }
+                  }}
+                  className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-full border px-4 text-[13px] font-bold transition active:scale-[0.97] ${
+                    mistakesOnly
+                      ? 'border-[var(--primary)] bg-[var(--primary)] text-white dark:text-[#081A10]'
+                      : 'border-[var(--mistake)]/40 bg-[var(--mistake-soft)]/70 text-[var(--mistake)]'
+                  }`}
                 >
-                  <RotateCcw className="h-4 w-4" strokeWidth={1.8} />
-                  <span>Revoir les erreurs ({mistakeQuestions.length})</span>
-                </button>
-              ) : onNewSeriesSameLesson && (session.lessonId || session.moduleId) ? (
-                <button
-                  type="button"
-                  onClick={() => onNewSeriesSameLesson(session.lessonId, session.moduleId)}
-                  className="mc-btn-primary w-full max-w-[360px]"
-                >
-                  <span>Nouvelle série</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={onBackToModules || onExit}
-                  className="mc-btn-primary w-full max-w-[360px]"
-                >
-                  <span>Retour aux modules</span>
+                  <span>
+                    {mistakesOnly
+                      ? `Tout afficher (${total})`
+                      : `Voir mes erreurs (${reviewIssueQuestions.length})`}
+                  </span>
                 </button>
               )}
 
-              <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5">
-                {onRetryMistakesOnly && mistakeQuestions.length > 0 && onNewSeriesSameLesson && (session.lessonId || session.moduleId) && (
-                  <button
-                    type="button"
-                    onClick={() => onNewSeriesSameLesson(session.lessonId, session.moduleId)}
-                    className="mc-btn-secondary"
-                  >
-                    <span>Nouvelle série</span>
-                  </button>
-                )}
-                {canOpenCourse && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onReadCourse?.(session.lessonId, session.moduleId, {
-                        answers,
-                        idkIds: Array.from(idkIds),
-                        submitted,
-                      })
-                    }
-                    className="mc-btn-secondary"
-                  >
-                    <BookOpen className="h-4 w-4" strokeWidth={1.8} />
-                    <span>Retour au cours</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={onBackToModules || onExit}
-                  className="mc-btn-secondary"
-                >
-                  <ArrowLeft className="h-4 w-4" strokeWidth={1.8} />
-                  <span>Retour aux modules</span>
-                </button>
-                {(outcomes.wrong > 0 || outcomes.idk > 0 || outcomes.skipped > 0) && (
-                  <button
-                    type="button"
-                    onClick={scrollToFirstError}
-                    className="inline-flex min-h-[40px] items-center gap-1 rounded-[10px] px-3 text-xs font-semibold text-[var(--exercices)] hover:bg-[var(--exercices-soft)]"
-                  >
-                    <ArrowDown className="h-3.5 w-3.5" strokeWidth={1.8} />
-                    <span>Voir la 1re erreur</span>
-                  </button>
-                )}
-              </div>
+              <button
+                type="button"
+                onClick={onBackToModules || onExit}
+                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-[var(--outline)] bg-[var(--surface)] px-4 text-[13px] font-semibold text-[var(--ink)] transition active:scale-[0.97]"
+              >
+                <ArrowLeft className="h-3.5 w-3.5 rtl:rotate-180" strokeWidth={2} />
+                <span>Retour</span>
+              </button>
             </div>
 
             {saveNotice && (
-              <p role="status" aria-live="polite" className="mt-4 text-xs text-[var(--subtle)]">
+              <p role="status" aria-live="polite" className="mt-3 text-[11.5px] text-[var(--subtle)]">
                 {saving ? 'Enregistrement en cours…' : saveNotice}
               </p>
             )}
@@ -717,8 +641,9 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
           </p>
         )}
 
-        {/* Question Cards */}
-        {session.questions.map((q, qIdx) => {
+        {/* Question Cards (filtered to mistakes only when toggle active) */}
+        {(submitted && mistakesOnly ? reviewIssueQuestions : session.questions).map((q) => {
+          const qIdx = session.questions.findIndex((item) => item.id === q.id);
           const selected = answers[q.id] || [];
           const outcome = outcomes.map[q.id];
           const isQcm = q.questionType === 'QCM';
@@ -727,7 +652,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
           const isIdk = idkIds.has(q.id);
           const isSaved = Boolean(bookmarkedQuestionIds?.has(q.id));
 
-          // Subtle side vertical accent bar ONLY after submit (never painting whole card red/green)
+          // Subtle side vertical accent bar ONLY after submit
           const sideStripeStyle = submitted
             ? outcome === 'exact'
               ? { borderInlineStart: '3.5px solid var(--success)' }
@@ -749,13 +674,6 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
             .map((i) => indexToLetter(i))
             .join(', ');
 
-          const diffColorClass =
-            q.difficulty === 'Facile'
-              ? 'text-[var(--success)]'
-              : q.difficulty === 'Difficile'
-              ? 'text-[var(--mistake)]'
-              : 'text-[var(--warning)]';
-
           return (
             <article
               key={q.id}
@@ -772,19 +690,15 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
               }`}
             >
               <div className="p-5 sm:p-6">
-                {/* Quiet Unboxed Question Header */}
+                {/* Quiet Unboxed Question Header (NO difficulty clutter) */}
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs tabular-nums">
                     <span className="font-mono-num font-bold text-[var(--ink)]">
                       Question {qIdx + 1} / {total}
                     </span>
                     <span className="text-[var(--outline)]" aria-hidden="true">·</span>
-                    <span className="font-medium text-[var(--exercices)]">
-                      {isQcm ? 'QCM (plusieurs choix)' : 'QCU (1 choix)'}
-                    </span>
-                    <span className="text-[var(--outline)]" aria-hidden="true">·</span>
-                    <span className={`font-medium ${diffColorClass}`}>
-                      {q.difficulty}
+                    <span className="font-medium text-[var(--muted)]">
+                      {isQcm ? 'QCM' : 'QCU'}
                     </span>
                   </div>
 
@@ -873,11 +787,16 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
                     let rightTag: string | null = null;
                     let rightTagClass = '';
 
+                    const hasSelection = selected.length > 0;
                     if (!submitted) {
                       if (isChosen) {
                         cardStateClass =
-                          'border-[var(--exercices)] bg-[var(--exercices-soft)]';
-                        badgeClass = 'bg-[var(--exercices)] text-white dark:text-[#140F11]';
+                          'border-[var(--primary)] bg-[var(--primary-soft)] shadow-[0_0_0_2px_rgba(21,128,61,0.16)] opacity-100';
+                        badgeClass = 'bg-[var(--primary)] text-white dark:text-[#081A10]';
+                      } else if (hasSelection) {
+                        cardStateClass =
+                          'border-[var(--outline)] bg-[var(--surface)] opacity-55 hover:opacity-85';
+                        badgeClass = 'bg-[var(--surface-variant)] text-[var(--subtle)]';
                       }
                     } else if (isChosen && isCorrect) {
                       cardStateClass =
@@ -1184,84 +1103,62 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
 
         {/* Post-submit Review Footer */}
         {submitted && (
-          <div className="flex flex-wrap items-center gap-2.5 pt-2">
-            {onRetryMistakesOnly && mistakeQuestions.length > 0 && (
+          <div className="flex flex-col gap-2.5 pt-3 sm:flex-row sm:flex-wrap sm:items-center">
+            {onRetryMistakesOnly && reviewIssueQuestions.length > 0 && (
               <button
                 type="button"
-                onClick={() => onRetryMistakesOnly(mistakeQuestions)}
-                className="mc-btn-primary flex-1 min-w-[210px]"
+                onClick={() => onRetryMistakesOnly(reviewIssueQuestions)}
+                className="mc-btn-primary flex-1 sm:min-w-[200px]"
               >
-                <RotateCcw className="h-4 w-4" strokeWidth={1.8} />
-                <span>Revoir les erreurs ({mistakeQuestions.length})</span>
-              </button>
-            )}
-            {onNewSeriesSameLesson && (session.lessonId || session.moduleId) && (
-              <button
-                type="button"
-                onClick={() => onNewSeriesSameLesson(session.lessonId, session.moduleId)}
-                className="mc-btn-secondary flex-1 min-w-[170px]"
-              >
-                <span>Nouvelle série</span>
-              </button>
-            )}
-            {canOpenCourse && (
-              <button
-                type="button"
-                onClick={() =>
-                  onReadCourse?.(session.lessonId, session.moduleId, {
-                    answers,
-                    idkIds: Array.from(idkIds),
-                    submitted,
-                  })
-                }
-                className="mc-btn-secondary flex-1 min-w-[150px]"
-              >
-                <BookOpen className="h-4 w-4" strokeWidth={1.8} />
-                <span>Retour au cours</span>
+                <RotateCcw className="h-4 w-4" strokeWidth={2} />
+                <span>Refaire les erreurs ({reviewIssueQuestions.length})</span>
               </button>
             )}
             <button
               type="button"
               onClick={handleRestart}
-              className="mc-btn-secondary flex-1 min-w-[150px]"
+              className="mc-btn-secondary flex-1 sm:min-w-[160px]"
             >
-              <RotateCcw className="h-4 w-4" strokeWidth={1.8} />
+              <RotateCcw className="h-4 w-4" strokeWidth={1.9} />
               <span>Refaire la série</span>
             </button>
-            <button
-              type="button"
-              onClick={onBackToModules || onExit}
-              className="mc-btn-secondary flex-1 min-w-[150px]"
-            >
-              <ArrowLeft className="h-4 w-4" strokeWidth={1.8} />
-              <span>Retour aux modules</span>
-            </button>
+            {onNewSeriesSameLesson && (session.lessonId || session.moduleId) && (
+              <button
+                type="button"
+                onClick={() => onNewSeriesSameLesson(session.lessonId, session.moduleId)}
+                className="mc-btn-secondary flex-1 sm:min-w-[170px]"
+              >
+                <span>Nouvelles questions</span>
+              </button>
+            )}
           </div>
         )}
       </main>
 
-      {/* Fixed Thumb-Zone Primary Action Bar while solving */}
+      {/* Fixed Thumb-Zone Action Bar: Pause + Finaliser */}
       {!submitted && !keyboardOpen && (
         <div
           style={{ paddingBottom: 'max(14px, env(safe-area-inset-bottom))' }}
           className="elevation-bar fixed inset-x-0 bottom-0 z-30 px-4 pt-3"
         >
-          <div className="mx-auto flex max-w-[780px] flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <p
-              dir="rtl"
-              className="text-center font-arabic text-xs font-medium text-[var(--muted)] tabular-nums sm:text-right"
+          <div className="mx-auto flex max-w-[780px] items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setConfirmKind('exit')}
+              className="inline-flex min-h-[50px] shrink-0 items-center justify-center gap-2 rounded-[14px] border border-[var(--outline)] bg-[var(--surface)] px-4 text-[14px] font-bold text-[var(--ink)] transition active:scale-[0.97]"
             >
-              جاوبتي على <strong className="font-mono-num text-[var(--ink)]">{answeredCount}</strong> من{' '}
-              <strong className="font-mono-num text-[var(--ink)]">{total}</strong>
-            </p>
+              <Pause className="h-4 w-4" strokeWidth={2.2} />
+              <span>Pause</span>
+            </button>
+
             <button
               type="button"
               onClick={requestSubmit}
-              className="mc-btn-primary w-full sm:w-auto sm:min-w-[260px]"
+              className="mc-btn-primary flex-1 min-h-[50px]"
             >
-              <Send className="h-4 w-4" strokeWidth={1.8} />
+              <Send className="h-4 w-4" strokeWidth={2} />
               <span className="tabular-nums">
-                Soumettre et corriger ({answeredCount}/{total})
+                Finaliser ({answeredCount}/{total})
               </span>
             </button>
           </div>
@@ -1270,29 +1167,15 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
 
       <ConfirmDialog
         open={confirmKind === 'exit'}
-        title={onDraftChange ? 'Mettre la série en pause ?' : 'Quitter sans enregistrer ?'}
+        title="Mettre en pause ?"
         description={
-          onDraftChange ? (
-            <p>
-              Vos {answeredCount} réponse{answeredCount > 1 ? 's' : ''} pour{' '}
-              <strong className="font-semibold text-[var(--ink)]">
-                « {session.title} »
-              </strong>{' '}
-              sont sauvegardées localement. Vous pourrez reprendre exactement où vous étiez.
-            </p>
-          ) : (
-            <p>
-              Vos {answeredCount} réponse{answeredCount > 1 ? 's' : ''} en cours pour{' '}
-              <strong className="font-semibold text-[var(--ink)]">
-                « {session.title} »
-              </strong>{' '}
-              ne seront pas enregistrées.
-            </p>
-          )
+          <p>
+            Quitter en sauvegardant votre progression ({answeredCount}/{total}) ?
+          </p>
         }
-        safeLabel="Rester ici"
-        confirmLabel={onDraftChange ? 'Sauvegarder et quitter' : 'Quitter sans enregistrer'}
-        intent={onDraftChange ? 'primary' : 'destructive'}
+        safeLabel="Non"
+        confirmLabel="Oui, sauvegarder"
+        intent="primary"
         onCancel={() => setConfirmKind(null)}
         onConfirm={() => {
           setConfirmKind(null);
@@ -1308,26 +1191,25 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
 
       <ConfirmDialog
         open={confirmKind === 'submit'}
-        title={session.isMockExam ? 'Soumettre l’examen ?' : 'Soumettre la série ?'}
+        title="Finaliser maintenant ?"
         description={
           <p>
-            Il reste {total - answeredCount} question{total - answeredCount > 1 ? 's' : ''} sans
-            réponse dans{' '}
-            <strong className="font-semibold text-[var(--ink)]">
-              « {session.title} »
-            </strong>
-            . Les réponses envoyées seront corrigées immédiatement.
+            Il vous reste{' '}
+            <strong className="font-bold text-[var(--ink)] tabular-nums">
+              {total - answeredCount}
+            </strong>{' '}
+            question{total - answeredCount > 1 ? 's' : ''} sans réponse. Voulez-vous finaliser ?
           </p>
         }
         extraAction={{
-          label: 'Aller à la première question sans réponse',
+          label: 'Voir la 1re question restante',
           onClick: () => {
             setConfirmKind(null);
             jumpToFirstUnanswered();
           },
         }}
-        safeLabel="Continuer"
-        confirmLabel={session.isMockExam ? 'Soumettre l’examen' : 'Soumettre la série'}
+        safeLabel="Non"
+        confirmLabel="Oui, finaliser"
         intent="primary"
         onCancel={() => setConfirmKind(null)}
         onConfirm={() => {

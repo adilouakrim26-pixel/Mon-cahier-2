@@ -130,6 +130,31 @@ service cloud.firestore {
         ]);
     }
 
+    function isValidSharedQuiz(data) {
+      return data.keys().hasAll([
+          'scope', 'moduleId', 'lessonIds', 'format',
+          'questionIds', 'questionCount', 'creatorUid', 'creatorName', 'visibility'
+        ])
+        && data.keys().hasOnly([
+          'scope', 'moduleId', 'moduleTitle', 'lessonId', 'lessonTitle',
+          'lessonIds', 'format', 'questionIds', 'questionCount',
+          'creatorUid', 'creatorName', 'createdAt', 'visibility'
+        ])
+        && data.scope in ['lesson', 'module_exam']
+        && data.moduleId is string && data.moduleId.size() >= 1 && data.moduleId.size() <= 128
+        && (!('moduleTitle' in data) || (data.moduleTitle is string && data.moduleTitle.size() <= 200))
+        && (!('lessonId' in data) || (data.lessonId is string && data.lessonId.size() <= 128))
+        && (!('lessonTitle' in data) || (data.lessonTitle is string && data.lessonTitle.size() <= 200))
+        && data.lessonIds is list && data.lessonIds.size() >= 1 && data.lessonIds.size() <= 80 && data.lessonIds[0] is string
+        && data.format in ['QCU', 'QCM', 'Mixte']
+        && data.questionIds is list && data.questionIds.size() >= 1 && data.questionIds.size() <= 120 && data.questionIds[0] is string
+        && data.questionCount is number && data.questionCount >= 1 && data.questionCount <= 120
+        && data.questionCount == data.questionIds.size()
+        && data.creatorUid == request.auth.uid
+        && data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 80
+        && data.visibility == 'public';
+    }
+
     // ── Public Academic Content (Read: signed-in published / Admin all; Write: Admin only) ──
     match /modules/{moduleId} {
       allow get: if isValidId(moduleId) && (isAdmin() || (isSignedIn() && isPublished(existing())));
@@ -159,6 +184,15 @@ service cloud.firestore {
       allow get: if isValidId(quizId) && (isAdmin() || (isSignedIn() && isPublished(existing())));
       allow list: if isAdmin() || (isSignedIn() && isPublished(existing()));
       allow create, update, delete: if isAdmin();
+    }
+
+    // ── Shared Peer Quiz Series (PII-free: visible to all signed-in students) ─
+    match /shared_quizzes/{quizId} {
+      allow get: if isValidId(quizId) && (isAdmin() || (isSignedIn() && existing().visibility == 'public'));
+      allow list: if isAdmin() || (isSignedIn() && existing().visibility == 'public');
+      allow create: if isValidId(quizId) && isSignedIn() && isValidSharedQuiz(incoming());
+      allow update: if false;
+      allow delete: if isValidId(quizId) && (isAdmin() || (isSignedIn() && existing().creatorUid == request.auth.uid));
     }
 
     match /exams/{examId} {

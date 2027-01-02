@@ -1,8 +1,19 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Minus, Play, Plus, Sparkles, X } from 'lucide-react';
-import type { ActiveQuizSession, CourseModule, Lesson, Question } from '../types';
-import { prioritizeQuestions, readExercisePrefs, saveExercisePrefs } from '../lib/studentState';
+import type {
+  ActiveQuizSession,
+  CourseModule,
+  Lesson,
+  Question,
+  SharedQuizRecord,
+} from '../types';
+import {
+  readExercisePrefs,
+  saveExercisePrefs,
+  selectSmartQuestions,
+} from '../lib/studentState';
+import { makeSharedQuizId } from '../lib/sharedQuizzes';
 import { formatLessonDisplayTitle } from '../lib/moduleMeta';
 import { useLanguage } from '../hooks/useLanguage';
 import { useBackHandler } from '../hooks/useBackHandler';
@@ -13,19 +24,23 @@ interface QuickLessonQuizSheetProps {
   modules: CourseModule[];
   questions: Question[];
   seenCounts?: Record<string, number>;
+  masteredIds?: Set<string>;
+  wrongIds?: Set<string>;
+  creatorName?: string;
   uid?: string;
   onClose: () => void;
+  onSharedQuizCreated?: (record: SharedQuizRecord) => void;
   onLaunch: (session: ActiveQuizSession) => void;
 }
 
 type FormatChoice = 'QCU' | 'QCM' | 'Mixte';
 
 /**
- * Clean, elevated Liquid Glass quick-quiz sheet comfortably positioned for thumb reach.
- * - Shows ONLY: Count (with quiet `/ unseen` slash), Format (QCU / QCM / Mix), and Start.
- * - No "Max" button.
- * - When the student chooses more than the remaining unseen count, celebrates their progress
- *   with a warm encouraging note explaining a few seen questions will return for review.
+ * Compact, elevated Liquid Glass sheet for creating a single-lesson series.
+ * - Thumb-friendly on iPhone/Android (centered translucent card).
+ * - Shows ONLY: Count (with quiet `/ fresh` slash — NO Max button), Format (QCU/QCM/Mixte), and Démarrer.
+ * - Uses smart sampling: new questions -> wrong/IDK -> already-correct LAST.
+ * - Automatically shares the created series into peer history (creator displayName only, no email).
  */
 export const QuickLessonQuizSheet: React.FC<QuickLessonQuizSheetProps> = ({
   open,
@@ -33,8 +48,12 @@ export const QuickLessonQuizSheet: React.FC<QuickLessonQuizSheetProps> = ({
   modules,
   questions,
   seenCounts,
+  masteredIds,
+  wrongIds,
+  creatorName = 'Étudiant',
   uid = 'anon',
   onClose,
+  onSharedQuizCreated,
   onLaunch,
 }) => {
   const { t } = useLanguage();
@@ -55,10 +74,19 @@ export const QuickLessonQuizSheet: React.FC<QuickLessonQuizSheetProps> = ({
     return lessonQuestionsAll.filter((q) => q.questionType === format);
   }, [lessonQuestionsAll, format]);
 
+  const freshCount = useMemo(() => {
+    const map = seenCounts || {};
+    const mIds = masteredIds || new Set<string>();
+    const wIds = wrongIds || new Set<string>();
+    return availableQuestions.filter((q) => !map[q.id] || wIds.has(q.id) || !mIds.has(q.id)).length;
+  }, [availableQuestions, seenCounts, masteredIds, wrongIds]);
+
   const unseenCount = useMemo(() => {
     const map = seenCounts || {};
     return availableQuestions.filter((q) => !map[q.id]).length;
   }, [availableQuestions, seenCounts]);
+
+  const displayCap = unseenCount > 0 ? unseenCount : freshCount;
 
   useEffect(() => {
     if (!open || !lesson) return;
@@ -84,10 +112,10 @@ export const QuickLessonQuizSheet: React.FC<QuickLessonQuizSheetProps> = ({
     if (availableQuestions.length === 0) {
       setCount(0);
     } else if (count < 1 || count > availableQuestions.length) {
-      const cap = unseenCount > 0 ? unseenCount : availableQuestions.length;
+      const cap = displayCap > 0 ? displayCap : availableQuestions.length;
       setCount(Math.min(10, cap));
     }
-  }, [open, availableQuestions.length, unseenCount, count]);
+  }, [open, availableQuestions.length, displayCap, count]);
 
   useEffect(() => {
     if (!open) return;
@@ -103,23 +131,53 @@ export const QuickLessonQuizSheet: React.FC<QuickLessonQuizSheetProps> = ({
   const maxAvailable = availableQuestions.length;
   const displayTitle = formatLessonDisplayTitle(lesson.title);
   const presets = [5, 10, 15, 20].filter((n) => n <= maxAvailable);
-  const exceedsUnseen = maxAvailable > 0 && count > unseenCount;
+  const exceedsFresh = maxAvailable > 0 && count > unseenCount;
 
   const handleStart = () => {
     if (maxAvailable === 0 || count < 1) return;
     const finalCount = Math.min(count, maxAvailable);
     const mod = modules.find((m) => m.id === lesson.moduleId) || null;
+    const smart = selectSmartQuestions(
+      availableQuestions,
+      seenCounts || {},
+      masteredIds || new Set<string>(),
+      wrongIds || new Set<string>(),
+      finalCount
+    );
     saveExercisePrefs(uid, { count: finalCount, format });
+
+    const sharedId = makeSharedQuizId(uid);
+    const record: SharedQuizRecord = {
+      id: sharedId,
+      scope: 'lesson',
+      moduleId: mod?.id || lesson.moduleId,
+      lessonId: lesson.id,
+      lessonIds: [lesson.id],
+      format,
+      questionIds: smart.questions.map((q) => q.id),
+      questionCount: smart.questions.length,
+      creatorUid: uid,
+      creatorName: (creatorName || 'Étudiant').trim().slice(0, 48) || 'Étudiant',
+      createdAt: Date.now(),
+      visibility: 'public',
+    };
+    if (smart.questions.length > 0 && uid !== 'anon') {
+      onSharedQuizCreated?.(record);
+    }
+
     onClose();
     onLaunch({
       id: `quick_${lesson.id}_${Date.now()}`,
-      title: lesson.title,
-      subtitle: `${format === 'Mixte' ? t.formatMix : format} · ${finalCount} Q`,
+      sharedQuizId: sharedId,
+      title: displayTitle,
+      subtitle: `${format === 'Mixte' ? t.formatMix : format} · ${smart.questions.length} Q`,
       moduleId: mod?.id || lesson.moduleId,
       lessonId: lesson.id,
+      lessonIds: [lesson.id],
       source: 'bank',
       isMockExam: false,
-      questions: prioritizeQuestions(availableQuestions, seenCounts || {}, finalCount),
+      isModuleExam: false,
+      questions: smart.questions,
       startedAtMs: Date.now(),
     });
   };
@@ -146,7 +204,9 @@ export const QuickLessonQuizSheet: React.FC<QuickLessonQuizSheetProps> = ({
               {displayTitle}
             </h2>
             <p className="mt-0.5 text-[12px] font-medium text-[var(--primary)] tabular-nums">
-              {unseenCount > 0 ? t.newQuestionsLeft(unseenCount) : t.allQuestionsSeen}
+              {unseenCount > 0
+                ? `${unseenCount} nouvelle${unseenCount > 1 ? 's' : ''} question${unseenCount > 1 ? 's' : ''} à découvrir`
+                : 'Bravo, tu as déjà exploré tout ce cours !'}
             </p>
           </div>
           <button
@@ -165,20 +225,19 @@ export const QuickLessonQuizSheet: React.FC<QuickLessonQuizSheetProps> = ({
           </p>
         ) : (
           <div className="mt-5 space-y-4">
-            {/* Organized Count Selector with subtle `/ unseen` slash */}
+            {/* Count Selector with quiet `/ unseen` slash (NO Max button) */}
             <div className="space-y-2.5">
               <span className="block text-[12px] font-semibold text-[var(--muted)]">
-                {t.questionCount}
+                Nombre de questions
               </span>
 
-              {/* Primary thumb-friendly stepper with `/ unseenCount` */}
               <div className="flex items-center justify-between gap-3 rounded-[18px] bg-black/[0.04] p-2 dark:bg-white/[0.07]">
                 <button
                   type="button"
                   onClick={() => setCount((c) => Math.max(1, c - 1))}
                   disabled={count <= 1 || maxAvailable === 0}
-                  aria-label="-"
-                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[14px] bg-white text-[var(--ink)] shadow-sm transition active:scale-90 disabled:opacity-35 dark:bg-[#0D2619]"
+                  aria-label="Moins"
+                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[14px] bg-white text-[var(--ink)] shadow-sm transition active:scale-90 disabled:opacity-35 dark:bg-[#162920]"
                 >
                   <Minus className="h-4.5 w-4.5" strokeWidth={2.2} />
                 </button>
@@ -199,14 +258,13 @@ export const QuickLessonQuizSheet: React.FC<QuickLessonQuizSheetProps> = ({
                   type="button"
                   onClick={() => setCount((c) => Math.min(maxAvailable, c + 1))}
                   disabled={count >= maxAvailable}
-                  aria-label="+"
-                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[14px] bg-white text-[var(--ink)] shadow-sm transition active:scale-90 disabled:opacity-35 dark:bg-[#0D2619]"
+                  aria-label="Plus"
+                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[14px] bg-white text-[var(--ink)] shadow-sm transition active:scale-90 disabled:opacity-35 dark:bg-[#162920]"
                 >
                   <Plus className="h-4.5 w-4.5" strokeWidth={2.2} />
                 </button>
               </div>
 
-              {/* Clean preset chips (NO Max button) */}
               {presets.length > 0 && (
                 <div className="flex items-center gap-2">
                   {presets.map((n) => {
@@ -219,7 +277,7 @@ export const QuickLessonQuizSheet: React.FC<QuickLessonQuizSheetProps> = ({
                         onClick={() => setCount(n)}
                         className={`flex h-10 flex-1 items-center justify-center rounded-[13px] font-mono-num text-[13px] font-bold tabular-nums transition active:scale-95 ${
                           active
-                            ? 'bg-[var(--primary)] text-white shadow-sm dark:text-[#06160E]'
+                            ? 'bg-[var(--primary)] text-white shadow-sm dark:text-[#081A10]'
                             : beyondUnseen
                             ? 'border border-dashed border-[var(--primary)]/35 bg-[var(--primary-soft)]/50 text-[var(--primary)]'
                             : 'bg-black/[0.05] text-[var(--ink)] hover:bg-black/[0.08] dark:bg-white/10'
@@ -232,20 +290,21 @@ export const QuickLessonQuizSheet: React.FC<QuickLessonQuizSheetProps> = ({
                 </div>
               )}
 
-              {/* Warm encouraging message when chosen count exceeds remaining unseen questions */}
-              {exceedsUnseen && (
+              {exceedsFresh && (
                 <div className="flex items-start gap-2 rounded-[14px] border border-[var(--primary)]/20 bg-[var(--primary-soft)]/85 px-3 py-2 text-[12px] font-medium leading-snug text-[var(--primary)]">
                   <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={2.2} />
-                  <span>{t.repeatQuestionsEncouragement}</span>
+                  <span>
+                    Beau travail ! Quelques questions déjà vues (surtout tes erreurs) reviendront pour consolider.
+                  </span>
                 </div>
               )}
             </div>
 
-            {/* Format + Start Row */}
+            {/* Format + Démarrer Row */}
             <div className="flex items-end gap-2.5 pt-0.5">
               <div className="min-w-0 flex-1">
                 <span className="mb-1.5 block text-[12px] font-semibold text-[var(--muted)]">
-                  {t.questionFormat}
+                  Format
                 </span>
                 <div className="grid grid-cols-3 gap-1 rounded-[15px] bg-black/[0.05] p-1 dark:bg-white/10">
                   {(['QCU', 'QCM', 'Mixte'] as FormatChoice[]).map((opt) => {
@@ -262,11 +321,11 @@ export const QuickLessonQuizSheet: React.FC<QuickLessonQuizSheetProps> = ({
                         onClick={() => setFormat(opt)}
                         className={`min-h-[44px] rounded-[11px] px-1 text-xs font-bold transition active:scale-95 disabled:opacity-35 whitespace-nowrap ${
                           active
-                            ? 'bg-white text-[var(--ink)] shadow-sm dark:bg-[#0D2619] dark:text-[#ECFDF3]'
+                            ? 'bg-white text-[var(--ink)] shadow-sm dark:bg-[#162920] dark:text-[#ECFDF3]'
                             : 'text-[var(--muted)] hover:text-[var(--ink)]'
                         }`}
                       >
-                        {opt === 'Mixte' ? t.formatMix : opt}
+                        {opt === 'Mixte' ? 'Mixte' : opt}
                       </button>
                     );
                   })}
@@ -280,7 +339,7 @@ export const QuickLessonQuizSheet: React.FC<QuickLessonQuizSheetProps> = ({
                 className="inline-flex h-[52px] shrink-0 items-center justify-center gap-1.5 rounded-[15px] bg-gradient-to-br from-[#15803D] to-[#0B4D25] px-5 text-sm font-bold text-white shadow-[0_10px_24px_rgba(21,128,61,0.30)] transition hover:opacity-95 active:scale-[0.94] disabled:opacity-40 whitespace-nowrap"
               >
                 <Play className="h-4 w-4 fill-current" strokeWidth={1.8} />
-                <span>{t.start}</span>
+                <span>Démarrer</span>
               </button>
             </div>
           </div>

@@ -23,6 +23,7 @@ import type { User } from 'firebase/auth';
 import { db, handleFirestoreError, OperationType } from './firebase';
 import { clearQuotaBackoff, setQuotaBackoff } from './localCache';
 import { formatCleanExplanation } from './questionQuality';
+import { DEFAULT_TRACK, normalizeTrack } from './tracks';
 import {
   computeInitials,
   safeNumberArray,
@@ -398,7 +399,7 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
         displayName,
         initials,
         email,
-        track: 'IPS1',
+        track: DEFAULT_TRACK,
         completedLessonIds: [],
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -413,7 +414,7 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
       displayName: safeText(data.displayName, displayName),
       initials: safeText(data.initials, initials),
       email: safeText(data.email, email),
-      track: safeText(data.track, 'IPS1'),
+      track: normalizeTrack(safeText(data.track, DEFAULT_TRACK)),
       completedLessonIds: safeStringArray(data.completedLessonIds),
       createdAt: data.createdAt,
       updatedAt: data.updatedAt,
@@ -445,7 +446,7 @@ export async function updateUserProfileDetails(
   updates: { displayName: string; track: string; email?: string }
 ): Promise<{ displayName: string; initials: string; track: string }> {
   const cleanName = safeText(updates.displayName, 'Étudiant UM6SS').slice(0, 60);
-  const cleanTrack = safeText(updates.track, 'IPS1').slice(0, 24);
+  const cleanTrack = normalizeTrack(updates.track).slice(0, 24);
   const initials = computeInitials(cleanName, updates.email);
   const path = `users/${uid}`;
   try {

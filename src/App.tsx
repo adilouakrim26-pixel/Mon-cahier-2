@@ -91,6 +91,7 @@ import {
   readDarijaLabelsEnabled,
   readDismissedReviewsToday,
   readExercisePrefs,
+  readMasteredQuestionIds,
   readMistakes,
   readOnboardingSeen,
   readPendingSync,
@@ -104,10 +105,12 @@ import {
   saveDarijaLabelsEnabled,
   saveLessonPageProgress,
   saveReaderPrefs,
+  selectSmartQuestions,
   setPendingSync,
   togglePageBookmark,
   togglePinnedModuleId,
   toggleQuestionBookmark,
+  updateMasteredQuestionsFromOutcomes,
   type ActiveQuizDraft,
   type BookmarkEntry,
   type LessonPageProgress,
@@ -115,6 +118,14 @@ import {
   type ReaderPrefs,
   type RecentItem,
 } from './lib/studentState';
+import {
+  createSharedQuiz,
+  deleteSharedQuiz,
+  fetchSharedQuizzes,
+  getCachedSharedQuizzes,
+  makeSharedQuizId,
+} from './lib/sharedQuizzes';
+import { DEFAULT_TRACK, normalizeTrack } from './lib/tracks';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { useBackHandler } from './hooks/useBackHandler';
@@ -138,6 +149,7 @@ import type {
   NavTab,
   Question,
   QuizDef,
+  SharedQuizRecord,
   UserProfile,
 } from './types';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -291,6 +303,10 @@ function MonCahierApp() {
   const [lessonPages, setLessonPages] = useState<Record<string, LessonPageProgress>>({});
   const [readerPrefs, setReaderPrefs] = useState<ReaderPrefs>(() => readReaderPrefs('anon'));
   const [mistakes, setMistakes] = useState<Record<string, MistakeEntry>>({});
+  const [masteredIds, setMasteredIds] = useState<Set<string>>(() => new Set());
+  const [sharedQuizzes, setSharedQuizzes] = useState<SharedQuizRecord[]>(() =>
+    getCachedSharedQuizzes()
+  );
   const [seenCounts, setSeenCounts] = useState<Record<string, number>>({});
   const [recentItems, setRecentItems] = useState<RecentItem[]>([]);
   const [pinnedModuleIds, setPinnedModuleIds] = useState<string[]>([]);
@@ -335,6 +351,7 @@ function MonCahierApp() {
       setActiveDraftSeed(null);
       setLessonPages({});
       setMistakes({});
+      setMasteredIds(new Set());
       setSeenCounts({});
       setRecentItems([]);
       setPinnedModuleIds([]);
@@ -350,6 +367,7 @@ function MonCahierApp() {
     setLessonPages(readAllLessonPageProgress(uid));
     setReaderPrefs(readReaderPrefs(uid));
     setMistakes(readMistakes(uid));
+    setMasteredIds(new Set(readMasteredQuestionIds(uid)));
     setSeenCounts(readSeenQuestionCounts(uid));
     setRecentItems(readRecentItems(uid));
     setPinnedModuleIds(readPinnedModuleIds(uid));
@@ -941,6 +959,38 @@ function MonCahierApp() {
     void loadStudyData(user, false);
   }, [authReady, user, loadStudyData]);
 
+  // Background fetch of peer-shared quizzes (never blocks offline hydration)
+  useEffect(() => {
+    if (!authReady || !user || !isOnline) return;
+    let cancelled = false;
+    fetchSharedQuizzes()
+      .then((rows) => {
+        if (!cancelled) setSharedQuizzes(rows);
+      })
+      .catch(() => {
+        // Silent offline fallback: local cache stays intact
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, user, isOnline]);
+
+  const wrongQuestionIds = useMemo(() => new Set(Object.keys(mistakes)), [mistakes]);
+
+  const handleSharedQuizCreated = useCallback((record: SharedQuizRecord) => {
+    setSharedQuizzes((prev) => [record, ...prev.filter((item) => item.id !== record.id)]);
+    void createSharedQuiz(record).catch(() => {
+      // Kept optimistically in local cache
+    });
+  }, []);
+
+  const handleDeleteSharedQuiz = useCallback((quizId: string) => {
+    setSharedQuizzes((prev) => prev.filter((item) => item.id !== quizId));
+    void deleteSharedQuiz(quizId).catch(() => {
+      // Already removed locally; server rules guard actual deletion
+    });
+  }, []);
+
   // Flush queued offline mutations automatically on reconnect / startup (exponential backoff)
   const runQueueFlush = useCallback(
     async (uid: string, force = false) => {
@@ -1129,7 +1179,7 @@ function MonCahierApp() {
     if (!user) return;
     try {
       const payload = {
-        app: 'Mon Cahier IPS1',
+        app: 'Fermli',
         exportedAt: new Date().toISOString(),
         profile: profile
           ? {
@@ -1850,7 +1900,7 @@ function MonCahierApp() {
       personalPrefs.setAvatarId(updates.avatarId);
 
       const cleanName = updates.displayName.trim().slice(0, 60) || profile.displayName;
-      const cleanTrack = updates.track.trim().slice(0, 24) || 'IPS1';
+      const cleanTrack = normalizeTrack(updates.track.trim().slice(0, 24) || DEFAULT_TRACK);
       const nextLocal: UserProfile = {
         ...profile,
         displayName: cleanName,
@@ -2072,7 +2122,9 @@ function MonCahierApp() {
             outcomes,
             isMistakeReview: Boolean(activeSession.isMistakeReview),
           });
+          const nextMastered = new Set(updateMasteredQuestionsFromOutcomes(user.uid, outcomes));
           setMistakes(nextMistakes);
+          setMasteredIds(nextMastered);
           clearActiveQuizDraft(user.uid);
           setActiveQuizDraft(null);
           setActiveDraftSeed(null);
@@ -2093,12 +2145,18 @@ function MonCahierApp() {
         }}
         onNewSeriesSameLesson={(lessonId, moduleId) => {
           const pool = lessonId
-            ? questions.filter((q) => q.lessonId === lessonId)
+            ? questions.filter((q) => q.lessonId === lessonId && q.options.length >= 2 && q.correctIndices.length >= 1)
             : moduleId
-            ? questions.filter((q) => q.moduleId === moduleId)
-            : questions;
-          const selected = prioritizeQuestions(pool, seenCounts, Math.min(20, pool.length));
-          if (selected.length === 0) {
+            ? questions.filter((q) => q.moduleId === moduleId && q.options.length >= 2 && q.correctIndices.length >= 1)
+            : questions.filter((q) => q.options.length >= 2 && q.correctIndices.length >= 1);
+          const smart = selectSmartQuestions(
+            pool,
+            seenCounts,
+            masteredIds,
+            wrongQuestionIds,
+            Math.min(20, pool.length)
+          );
+          if (smart.questions.length === 0) {
             setActiveSession(null);
             openQuizBuilder({ moduleId, lessonId });
             return;
@@ -2109,15 +2167,42 @@ function MonCahierApp() {
           const modTitle = moduleId
             ? modules.find((m) => m.id === moduleId)?.title
             : undefined;
+          const sharedId = makeSharedQuizId(user.uid);
+          if (user && (lessonId || moduleId)) {
+            const derivedLessonIds = lessonId
+              ? [lessonId]
+              : Array.from(
+                  new Set(
+                    smart.questions
+                      .map((q) => q.lessonId)
+                      .filter((id): id is string => Boolean(id))
+                  )
+                );
+            handleSharedQuizCreated({
+              id: sharedId,
+              scope: lessonId ? 'lesson' : 'module_exam',
+              moduleId: moduleId || lessons.find((l) => l.id === lessonId)?.moduleId || 'general',
+              lessonId: lessonId || undefined,
+              lessonIds: derivedLessonIds.length > 0 ? derivedLessonIds : [moduleId || 'general'],
+              format: 'Mixte',
+              questionIds: smart.questions.map((q) => q.id),
+              questionCount: smart.questions.length,
+              creatorUid: user.uid,
+              creatorName: profile?.displayName || user.displayName || 'Étudiant',
+              createdAt: Date.now(),
+              visibility: 'public',
+            });
+          }
           handleStartSession({
             id: `new_series_${Date.now()}`,
+            sharedQuizId: sharedId,
             title: lessonTitle || modTitle || 'Nouvelle série',
             subtitle: modTitle,
             moduleId,
             lessonId,
             source: 'bank',
             isMockExam: false,
-            questions: selected,
+            questions: smart.questions,
             startedAtMs: Date.now(),
           });
         }}
@@ -2435,13 +2520,12 @@ function MonCahierApp() {
             quizzes={quizzes}
             exams={exams}
             attempts={attempts}
+            sharedQuizzes={sharedQuizzes}
+            seenCounts={seenCounts}
             isAdmin={adminAccess}
-            recentItems={recentItems}
-            mistakeCount={mistakeCount}
-            onSelectSearchTarget={handleSelectSearchTarget}
-            onReviewMistakes={handleReviewMistakes}
-            onQuickReview={handleQuickReview}
             onOpenBuilder={openQuizBuilder}
+            onOpenQuickQuiz={(lesson) => setQuickQuizLesson(lesson)}
+            onDeleteSharedQuiz={handleDeleteSharedQuiz}
             onStartSession={(session) => handleStartSession(session)}
           />
         ) : activeTab === 'polycops' ? (
@@ -2485,29 +2569,37 @@ function MonCahierApp() {
         ) : null}
       </NavigationShell>
 
-      {/* Compact Liquid Glass Quiz Builder Sheet */}
+      {/* Compact Liquid Glass Examen Module Creator Sheet */}
       <QuizBuilderSheet
         open={builderOpen}
         onClose={() => setBuilderOpen(false)}
         uid={user.uid}
+        creatorName={profile?.displayName || user.displayName || 'Étudiant'}
         modules={modules}
         lessons={lessons}
         questions={questions}
         seenCounts={seenCounts}
+        masteredIds={masteredIds}
+        wrongIds={wrongQuestionIds}
         initialLessonId={builderLessonId}
         initialModuleId={builderModuleId}
+        onSharedQuizCreated={handleSharedQuizCreated}
         onLaunch={(session) => handleStartSession(session)}
       />
 
-      {/* Minimal Liquid Glass Quick Quiz Launch Sheet (from inside a lesson) */}
+      {/* Minimal Liquid Glass Single-Lesson Quiz Creator Sheet */}
       <QuickLessonQuizSheet
         open={Boolean(quickQuizLesson)}
         lesson={quickQuizLesson}
         modules={modules}
         questions={questions}
         seenCounts={seenCounts}
+        masteredIds={masteredIds}
+        wrongIds={wrongQuestionIds}
+        creatorName={profile?.displayName || user.displayName || 'Étudiant'}
         uid={user.uid}
         onClose={() => setQuickQuizLesson(null)}
+        onSharedQuizCreated={handleSharedQuizCreated}
         onLaunch={(session) => handleStartSession(session)}
       />
 

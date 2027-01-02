@@ -27,6 +27,7 @@ import {
 import { useLanguage } from '../hooks/useLanguage';
 import type { AppLang } from '../lib/i18n';
 import type { AttemptRecord, Lesson, Question, UserProfile } from '../types';
+import { DEFAULT_TRACK, normalizeTrack, TRACK_OPTIONS } from '../lib/tracks';
 import {
   readStudyReminderPrefs,
   requestReminderPermission,
@@ -116,7 +117,6 @@ interface SettingsSheetProps {
   };
 }
 
-const TRACK_OPTIONS = ['IPS1', 'IPS2', 'Médecine'];
 
 interface IOSSwitchProps {
   checked: boolean;
@@ -217,7 +217,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
 
   // Profile sub-screen draft state
   const [draftName, setDraftName] = useState('');
-  const [draftTrack, setDraftTrack] = useState('IPS1');
+  const [draftTrack, setDraftTrack] = useState(DEFAULT_TRACK);
   const [draftAvatar, setDraftAvatar] = useState<AvatarPresetId>(avatarId);
   const [savingProfile, setSavingProfile] = useState(false);
   const [justSavedProfile, setJustSavedProfile] = useState(false);
@@ -236,7 +236,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
     }
     setSubView(initialSubView);
     setDraftName(profile?.displayName || '');
-    setDraftTrack(profile?.track || 'IPS1');
+    setDraftTrack(normalizeTrack(profile?.track));
     setDraftAvatar(avatarId);
   }, [open, initialSubView, profile?.displayName, profile?.track, avatarId]);
 
@@ -377,7 +377,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
   const openProfileSubView = () => {
     if (!onUpdateProfile) return;
     setDraftName(profile?.displayName || '');
-    setDraftTrack(profile?.track || 'IPS1');
+    setDraftTrack(normalizeTrack(profile?.track));
     setDraftAvatar(avatarId);
     hasReturnedFromSubRef.current = false;
     setSubView('profile');
@@ -539,15 +539,15 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                     <span className="mb-2 block text-[11px] font-semibold uppercase tracking-wide text-[var(--subtle)]">
                       Filière
                     </span>
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-2 gap-2">
                       {TRACK_OPTIONS.map((opt) => (
                         <button
                           key={opt}
                           type="button"
                           onClick={() => setDraftTrack(opt)}
-                          className={`min-h-[40px] rounded-[11px] border text-xs font-semibold transition active:scale-[0.98] ${
+                          className={`min-h-[44px] rounded-[12px] border px-2.5 text-center text-[11.5px] font-bold leading-tight transition active:scale-[0.98] ${
                             draftTrack === opt
-                              ? 'border-[var(--profil)] bg-[var(--profil)] text-white dark:text-[#140F11]'
+                              ? 'border-[var(--profil)] bg-[var(--profil)] text-white dark:text-[#081A10]'
                               : 'border-[var(--outline)] bg-[var(--bg)] text-[var(--muted)] hover:border-[var(--profil)]/50'
                           }`}
                         >
@@ -682,7 +682,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                       {profile?.email || 'Compte étudiant'}
                     </p>
                     <p className="mt-0.5 text-[11.5px] font-medium text-[var(--profil)]">
-                      Filière {profile?.track || 'IPS1'} · Profil & Nom
+                      {normalizeTrack(profile?.track)} · Profil & Nom
                     </p>
                   </div>
                   {onUpdateProfile && (
@@ -1505,7 +1505,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
               </p>
 
               <p className="pt-0.5 text-center text-[11px] font-medium text-[var(--subtle)]">
-                Mon Cahier IPS1 · Version {APP_VERSION_NAME}
+                Fermli · Version {APP_VERSION_NAME}
               </p>
             </div>
           )}

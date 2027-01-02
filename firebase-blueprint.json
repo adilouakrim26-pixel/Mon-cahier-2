@@ -183,6 +183,26 @@
         "status": { "type": "string", "enum": ["open", "resolved"] }
       },
       "required": ["questionId", "reason", "reporterUid", "status"]
+    },
+    "SharedQuiz": {
+      "title": "Shared Student Quiz Series",
+      "description": "PII-free quiz series created by a student for a lesson or module exam so classmates can launch the exact same set.",
+      "type": "object",
+      "properties": {
+        "scope": { "type": "string", "enum": ["lesson", "module_exam"] },
+        "moduleId": { "type": "string", "maxLength": 128 },
+        "moduleTitle": { "type": "string", "maxLength": 200 },
+        "lessonId": { "type": "string", "maxLength": 128 },
+        "lessonTitle": { "type": "string", "maxLength": 200 },
+        "lessonIds": { "type": "array" },
+        "format": { "type": "string", "enum": ["QCU", "QCM", "Mixte"] },
+        "questionIds": { "type": "array" },
+        "questionCount": { "type": "number" },
+        "creatorUid": { "type": "string", "maxLength": 128 },
+        "creatorName": { "type": "string", "maxLength": 80 },
+        "visibility": { "type": "string", "enum": ["public"] }
+      },
+      "required": ["scope", "moduleId", "lessonIds", "format", "questionIds", "questionCount", "creatorUid", "creatorName", "visibility"]
     }
   },
   "firestore": {
@@ -191,6 +211,7 @@
     "/lessons/{lessonId}/chunks/{chunkId}": { "schema": { "$ref": "#/entities/LessonChunk" }, "description": "PDF chunks" },
     "/questions/{questionId}": { "schema": { "$ref": "#/entities/Question" }, "description": "Question bank" },
     "/quizzes/{quizId}": { "schema": { "$ref": "#/entities/Quiz" }, "description": "Prebuilt quiz series" },
+    "/shared_quizzes/{quizId}": { "schema": { "$ref": "#/entities/SharedQuiz" }, "description": "Student-created shared lesson and module exam series (PII-free)" },
     "/exams/{examId}": { "schema": { "$ref": "#/entities/Exam" }, "description": "Mock exams" },
     "/app_config/{configId}": { "schema": "object", "description": "Sync version, update notice, and admin backup metadata" },
     "/users/{userId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "Private student profiles" },

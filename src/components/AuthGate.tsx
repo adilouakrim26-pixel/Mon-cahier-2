@@ -64,7 +64,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
           Fermli
         </span>
         <span className="font-condensed text-[11.5px] font-bold tracking-[0.16em] text-[#456452] uppercase">
-          IPS1 · UM6SS
+          Filières paramédicales · UM6SS
         </span>
       </header>
 
