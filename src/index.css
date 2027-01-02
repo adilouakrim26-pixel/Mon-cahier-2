@@ -759,20 +759,48 @@ html.reduce-motion .mc-install-drop {
   to { transform: scale(1); opacity: 1; }
 }
 
+@keyframes mcSplashLine {
+  from { opacity: 0; transform: translateY(7px); letter-spacing: 0.08em; }
+  to { opacity: 1; transform: translateY(0); letter-spacing: 0.02em; }
+}
+@keyframes mcSplashUnderline {
+  0% { transform: scaleX(0); opacity: 0; }
+  65% { transform: scaleX(1); opacity: 0.9; }
+  100% { transform: scaleX(1); opacity: 0.55; }
+}
+@keyframes mcSplashBadgePulse {
+  0% { transform: scale(1.06); }
+  55% { transform: scale(0.985); }
+  100% { transform: scale(1); }
+}
+
 .mc-f-stroke {
   stroke-dasharray: 110;
   stroke-dashoffset: 0;
-  animation: mcFDraw 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: mcFDraw 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .mc-f-cross {
   stroke-dasharray: 36;
   stroke-dashoffset: 0;
-  animation: mcFCrossDraw 360ms cubic-bezier(0.22, 1, 0.36, 1) 260ms both;
+  animation: mcFCrossDraw 260ms cubic-bezier(0.22, 1, 0.36, 1) 170ms both;
 }
 .mc-f-dot {
   transform-box: fill-box;
   transform-origin: center;
-  animation: mcFDotPop 260ms cubic-bezier(0.34, 1.56, 0.64, 1) 360ms both;
+  animation: mcFDotPop 220ms cubic-bezier(0.34, 1.56, 0.64, 1) 240ms both;
+}
+.mc-splash-badge-settle {
+  animation: mcSplashBadgePulse 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.mc-splash-line-1 {
+  animation: mcSplashLine 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.mc-splash-line-2 {
+  animation: mcSplashLine 520ms cubic-bezier(0.22, 1, 0.36, 1) 90ms both;
+}
+.mc-splash-underline {
+  transform-origin: left center;
+  animation: mcSplashUnderline 580ms cubic-bezier(0.22, 1, 0.36, 1) 120ms both;
 }
 
 /* True frosted Liquid Glass surfaces (strictly for floating controls & quick sheet) */

@@ -188,14 +188,6 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
     }
   }, [modules, lessonCounts]);
 
-  const totalCompleted = useMemo(
-    () => lessons.filter((l) => completedLessonIds.has(l.id)).length,
-    [lessons, completedLessonIds]
-  );
-
-  const overallPercent =
-    lessons.length > 0 ? Math.round((totalCompleted / lessons.length) * 100) : 0;
-
   const trimmedQuery = query.trim().toLowerCase();
   const filterActive = Boolean(trimmedQuery);
   const pinnedSet = useMemo(() => new Set(pinnedModuleIds), [pinnedModuleIds]);
@@ -410,7 +402,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
               {t.welcomeSubtitle}
             </p>
             <p className="mt-2.5 text-[12px] font-medium text-[#BBF7D0] tabular-nums">
-              {t.modulesSummary(modules.length, totalCompleted, lessons.length, overallPercent)}
+              {t.modulesSummary(modules.length, lessons.length)}
             </p>
           </div>
 
@@ -589,7 +581,6 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-3.5 lg:grid-cols-4">
             {filteredModules.map((mod, idx) => {
               const counts = lessonCounts.get(mod.id) || { total: 0, done: 0 };
-              const pct = counts.total > 0 ? Math.round((counts.done / counts.total) * 100) : 0;
               const isModuleComplete = counts.total > 0 && counts.done === counts.total;
               const animateMilestone = justCompletedModuleId === mod.id;
               const dragProps = getItemProps(mod.id, idx);
@@ -627,6 +618,22 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                         }}
                         className="pointer-events-none absolute inset-0"
                       />
+
+                      {/* Subtle oversized decorative illustration motif for visual depth */}
+                      <div
+                        aria-hidden="true"
+                        className={`pointer-events-none absolute ${
+                          isWide ? '-bottom-4 end-3' : '-bottom-3 -end-2'
+                        }`}
+                      >
+                        <ModuleArtwork
+                          artworkKey={mod.artworkKey}
+                          code={mod.code}
+                          title={mod.title}
+                          size={isWide ? 'lg' : 'md'}
+                          variant="watermark"
+                        />
+                      </div>
 
                       <div className="relative flex items-start justify-between gap-2">
                         <button
@@ -689,7 +696,9 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                             <div className="flex items-center gap-1.5">
                               <h2
                                 style={{ color: tone.accent }}
-                                className="font-condensed text-[22px] font-extrabold leading-none tracking-tight"
+                                className={`font-condensed font-extrabold leading-none tracking-tight ${
+                                  abbr.length >= 7 ? 'text-[19px] sm:text-[21px]' : 'text-[22px]'
+                                }`}
                               >
                                 {abbr}
                               </h2>
@@ -707,35 +716,26 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                         )}
 
                         <div
-                          className={`flex items-center justify-between gap-2 text-[11.5px] font-medium text-[var(--subtle)] tabular-nums ${
-                            isWide ? 'mt-0' : 'mt-3'
+                          className={`flex items-center justify-between gap-2 text-[12px] font-medium text-[var(--muted)] tabular-nums ${
+                            isWide ? 'mt-0' : 'mt-3.5'
                           }`}
                         >
-                          <span>
+                          <span className="inline-flex items-center gap-1.5">
                             {t.coursesCount(counts.total)}
                             {isModuleComplete && (
-                              <span className="ms-1.5 inline-flex items-center gap-0.5 font-semibold text-[var(--success)]">
+                              <span className="inline-flex items-center gap-0.5 font-semibold text-[var(--success)]">
                                 · <MilestoneFlagIcon size={11} animate={animateMilestone} />{' '}
                                 {t.completedLabel}
                               </span>
                             )}
                           </span>
                           <span
-                            style={{ color: isModuleComplete ? 'var(--success)' : tone.accent }}
-                            className="font-mono-num text-[11px] font-bold"
+                            style={{ color: tone.accent, backgroundColor: tone.soft }}
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-full transition-transform duration-200 group-hover:translate-x-0.5 rtl:group-hover:-translate-x-0.5"
+                            aria-hidden="true"
                           >
-                            {pct}%
+                            <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" strokeWidth={2.2} />
                           </span>
-                        </div>
-
-                        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-variant)]">
-                          <div
-                            className="h-full rounded-full transition-all duration-300"
-                            style={{
-                              width: `${pct}%`,
-                              backgroundColor: isModuleComplete ? 'var(--success)' : tone.accent,
-                            }}
-                          />
                         </div>
                       </button>
                     </>

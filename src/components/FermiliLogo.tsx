@@ -66,10 +66,10 @@ interface FermiliSplashMorphProps {
 }
 
 /**
- * Professional launch animation:
- * 1) Ornate emerald/white 'f' draws onto a luminous deep-forest & white stage.
- * 2) Smoothly slides & morphs into the full tagline ("Fermli · Ton cahier infirmier").
- * 3) Fades out cleanly to reveal the app. Tap anywhere to skip immediately.
+ * Crisp, brief launch animation (~1.5s total so it never drags):
+ * 1) Ornate emerald/white 'f' draws onto a luminous deep-forest stage.
+ * 2) Smoothly morphs open to reveal "NAJA7 INCHALLAH / AWDA FRAMLIYA" with gentle motion.
+ * 3) Fades out cleanly into the app. Tap anywhere to skip immediately.
  */
 export const FermiliSplashMorph: React.FC<FermiliSplashMorphProps> = ({
   onDone,
@@ -85,13 +85,13 @@ export const FermiliSplashMorph: React.FC<FermiliSplashMorphProps> = ({
         window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
     if (prefersReduced) {
-      const quick = window.setTimeout(onDone, 320);
+      const quick = window.setTimeout(onDone, 280);
       return () => window.clearTimeout(quick);
     }
 
-    const tMorph = window.setTimeout(() => setPhase('morph'), 620);
-    const tExit = window.setTimeout(() => setPhase('exit'), 1750);
-    const tDone = window.setTimeout(onDone, 2220);
+    const tMorph = window.setTimeout(() => setPhase('morph'), 360);
+    const tExit = window.setTimeout(() => setPhase('exit'), 1180);
+    const tDone = window.setTimeout(onDone, 1520);
 
     return () => {
       window.clearTimeout(tMorph);
@@ -105,29 +105,32 @@ export const FermiliSplashMorph: React.FC<FermiliSplashMorphProps> = ({
       type="button"
       onClick={onDone}
       aria-label={t.skipIntro}
-      className={`fixed inset-0 z-[200] flex flex-col items-center justify-center overflow-hidden bg-gradient-to-br from-[#062616] via-[#0B4D25] to-[#126634] px-6 text-white transition-opacity duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+      className={`fixed inset-0 z-[200] flex flex-col items-center justify-center overflow-hidden bg-gradient-to-br from-[#062616] via-[#0B4D25] to-[#126634] px-5 text-white transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
         phase === 'exit' ? 'pointer-events-none opacity-0' : 'opacity-100'
       }`}
     >
-      {/* Subtle luminous white-emerald radial aura (pure white & green per request) */}
+      {/* Subtle luminous white-emerald radial aura (pure white & green) */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute h-[420px] w-[420px] rounded-full bg-[radial-gradient(circle,rgba(255,255,255,0.16)_0%,rgba(74,222,128,0.12)_42%,transparent_72%)] blur-2xl"
+        className={`pointer-events-none absolute h-[380px] w-[380px] rounded-full bg-[radial-gradient(circle,rgba(255,255,255,0.18)_0%,rgba(74,222,128,0.13)_42%,transparent_72%)] blur-2xl transition-transform duration-700 ease-out ${
+          phase === 'draw' ? 'scale-90 opacity-80' : 'scale-110 opacity-100'
+        }`}
       />
 
-      <div className="relative flex flex-col items-center">
+      <div className="relative flex max-w-full flex-col items-center">
         <div
-          className={`flex items-center transition-all duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-            phase === 'draw' ? 'gap-0' : 'gap-4'
+          dir="ltr"
+          className={`flex max-w-full items-center transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            phase === 'draw' ? 'gap-0' : 'gap-3.5 sm:gap-4'
           }`}
         >
-          {/* Ornate calligraphic 'f' drawing in */}
+          {/* Ornate calligraphic 'f' drawing in (matches app icon style) */}
           <div
-            className={`relative flex h-20 w-20 shrink-0 items-center justify-center rounded-[24px] border border-white/25 bg-white/10 shadow-[0_18px_46px_rgba(0,0,0,0.28)] backdrop-blur-md transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-              phase === 'draw' ? 'scale-110' : 'scale-100'
+            className={`relative flex h-[68px] w-[68px] shrink-0 items-center justify-center rounded-[21px] border border-white/25 bg-white/10 shadow-[0_16px_42px_rgba(0,0,0,0.28)] backdrop-blur-md transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] sm:h-[76px] sm:w-[76px] ${
+              phase === 'draw' ? 'scale-110' : 'mc-splash-badge-settle scale-100'
             }`}
           >
-            <svg width="52" height="52" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+            <svg width="46" height="46" viewBox="0 0 48 48" fill="none" aria-hidden="true">
               <path
                 d="M31.5 11.5C30.2 8.8 27.6 7.5 25 8.1C21.3 8.9 19.6 12.6 19.2 17.5L17.4 33.8C16.9 38.4 15.1 40.9 12.4 40.6C10.9 40.4 9.8 39.2 10.1 37.8"
                 stroke="#FFFFFF"
@@ -138,7 +141,7 @@ export const FermiliSplashMorph: React.FC<FermiliSplashMorphProps> = ({
               />
               <path
                 d="M12.8 21.8C16.5 20.6 21.8 20.4 26.8 21.4C28.8 21.8 30.2 21.2 31.2 20.1"
-                stroke="#A7F3D0"
+                stroke="#D1FAE5"
                 strokeWidth="2.8"
                 strokeLinecap="round"
                 className="mc-f-cross"
@@ -147,20 +150,34 @@ export const FermiliSplashMorph: React.FC<FermiliSplashMorphProps> = ({
             </svg>
           </div>
 
-          {/* Morph-revealed wordmark + tagline */}
+          {/* Morph-revealed celebratory phrase with gentle rise & mint underline */}
           <div
-            className={`overflow-hidden text-start transition-all duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            className={`overflow-hidden text-left transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
               phase === 'draw'
-                ? 'max-w-0 -translate-x-3 opacity-0'
-                : 'max-w-[260px] translate-x-0 opacity-100'
+                ? 'max-w-0 -translate-x-2 opacity-0'
+                : 'max-w-[270px] translate-x-0 opacity-100 sm:max-w-[340px]'
             }`}
           >
-            <p className="font-editorial text-[34px] font-bold leading-none tracking-tight text-white whitespace-nowrap">
-              {t.brandName}
+            <p
+              className={`font-condensed text-[23px] font-extrabold leading-[1.02] tracking-wide text-white whitespace-nowrap sm:text-[28px] ${
+                phase !== 'draw' ? 'mc-splash-line-1' : ''
+              }`}
+            >
+              NAJA7 INCHALLAH
             </p>
-            <p className="mt-1.5 text-[13px] font-medium text-[#D1FAE5] whitespace-nowrap">
-              {t.brandTagline}
+            <p
+              className={`mt-0.5 font-condensed text-[19px] font-bold leading-[1.05] tracking-[0.06em] text-[#D1FAE5] whitespace-nowrap sm:text-[22px] ${
+                phase !== 'draw' ? 'mc-splash-line-2' : ''
+              }`}
+            >
+              AWDA FRAMLIYA
             </p>
+            <div
+              aria-hidden="true"
+              className={`mt-1.5 h-[2px] w-full rounded-full bg-gradient-to-r from-[#D1FAE5] via-white/90 to-transparent ${
+                phase !== 'draw' ? 'mc-splash-underline' : 'opacity-0'
+              }`}
+            />
           </div>
         </div>
       </div>

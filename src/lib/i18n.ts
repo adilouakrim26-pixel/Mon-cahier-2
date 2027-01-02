@@ -69,7 +69,7 @@ export interface TranslationStrings {
   langEn: string;
   coursesCount: (n: number) => string;
   completedLabel: string;
-  modulesSummary: (mods: number, done: number, total: number, pct: number) => string;
+  modulesSummary: (mods: number, total: number) => string;
   noModulesTitle: string;
   noModulesSearch: string;
   noS2Title: string;
@@ -128,7 +128,7 @@ const FR: TranslationStrings = {
   langEn: 'English',
   coursesCount: (n) => `${n} cours`,
   completedLabel: 'Terminé',
-  modulesSummary: (mods, done, total, pct) => `${mods} modules · ${done}/${total} lus · ${pct}%`,
+  modulesSummary: (mods, total) => `${mods} modules · ${total} cours`,
   noModulesTitle: 'Aucun module disponible.',
   noModulesSearch: 'Essayez un autre mot-clé ou abréviation.',
   noS2Title: 'Semestre 2 bientôt disponible',
@@ -187,7 +187,7 @@ const AR: TranslationStrings = {
   langEn: 'English',
   coursesCount: (n) => `${n} دروس`,
   completedLabel: 'مكتمل',
-  modulesSummary: (mods, done, total, pct) => `${mods} موديلات · ${done}/${total} مقروء · ${pct}%`,
+  modulesSummary: (mods, total) => `${mods} موديلات · ${total} درس`,
   noModulesTitle: 'ما كاين حتى موديل دابا.',
   noModulesSearch: 'جرّب كلمة أو اختصار آخر.',
   noS2Title: 'الدورة الثانية قريباً',
@@ -246,7 +246,7 @@ const EN: TranslationStrings = {
   langEn: 'English',
   coursesCount: (n) => `${n} ${n === 1 ? 'lesson' : 'lessons'}`,
   completedLabel: 'Done',
-  modulesSummary: (mods, done, total, pct) => `${mods} modules · ${done}/${total} read · ${pct}%`,
+  modulesSummary: (mods, total) => `${mods} modules · ${total} lessons`,
   noModulesTitle: 'No modules available yet.',
   noModulesSearch: 'Try another keyword or code.',
   noS2Title: 'Semester 2 coming soon',
