@@ -608,9 +608,40 @@ export function savePolycopPrefs(uid: string, prefs: PolycopPrefs): void {
   writeJson(polycopPrefsKey(uid), prefs);
 }
 
+export interface SharedQuizProgressEntry {
+  status: 'paused' | 'completed';
+  answers: Record<string, number[]>;
+  idkIds: string[];
+  answeredCount: number;
+  total: number;
+  score?: number;
+  grade20?: string;
+  updatedAt: number;
+}
+
+const sharedQuizProgressKey = (uid: string) => `mc_shared_quiz_progress_v1_${uid}`;
+
+export function readSharedQuizProgressMap(uid: string): Record<string, SharedQuizProgressEntry> {
+  if (!uid) return {};
+  return readJson<Record<string, SharedQuizProgressEntry>>(sharedQuizProgressKey(uid), {});
+}
+
+export function saveSharedQuizProgressEntry(
+  uid: string,
+  sharedQuizId: string,
+  entry: SharedQuizProgressEntry
+): Record<string, SharedQuizProgressEntry> {
+  if (!uid || !sharedQuizId) return readSharedQuizProgressMap(uid);
+  const current = readSharedQuizProgressMap(uid);
+  const next = { ...current, [sharedQuizId]: entry };
+  writeJson(sharedQuizProgressKey(uid), next);
+  return next;
+}
+
 export function clearAllStudentLocalState(uid: string): void {
   const keys = [
     activeQuizKey(uid),
+    sharedQuizProgressKey(uid),
     lessonPagesKey(uid),
     mistakesKey(uid),
     seenKey(uid),

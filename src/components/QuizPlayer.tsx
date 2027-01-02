@@ -168,17 +168,20 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
   );
   const keyboardOpen = useKeyboardOpen();
 
+  const onDraftChangeRef = useRef(onDraftChange);
+  onDraftChangeRef.current = onDraftChange;
+
   // Save draft progress immediately on every answer/IDK tap (0 Firestore writes mid-quiz!)
   useEffect(() => {
     if (submitted) return;
     const t = window.setTimeout(() => {
       if (Object.keys(answers).length > 0 || idkIds.size > 0) {
         writeQuizDraftAnswers(session.id, answers);
-        onDraftChange?.({ answers, idkIds: Array.from(idkIds) });
+        onDraftChangeRef.current?.({ answers, idkIds: Array.from(idkIds) });
       }
     }, 120);
     return () => window.clearTimeout(t);
-  }, [answers, idkIds, session.id, submitted, onDraftChange]);
+  }, [answers, idkIds, session.id, submitted]);
 
   const cardRefs = useRef<(HTMLElement | null)[]>([]);
   const summaryRef = useRef<HTMLElement | null>(null);
@@ -1179,6 +1182,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
         onCancel={() => setConfirmKind(null)}
         onConfirm={() => {
           setConfirmKind(null);
+          writeQuizDraftAnswers(session.id, answers);
           onDraftChange?.({ answers, idkIds: Array.from(idkIds) });
           onFlushDraft?.({
             answeredCount,

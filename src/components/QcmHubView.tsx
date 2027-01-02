@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  CheckCircle2,
   ChevronRight,
   GraduationCap,
   Plus,
@@ -18,6 +19,7 @@ import type {
   SharedQuizRecord,
 } from '../types';
 import { lessonMatchesModule } from '../lib/firestoreData';
+import type { SharedQuizProgressEntry } from '../lib/studentState';
 import {
   buildSmartLessonDisplayMap,
   formatLessonDisplayTitle,
@@ -38,12 +40,21 @@ interface QcmHubViewProps {
   exams: ExamDef[];
   attempts: AttemptRecord[];
   sharedQuizzes?: SharedQuizRecord[];
+  sharedQuizProgress?: Record<string, SharedQuizProgressEntry>;
   seenCounts?: Record<string, number>;
   isAdmin: boolean;
   onOpenBuilder: (opts?: { moduleId?: string; lessonId?: string }) => void;
   onOpenQuickQuiz?: (lesson: Lesson) => void;
   onDeleteSharedQuiz?: (quizId: string) => void;
-  onStartSession: (session: ActiveQuizSession) => void;
+  onStartSession: (
+    session: ActiveQuizSession,
+    seed?: {
+      answers: Record<string, number[]>;
+      idkIds: string[];
+      submitted?: boolean;
+      questionId?: string;
+    }
+  ) => void;
 }
 
 type HistoryFilter = 'all' | 'mine' | 'peers';
@@ -60,6 +71,7 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
   lessons = [],
   questions,
   sharedQuizzes = [],
+  sharedQuizProgress = {},
   seenCounts = {},
   isAdmin,
   onOpenBuilder,
@@ -204,69 +216,121 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
       return;
     }
 
-    onStartSession({
-      id: `shared_${sq.id}_${Date.now()}`,
-      sharedQuizId: sq.id,
-      title,
-      subtitle: `${formatLabel(sq.format)} · ${resolved.length} Q · ${sq.creatorName}`,
-      moduleId: sq.moduleId,
-      lessonId: sq.lessonId,
-      lessonIds: sq.lessonIds,
-      source: 'bank',
-      isMockExam: false,
-      isModuleExam: sq.scope === 'module_exam',
-      questions: resolved,
-      startedAtMs: Date.now(),
-    });
+    const progress = sharedQuizProgress[sq.id];
+    const resumeSeed =
+      progress?.status === 'paused' &&
+      (Object.keys(progress.answers || {}).length > 0 || (progress.idkIds || []).length > 0)
+        ? {
+            answers: progress.answers,
+            idkIds: progress.idkIds || [],
+            submitted: false,
+          }
+        : undefined;
+
+    onStartSession(
+      {
+        id: `shared_${sq.id}`,
+        sharedQuizId: sq.id,
+        title,
+        subtitle: `${formatLabel(sq.format)} · ${resolved.length} Q · ${sq.creatorName}`,
+        moduleId: sq.moduleId,
+        lessonId: sq.lessonId,
+        lessonIds: sq.lessonIds,
+        source: 'bank',
+        isMockExam: false,
+        isModuleExam: sq.scope === 'module_exam',
+        questions: resolved,
+        startedAtMs: Date.now(),
+      },
+      resumeSeed
+    );
   };
 
   const renderHistoryRow = (sq: SharedQuizRecord, launchTitle: string) => {
     const dt = formatNumericDateTime(toTimestampMs(sq.createdAt));
     const seenOverlap = sq.questionIds.filter((id) => Boolean(seenCounts[id])).length;
     const isMine = sq.creatorUid === uid;
-    const canDelete = Boolean(onDeleteSharedQuiz && (isMine || isAdmin));
+    const progress = sharedQuizProgress[sq.id];
+    const isCompleted = progress?.status === 'completed';
+    const isPaused = progress?.status === 'paused' && progress.answeredCount > 0;
+    const canDelete = Boolean(onDeleteSharedQuiz && isAdmin);
 
     return (
       <div
         key={sq.id}
-        className="flex items-center gap-2 px-4 py-3.5 transition-colors hover:bg-[var(--surface-warm)]/60"
+        className={`flex items-center gap-2 px-4 py-3.5 transition-all ${
+          isCompleted
+            ? 'bg-[var(--surface-warm)]/40 opacity-60 hover:opacity-85'
+            : isPaused
+            ? 'border-s-[3px] border-s-[var(--primary)] bg-[var(--surface)] hover:bg-[var(--surface-warm)]/60'
+            : 'bg-[var(--surface)] hover:bg-[var(--surface-warm)]/60'
+        }`}
       >
         <button
           type="button"
           onClick={() => launchSharedQuiz(sq, launchTitle)}
           className="flex min-w-0 flex-1 items-center justify-between gap-3 text-start"
         >
-          <div className="min-w-0 flex-1">
-            <p className="text-[15px] font-bold leading-snug text-[var(--ink)] tabular-nums">
-              {formatLabel(sq.format)} · {sq.questionCount} Q
-              {sq.scope === 'module_exam' && sq.lessonIds.length > 0 && (
-                <span className="font-medium text-[var(--muted)]">
-                  {' '}
-                  · {sq.lessonIds.length} cours
-                </span>
-              )}
-            </p>
-            <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[12px] font-normal text-[var(--muted)]">
-              <span className="truncate max-w-[160px]">
-                {isMine ? 'Moi' : sq.creatorName}
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            {isCompleted && (
+              <span
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--success-soft)] text-[var(--success)]"
+                aria-label="Terminé"
+              >
+                <CheckCircle2 className="h-4.5 w-4.5" strokeWidth={2.3} />
               </span>
-              {dt && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="font-mono-num tabular-nums">{dt}</span>
-                </>
-              )}
-              {seenOverlap > 0 && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="font-medium text-[var(--warning)] tabular-nums">
-                    {seenOverlap >= sq.questionCount
-                      ? 'Déjà fait'
-                      : `${seenOverlap}/${sq.questionCount} vues`}
+            )}
+
+            <div className="min-w-0 flex-1">
+              <p
+                className={`text-[15px] font-bold leading-snug tabular-nums ${
+                  isCompleted ? 'text-[var(--muted)]' : 'text-[var(--ink)]'
+                }`}
+              >
+                {formatLabel(sq.format)} · {sq.questionCount} Q
+                {sq.scope === 'module_exam' && sq.lessonIds.length > 0 && (
+                  <span className="font-medium text-[var(--muted)]">
+                    {' '}
+                    · {sq.lessonIds.length} cours
                   </span>
-                </>
-              )}
-            </p>
+                )}
+              </p>
+              <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[12px] font-normal text-[var(--muted)]">
+                <span className="truncate max-w-[150px]">
+                  {isMine ? 'Moi' : sq.creatorName}
+                </span>
+                {dt && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono-num tabular-nums">{dt}</span>
+                  </>
+                )}
+                {isPaused ? (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-semibold text-[var(--primary)] tabular-nums">
+                      En pause · {progress.answeredCount}/{progress.total || sq.questionCount}
+                    </span>
+                  </>
+                ) : isCompleted && progress.grade20 ? (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono-num font-bold text-[var(--success)] tabular-nums">
+                      {progress.grade20}
+                    </span>
+                  </>
+                ) : seenOverlap > 0 ? (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-medium text-[var(--warning)] tabular-nums">
+                      {seenOverlap >= sq.questionCount
+                        ? 'Déjà vu'
+                        : `${seenOverlap}/${sq.questionCount} vues`}
+                    </span>
+                  </>
+                ) : null}
+              </p>
+            </div>
           </div>
           <ChevronRight
             className="h-4 w-4 shrink-0 text-[var(--subtle)] rtl:rotate-180"

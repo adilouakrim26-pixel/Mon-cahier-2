@@ -370,93 +370,47 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
     }
   };
 
-  const buildModuleMenuItems = (mod: CourseModule, idx: number): PopoverMenuItem[] => {
+  const buildModuleMenuItems = (mod: CourseModule, _idx: number): PopoverMenuItem[] => {
     const modLessons = lessons.filter((l) => l.moduleId === mod.id);
     const resumeTarget =
       (lastLesson && lastLesson.moduleId === mod.id ? lastLesson : null) ||
       modLessons.find((l) => !completedLessonIds.has(l.id)) ||
       modLessons[0] ||
       null;
-    const hasCustomLessons = hasCustomLessonOrderForModule(mod.id);
     const isPinned = pinnedSet.has(mod.id);
     const modApproxBytes = modLessons.reduce((sum, l) => sum + estimateLessonBytes(l), 0);
 
-    const studentItems: PopoverMenuItem[] = [
+    const items: PopoverMenuItem[] = [
       {
         id: 'continue',
-        label: resumeTarget ? t.continueStudy : mod.title,
+        label: resumeTarget ? 'Ouvrir' : mod.title,
         icon: BookOpen,
         onSelect: () => (resumeTarget ? onOpenLesson(resumeTarget) : onOpenModule(mod.id)),
       },
       {
         id: 'practice',
-        label: t.exercises,
+        label: 'Exercices',
         icon: ClipboardCheck,
         onSelect: () => onPracticeModule(mod.id),
       },
     ];
 
     if (onTogglePinModule) {
-      studentItems.push({
+      items.push({
         id: 'pin',
-        label: isPinned ? 'Retirer l’épingle' : 'Épingler en haut',
+        label: isPinned ? 'Désépingler' : 'Épingler',
         icon: Pin,
         active: isPinned,
         onSelect: () => onTogglePinModule(mod.id),
       });
-    }
-
-    if (onDownloadModuleOffline && modLessons.length > 0) {
-      studentItems.push({
+    } else if (onDownloadModuleOffline && modLessons.length > 0) {
+      items.push({
         id: 'dl-mod',
-        label: `Hors ligne (${modLessons.length} · ~${formatBytesCompact(modApproxBytes)})`,
+        label: `Hors ligne (~${formatBytesCompact(modApproxBytes)})`,
         icon: Download,
         onSelect: () => onDownloadModuleOffline(mod.id),
       });
     }
-
-    if (!filterActive && filteredModules.length > 1) {
-      studentItems.push(
-        {
-          id: 'top',
-          label: 'Placer en haut',
-          icon: ArrowUpToLine,
-          disabled: idx === 0,
-          onSelect: () => onMoveModuleByStep(filteredModules, mod.id, 'top'),
-        },
-        {
-          id: 'up',
-          label: 'Monter',
-          icon: ArrowUp,
-          disabled: idx === 0,
-          onSelect: () => onMoveModuleByStep(filteredModules, mod.id, 'up'),
-        },
-        {
-          id: 'down',
-          label: 'Descendre',
-          icon: ArrowDown,
-          disabled: idx === filteredModules.length - 1,
-          onSelect: () => onMoveModuleByStep(filteredModules, mod.id, 'down'),
-        }
-      );
-    }
-
-    if ((hasCustomLessons || hasCustomModuleOrder) && studentItems.length < 7) {
-      studentItems.push({
-        id: 'reset-order',
-        label: 'Réinitialiser l’ordre',
-        icon: RotateCcw,
-        onSelect: () => {
-          if (hasCustomLessons) {
-            onResetLessonsOrderForModule(mod.id);
-          } else {
-            onResetModuleOrder();
-          }
-        },
-      });
-    }
-
-    const items: PopoverMenuItem[] = studentItems.slice(0, 7);
 
     if (isAdmin) {
       items.push(

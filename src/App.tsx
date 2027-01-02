@@ -99,12 +99,14 @@ import {
   readReaderPrefs,
   readRecentItems,
   readSeenQuestionCounts,
+  readSharedQuizProgressMap,
   recordMistakeResults,
   removeBookmarkById,
   saveActiveQuizDraft,
   saveDarijaLabelsEnabled,
   saveLessonPageProgress,
   saveReaderPrefs,
+  saveSharedQuizProgressEntry,
   selectSmartQuestions,
   setPendingSync,
   togglePageBookmark,
@@ -117,7 +119,9 @@ import {
   type MistakeEntry,
   type ReaderPrefs,
   type RecentItem,
+  type SharedQuizProgressEntry,
 } from './lib/studentState';
+import { formatMoroccanGrade } from './lib/sanitize';
 import {
   createSharedQuiz,
   deleteSharedQuiz,
@@ -307,6 +311,9 @@ function MonCahierApp() {
   const [sharedQuizzes, setSharedQuizzes] = useState<SharedQuizRecord[]>(() =>
     getCachedSharedQuizzes()
   );
+  const [sharedQuizProgress, setSharedQuizProgress] = useState<
+    Record<string, SharedQuizProgressEntry>
+  >({});
   const [seenCounts, setSeenCounts] = useState<Record<string, number>>({});
   const [recentItems, setRecentItems] = useState<RecentItem[]>([]);
   const [pinnedModuleIds, setPinnedModuleIds] = useState<string[]>([]);
@@ -352,6 +359,7 @@ function MonCahierApp() {
       setLessonPages({});
       setMistakes({});
       setMasteredIds(new Set());
+      setSharedQuizProgress({});
       setSeenCounts({});
       setRecentItems([]);
       setPinnedModuleIds([]);
@@ -368,6 +376,7 @@ function MonCahierApp() {
     setReaderPrefs(readReaderPrefs(uid));
     setMistakes(readMistakes(uid));
     setMasteredIds(new Set(readMasteredQuestionIds(uid)));
+    setSharedQuizProgress(readSharedQuizProgressMap(uid));
     setSeenCounts(readSeenQuestionCounts(uid));
     setRecentItems(readRecentItems(uid));
     setPinnedModuleIds(readPinnedModuleIds(uid));
@@ -1270,6 +1279,7 @@ function MonCahierApp() {
       void clearUserCache(targetUid);
       clearSyncQueue(targetUid);
       clearAllStudentLocalState(targetUid);
+      setSharedQuizProgress({});
       setSettingsOpen(false);
       setActiveTab('modules');
       setActiveSession(null);
@@ -1976,6 +1986,19 @@ function MonCahierApp() {
     answersMap: Record<string, number[]>;
   }) => {
     if (!user || !activeSession) return;
+    if (activeSession.sharedQuizId) {
+      const nextProgress = saveSharedQuizProgressEntry(user.uid, activeSession.sharedQuizId, {
+        status: 'completed',
+        answers: result.answersMap,
+        idkIds: [],
+        answeredCount: result.answeredCount,
+        total: result.total,
+        score: result.score,
+        grade20: formatMoroccanGrade(result.score, result.total),
+        updatedAt: Date.now(),
+      });
+      setSharedQuizProgress(nextProgress);
+    }
     const attemptDocId = makeAttemptDocId(activeSession.id, activeSession.startedAtMs);
     const createdAtMs = Date.now();
     const displayName = profile?.displayName || user.displayName || 'Étudiant';
@@ -2106,14 +2129,39 @@ function MonCahierApp() {
         onToggleQuestionBookmark={handleToggleQuestionBookmark}
         onDraftChange={(draft) => {
           if (!user) return;
+          const now = Date.now();
           const nextDraft: ActiveQuizDraft = {
             session: activeSession,
             answers: draft.answers,
             idkIds: draft.idkIds,
-            updatedAt: Date.now(),
+            updatedAt: now,
           };
           saveActiveQuizDraft(user.uid, nextDraft);
           setActiveQuizDraft(nextDraft);
+          if (activeSession.sharedQuizId) {
+            const answeredSet = new Set<string>();
+            for (const [qId, vals] of Object.entries(draft.answers)) {
+              if (vals.length > 0) answeredSet.add(qId);
+            }
+            for (const qId of draft.idkIds) {
+              answeredSet.add(qId);
+            }
+            if (answeredSet.size > 0) {
+              const nextProgress = saveSharedQuizProgressEntry(
+                user.uid,
+                activeSession.sharedQuizId,
+                {
+                  status: 'paused',
+                  answers: draft.answers,
+                  idkIds: draft.idkIds,
+                  answeredCount: answeredSet.size,
+                  total: activeSession.questions.length,
+                  updatedAt: now,
+                }
+              );
+              setSharedQuizProgress(nextProgress);
+            }
+          }
         }}
         onMistakesUpdated={(outcomes) => {
           if (!user) return;
@@ -2194,7 +2242,7 @@ function MonCahierApp() {
             });
           }
           handleStartSession({
-            id: `new_series_${Date.now()}`,
+            id: `shared_${sharedId}`,
             sharedQuizId: sharedId,
             title: lessonTitle || modTitle || 'Nouvelle série',
             subtitle: modTitle,
@@ -2521,12 +2569,13 @@ function MonCahierApp() {
             exams={exams}
             attempts={attempts}
             sharedQuizzes={sharedQuizzes}
+            sharedQuizProgress={sharedQuizProgress}
             seenCounts={seenCounts}
             isAdmin={adminAccess}
             onOpenBuilder={openQuizBuilder}
             onOpenQuickQuiz={(lesson) => setQuickQuizLesson(lesson)}
             onDeleteSharedQuiz={handleDeleteSharedQuiz}
-            onStartSession={(session) => handleStartSession(session)}
+            onStartSession={(session, seed) => handleStartSession(session, seed)}
           />
         ) : activeTab === 'polycops' ? (
           <PolycopsView

@@ -168,7 +168,7 @@ export const QuickLessonQuizSheet: React.FC<QuickLessonQuizSheetProps> = ({
 
     onClose();
     onLaunch({
-      id: `quick_${lesson.id}_${Date.now()}`,
+      id: `shared_${sharedId}`,
       sharedQuizId: sharedId,
       title: displayTitle,
       subtitle: `${format === 'Mixte' ? t.formatMix : format} · ${smart.questions.length} Q`,

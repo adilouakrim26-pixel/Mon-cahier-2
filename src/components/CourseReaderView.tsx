@@ -6,6 +6,7 @@ import {
   ArrowRight,
   ArrowUp,
   ArrowUpToLine,
+  BookOpen,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -552,88 +553,32 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
     }
   };
 
-  const buildLessonMenuItems = (lesson: Lesson, idx: number): PopoverMenuItem[] => {
+  const buildLessonMenuItems = (lesson: Lesson, _idx: number): PopoverMenuItem[] => {
     const done = completedLessonIds.has(lesson.id);
     const qCount = lessonQuestionCounts.get(lesson.id) || 0;
-    const hasPdf = lessonHasPdfSource(lesson);
-    const isCached = cachedOfflineIds.has(lesson.id);
 
-    const studentItems: PopoverMenuItem[] = [];
-
-    if (qCount > 0) {
-      studentItems.push({
+    const items: PopoverMenuItem[] = [
+      {
+        id: 'read',
+        label: 'Lire',
+        icon: BookOpen,
+        onSelect: () => handleSelectLesson(lesson.id),
+      },
+      {
         id: 'practice',
-        label: 'S’entraîner',
+        label: 'Exercices',
         icon: ClipboardCheck,
+        disabled: qCount === 0,
         onSelect: () => onPracticeLesson(lesson),
-      });
-    }
-
-    studentItems.push({
-      id: 'complete',
-      label: done ? 'Marquer comme non terminé' : 'Marquer comme terminé',
-      icon: CheckCircle2,
-      active: done,
-      onSelect: () => void handleToggle(lesson.id, done),
-    });
-
-    if (reorderAllowed && filteredLessons.length > 1) {
-      studentItems.push(
-        {
-          id: 'top',
-          label: 'Placer en haut',
-          icon: ArrowUpToLine,
-          disabled: idx === 0,
-          onSelect: () => onMoveLessonByStep(selectedModuleId, filteredLessons, lesson.id, 'top'),
-        },
-        {
-          id: 'up',
-          label: 'Déplacer vers le haut',
-          icon: ArrowUp,
-          disabled: idx === 0,
-          onSelect: () => onMoveLessonByStep(selectedModuleId, filteredLessons, lesson.id, 'up'),
-        },
-        {
-          id: 'down',
-          label: 'Déplacer vers le bas',
-          icon: ArrowDown,
-          disabled: idx === filteredLessons.length - 1,
-          onSelect: () => onMoveLessonByStep(selectedModuleId, filteredLessons, lesson.id, 'down'),
-        }
-      );
-    }
-
-    if (hasPdf && !isCached && studentItems.length < 7) {
-      studentItems.push({
-        id: 'offline',
-        label: 'Télécharger hors ligne',
-        icon: Download,
-        onSelect: () => void handleDownloadOffline(lesson),
-      });
-    } else if (
-      reorderAllowed &&
-      hasCustomLessonOrderForModule(selectedModuleId) &&
-      studentItems.length < 7
-    ) {
-      studentItems.push({
-        id: 'reset-order',
-        label: 'Réinitialiser l’ordre',
-        icon: RotateCcw,
-        onSelect: () => {
-          onResetLessonsOrderForModule(selectedModuleId);
-          onNotify?.('Ordre d’origine des leçons rétabli.');
-        },
-      });
-    } else if (studentItems.length < 7) {
-      studentItems.push({
-        id: 'share',
-        label: 'Partager la leçon',
-        icon: Share2,
-        onSelect: () => void handleShareLesson(lesson),
-      });
-    }
-
-    const items: PopoverMenuItem[] = studentItems.slice(0, 7);
+      },
+      {
+        id: 'complete',
+        label: done ? 'Marquer à revoir' : 'Marquer terminé',
+        icon: CheckCircle2,
+        active: done,
+        onSelect: () => void handleToggle(lesson.id, done),
+      },
+    ];
 
     if (isAdmin) {
       items.push(

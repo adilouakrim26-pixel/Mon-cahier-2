@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
-const LONG_PRESS_MS = 400;
+const LONG_PRESS_MS_TOUCH = 310;
+const LONG_PRESS_MS_MOUSE = 240;
 const SCROLL_CANCEL_THRESHOLD_PX = 8;
 
 interface ActiveDragState {
@@ -339,6 +340,7 @@ export function useLongPressReorder<T extends { id: string }>({
         pointerId: e.pointerId,
       };
 
+      const delayMs = e.pointerType === 'mouse' ? LONG_PRESS_MS_MOUSE : LONG_PRESS_MS_TOUCH;
       timerRef.current = window.setTimeout(() => {
         const currentPending = pendingPressRef.current;
         if (!currentPending || currentPending.id !== id) return;
@@ -354,7 +356,7 @@ export function useLongPressReorder<T extends { id: string }>({
 
         // Subtle tactile confirmation if device supports vibration
         try {
-          navigator.vibrate?.(18);
+          navigator.vibrate?.(16);
         } catch {
           // Ignore unsupported environments
         }
@@ -372,7 +374,7 @@ export function useLongPressReorder<T extends { id: string }>({
           initialScrollTop: getScrollTop(scrollEl),
           justDroppedId: null,
         });
-      }, LONG_PRESS_MS);
+      }, delayMs);
     },
     [disabled, clearTimer, scrollContainerRef]
   );
@@ -409,12 +411,16 @@ export function useLongPressReorder<T extends { id: string }>({
 
         style = {
           transform: `translate3d(${dx}px, ${dy}px, 0)`,
-          transition: `transform 240ms cubic-bezier(0.28, 1.32, 0.58, 1) ${staggerMs}ms`,
+          transition: isDraggedItem
+            ? 'none'
+            : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+          willChange: 'transform',
           userSelect: 'none',
+          touchAction: 'none',
         };
       } else if (wasJustDropped) {
         style = {
-          animation: 'mcDropBounce 210ms cubic-bezier(0.28, 1.45, 0.6, 1)',
+          animation: 'mcDropBounce 200ms cubic-bezier(0.22, 1, 0.36, 1)',
         };
       }
 
@@ -433,18 +439,29 @@ export function useLongPressReorder<T extends { id: string }>({
     [dragState, registerItemRef, handleCardPointerDown]
   );
 
+  const originRect =
+    dragState?.draggingId ? dragState.rects[dragState.originIndex] : null;
   const floatingOverlayStyle: React.CSSProperties | null =
-    dragState?.draggingId && dragState.rects[dragState.originIndex]
+    dragState?.draggingId && originRect
       ? {
           position: 'fixed',
-          top: `${dragState.pointerY - dragState.offsetY}px`,
-          left: `${dragState.pointerX - dragState.offsetX}px`,
-          width: `${dragState.rects[dragState.originIndex].width}px`,
-          height: `${dragState.rects[dragState.originIndex].height}px`,
-          transform: 'scale(1.02)',
+          top: `${originRect.top}px`,
+          left: `${originRect.left}px`,
+          width: `${originRect.width}px`,
+          height: `${originRect.height}px`,
+          transform: `translate3d(${
+            dragState.pointerX - dragState.offsetX - originRect.left
+          }px, ${
+            dragState.pointerY - dragState.offsetY - originRect.top
+          }px, 0) scale(1.035) rotate(0.6deg)`,
+          boxShadow:
+            '0 24px 52px -12px rgba(4, 24, 13, 0.34), 0 8px 20px -6px rgba(4, 24, 13, 0.16)',
+          willChange: 'transform',
+          transition: 'box-shadow 160ms ease',
           zIndex: 95,
           pointerEvents: 'none',
           userSelect: 'none',
+          touchAction: 'none',
         }
       : null;
 

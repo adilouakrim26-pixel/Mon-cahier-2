@@ -234,7 +234,7 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
 
     onClose();
     onLaunch({
-      id: `exam_mod_${Date.now()}`,
+      id: `shared_${sharedId}`,
       sharedQuizId: sharedId,
       title,
       subtitle: `${format} · ${smart.questions.length} Q`,
