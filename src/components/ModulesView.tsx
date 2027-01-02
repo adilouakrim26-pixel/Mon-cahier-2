@@ -101,22 +101,17 @@ interface ModulesViewProps {
   onNotify?: (msg: string) => void;
 }
 
+function isAnatomyModule(mod: CourseModule): boolean {
+  return getModuleAbbreviation(mod) === 'ANATOMIE';
+}
+
 /**
- * Deterministic Bento rhythm so modules feel creative and distinct without orphan gaps:
- * On a 2-column mobile grid: wide tile (col-span-2) at index 0, then pairs (1,1),
- * repeating every 5 items when there are plenty of modules — and smartly widening the
- * last lone tile if the remaining count would be odd.
+ * Clean, balanced Bento layout:
+ * ONLY ANATOMIE spans full width (hero tile at top) while all remaining modules
+ * sit cleanly side-by-side 2-by-2 with zero uneven breaks.
  */
-function getBentoSpanClass(idx: number, total: number, isPinned: boolean): string {
-  if (total === 1) return 'col-span-2 lg:col-span-2';
-  if (isPinned) return 'col-span-2 lg:col-span-2';
-
-  // Pattern on 2-col mobile: [2, 1, 1, 1, 1] -> rows of (2), (1+1), (1+1)
-  const mod5 = idx % 5;
-  const isWideMobile = total >= 3 && mod5 === 0;
-
-  // On desktop 4-col grid: featured tile spans 2 cols
-  if (isWideMobile) {
+function getBentoSpanClass(mod: CourseModule, total: number, isPinned: boolean): string {
+  if (total === 1 || isPinned || isAnatomyModule(mod)) {
     return 'col-span-2 sm:col-span-2 lg:col-span-2';
   }
   return 'col-span-1 sm:col-span-1 lg:col-span-1';
@@ -644,8 +639,8 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
           )}
         </div>
       ) : (
-        <section aria-label={t.navCours}>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-3.5 lg:grid-cols-4">
+        <section aria-label={t.navCours} className="pb-4">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-2 sm:gap-3.5 lg:grid-cols-4">
             {filteredModules.map((mod, idx) => {
               const counts = lessonCounts.get(mod.id) || { total: 0, done: 0 };
               const isModuleComplete = counts.total > 0 && counts.done === counts.total;
@@ -656,7 +651,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
               const isPinned = pinnedSet.has(mod.id);
               const spanClass = filterActive
                 ? 'col-span-1 sm:col-span-1 lg:col-span-1'
-                : getBentoSpanClass(idx, filteredModules.length, isPinned);
+                : getBentoSpanClass(mod, filteredModules.length, isPinned);
               const isWide = spanClass.includes('col-span-2');
 
               return (
@@ -671,7 +666,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                     borderColor: dragProps.isDraggedItem ? tone.accent : tone.border,
                     boxShadow: dragProps.isDraggedItem
                       ? undefined
-                      : `0 10px 24px -16px ${tone.accent}66`,
+                      : tone.shadow,
                   }}
                   className={`${spanClass} ${
                     dragProps.isDraggedItem
@@ -728,7 +723,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                                   />
                                 )}
                               </div>
-                              <p className="mt-1 line-clamp-2 text-[12.5px] font-medium leading-snug text-[var(--ink)]/70">
+                              <p className="mt-1 line-clamp-2 text-[12.5px] font-semibold leading-snug text-[var(--ink)]/82">
                                 {mod.title}
                               </p>
                             </div>
@@ -771,14 +766,14 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                                 />
                               )}
                             </div>
-                            <p className="mt-1 line-clamp-2 text-[11.5px] font-medium leading-snug text-[var(--ink)]/70">
+                            <p className="mt-1 line-clamp-2 text-[11.5px] font-semibold leading-snug text-[var(--ink)]/82">
                               {mod.title}
                             </p>
                           </>
                         )}
 
                         <div
-                          className={`flex items-center gap-2 text-[12px] font-semibold text-[var(--ink)]/80 tabular-nums ${
+                          className={`flex items-center gap-2 text-[12px] font-bold text-[var(--ink)]/85 tabular-nums ${
                             isWide ? 'mt-1' : 'mt-3.5'
                           }`}
                         >

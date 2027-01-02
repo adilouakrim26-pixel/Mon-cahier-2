@@ -556,7 +556,7 @@ function MonCahierApp() {
     root.classList.toggle('dark', darkMode);
     document
       .querySelector('meta[name="theme-color"]')
-      ?.setAttribute('content', darkMode ? '#071A10' : '#062E17');
+      ?.setAttribute('content', darkMode ? '#13211B' : '#062E17');
     document
       .querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')
       ?.setAttribute('content', 'black');

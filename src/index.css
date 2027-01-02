@@ -82,71 +82,173 @@
 }
 
 .dark {
-  /* Deep Velvet Forest canvas inspired by Atelier Émeraude */
-  --bg: #071A10;
-  --surface: #0D2619;
-  --surface-warm: #123121;
-  --surface-variant: #173D2A;
-  --outline: rgba(110, 231, 183, 0.15);
-  --outline-soft: rgba(110, 231, 183, 0.09);
+  /* Restful, luminous layered forest-slate (NOT pitch black — each card steps up cleanly) */
+  --bg: #13211B;
+  --surface: #1D3128;
+  --surface-warm: #253D32;
+  --surface-variant: #2E4A3D;
+  --outline: rgba(226, 240, 232, 0.20);
+  --outline-soft: rgba(226, 240, 232, 0.13);
 
-  --ink: #ECFDF3;
-  --muted: #A1C4B0;
-  --subtle: #88AE99;
+  --ink: #F2F7F4;
+  --muted: #C6D8CE;
+  --subtle: #9EB7A9;
 
-  --primary: #4ADE80;
-  --primary-deep: #0E4A26;
-  --primary-soft: rgba(74, 222, 128, 0.16);
-  --on-primary: #071A10;
+  --primary: #4FD18A;
+  --primary-deep: #154F30;
+  --primary-soft: rgba(79, 209, 138, 0.18);
+  --on-primary: #0F2018;
 
-  --hero-surface: #072013;
-  --hero-surface-accent: #135A31;
-  --hero-ink: #ECFDF3;
-  --hero-muted: rgba(236, 253, 243, 0.76);
+  --hero-surface: #103724;
+  --hero-surface-accent: #1E6A44;
+  --hero-ink: #F2F7F4;
+  --hero-muted: rgba(242, 247, 244, 0.80);
 
-  --cours: #4ADE80;
-  --cours-deep: #0E4A26;
-  --cours-soft: rgba(74, 222, 128, 0.16);
+  --cours: #4FD18A;
+  --cours-deep: #154F30;
+  --cours-soft: rgba(79, 209, 138, 0.18);
 
-  --exercices: #2DD4BF;
-  --exercices-deep: #0F4B44;
-  --exercices-soft: rgba(45, 212, 191, 0.16);
+  --exercices: #62C9BC;
+  --exercices-deep: #174B45;
+  --exercices-soft: rgba(98, 201, 188, 0.18);
 
-  --polycop: #FACC15;
-  --polycop-deep: #4A3908;
-  --polycop-soft: rgba(250, 204, 21, 0.16);
+  --polycop: #E2BE82;
+  --polycop-deep: #4A391E;
+  --polycop-soft: rgba(226, 190, 130, 0.18);
 
-  --profil: #6EE7B7;
-  --profil-deep: #134A34;
-  --profil-soft: rgba(110, 231, 183, 0.16);
+  --profil: #7DD3A3;
+  --profil-deep: #194A32;
+  --profil-soft: rgba(125, 211, 163, 0.18);
 
   --accent: var(--primary);
   --accent-soft: var(--primary-soft);
 
-  --mistake: #FB7185;
-  --mistake-soft: rgba(251, 113, 133, 0.16);
-  --success: #4ADE80;
-  --success-soft: rgba(74, 222, 128, 0.16);
-  --warning: #FBBF24;
-  --warning-soft: rgba(251, 191, 36, 0.16);
-  --danger: #FB7185;
-  --danger-soft: rgba(251, 113, 133, 0.16);
-  --violet: #A78BFA;
-  --violet-soft: rgba(167, 139, 250, 0.16);
-  --info: #2DD4BF;
-  --info-soft: rgba(45, 212, 191, 0.16);
+  --mistake: #E892A1;
+  --mistake-soft: rgba(232, 146, 161, 0.18);
+  --success: #5ED494;
+  --success-soft: rgba(94, 212, 148, 0.18);
+  --warning: #E2BE82;
+  --warning-soft: rgba(226, 190, 130, 0.18);
+  --danger: #E892A1;
+  --danger-soft: rgba(232, 146, 161, 0.18);
+  --violet: #C4ADE3;
+  --violet-soft: rgba(196, 173, 227, 0.18);
+  --info: #7ECAC3;
+  --info-soft: rgba(126, 202, 195, 0.18);
 
-  --gold: #F5C451;
-  --gold-soft: rgba(245, 196, 81, 0.15);
-  --gold-ink: #FEF0C7;
+  --gold: #E2BE82;
+  --gold-soft: rgba(226, 190, 130, 0.16);
+  --gold-ink: #F7E8CC;
 
-  --shadow-hero: 0 16px 40px rgba(0, 0, 0, 0.48);
-  --shadow-float: 0 14px 36px rgba(0, 0, 0, 0.54);
-  --shadow-nav: 0 -4px 22px rgba(0, 0, 0, 0.45), 0 10px 30px rgba(0, 0, 0, 0.52);
+  --shadow-hero: 0 16px 38px rgba(0, 0, 0, 0.34);
+  --shadow-float: 0 16px 36px rgba(0, 0, 0, 0.38);
+  --shadow-nav: 0 -2px 20px rgba(0, 0, 0, 0.28), 0 10px 28px rgba(0, 0, 0, 0.34);
 
-  --glass-bg: rgba(13, 38, 25, 0.94);
-  --glass-rim: rgba(110, 231, 183, 0.14);
+  --glass-bg: rgba(31, 52, 42, 0.94);
+  --glass-rim: rgba(226, 240, 232, 0.22);
   --glass-shadow: var(--shadow-float);
+}
+
+/* Mature Clinical-Editorial Module Palette (ZERO blue, distinct yet cohesive) */
+:root {
+  --mod-icon-plate: rgba(255, 255, 255, 0.80);
+
+  --mod-anat-accent: #9F1239;
+  --mod-anat-deep: #6E0D28;
+  --mod-anat-rgb: 159, 18, 57;
+
+  --mod-intro-accent: #166534;
+  --mod-intro-deep: #0E4222;
+  --mod-intro-rgb: 22, 101, 52;
+
+  --mod-mtu-accent: #9A5B13;
+  --mod-mtu-deep: #663B0A;
+  --mod-mtu-rgb: 154, 91, 19;
+
+  --mod-psycho-accent: #5E3A87;
+  --mod-psycho-deep: #3D2459;
+  --mod-psycho-rgb: 94, 58, 135;
+
+  --mod-sp-accent: #1A635D;
+  --mod-sp-deep: #10403C;
+  --mod-sp-rgb: 26, 99, 93;
+
+  --mod-bio-accent: #7D2F5F;
+  --mod-bio-deep: #521E3E;
+  --mod-bio-rgb: 125, 47, 95;
+
+  --mod-semio-accent: #2A6949;
+  --mod-semio-deep: #19442E;
+  --mod-semio-rgb: 42, 105, 73;
+
+  --mod-pharm-accent: #526A1E;
+  --mod-pharm-deep: #364613;
+  --mod-pharm-rgb: 82, 106, 30;
+
+  --mod-socio-accent: #7E4F22;
+  --mod-socio-deep: #533213;
+  --mod-socio-rgb: 126, 79, 34;
+
+  --mod-card-mix-a: 5%;
+  --mod-card-mix-b: 11%;
+  --mod-card-base: #FFFFFF;
+  --mod-badge-base: #FFFFFF;
+  --mod-badge-mix: 16%;
+  --mod-border-alpha: 0.24;
+  --mod-soft-alpha: 0.12;
+  --mod-tint-alpha: 0.06;
+  --mod-shadow-alpha: 0.16;
+}
+
+.dark {
+  --mod-icon-plate: rgba(242, 247, 244, 0.14);
+
+  --mod-anat-accent: #E892A1;
+  --mod-anat-deep: #F9D4DA;
+  --mod-anat-rgb: 232, 146, 161;
+
+  --mod-intro-accent: #7DD3A3;
+  --mod-intro-deep: #D5F5E3;
+  --mod-intro-rgb: 125, 211, 163;
+
+  --mod-mtu-accent: #E2BE82;
+  --mod-mtu-deep: #F7E8CC;
+  --mod-mtu-rgb: 226, 190, 130;
+
+  --mod-psycho-accent: #C4ADE3;
+  --mod-psycho-deep: #EAE0F7;
+  --mod-psycho-rgb: 196, 173, 227;
+
+  --mod-sp-accent: #7ECAC3;
+  --mod-sp-deep: #D5F0ED;
+  --mod-sp-rgb: 126, 202, 195;
+
+  --mod-bio-accent: #D99BC0;
+  --mod-bio-deep: #F3DCE9;
+  --mod-bio-rgb: 217, 155, 192;
+
+  --mod-semio-accent: #8CD1AC;
+  --mod-semio-deep: #DAF3E5;
+  --mod-semio-rgb: 140, 209, 172;
+
+  --mod-pharm-accent: #B8CE82;
+  --mod-pharm-deep: #E8F0D2;
+  --mod-pharm-rgb: 184, 206, 130;
+
+  --mod-socio-accent: #DEB387;
+  --mod-socio-deep: #F5E3D0;
+  --mod-socio-rgb: 222, 179, 135;
+
+  /* Elevated brighter card bases so every card & border clearly stands out in dark mode */
+  --mod-card-mix-a: 11%;
+  --mod-card-mix-b: 18%;
+  --mod-card-base: #233A2F;
+  --mod-badge-base: #304D3F;
+  --mod-badge-mix: 22%;
+  --mod-border-alpha: 0.34;
+  --mod-soft-alpha: 0.20;
+  --mod-tint-alpha: 0.12;
+  --mod-shadow-alpha: 0.22;
 }
 
 [data-section="cours"] {
@@ -289,8 +391,8 @@
 }
 
 .dark .elevation-2 {
-  background-color: var(--surface-variant);
-  border: 1px solid var(--outline);
+  background-color: #2A4538;
+  border: 1px solid rgba(226, 240, 232, 0.22);
   box-shadow: var(--shadow-float);
 }
 
@@ -327,8 +429,8 @@
 }
 
 .dark .liquid-sheet {
-  background-color: var(--surface);
-  border: 1px solid var(--outline);
+  background-color: #243C31;
+  border: 1px solid rgba(226, 240, 232, 0.20);
   box-shadow: var(--shadow-float);
 }
 
@@ -342,8 +444,8 @@
 }
 
 .dark .liquid-group {
-  background-color: var(--surface-variant);
-  border: 1px solid var(--outline);
+  background-color: #2E4A3D;
+  border: 1px solid rgba(226, 240, 232, 0.18);
 }
 
 /* Frosted emerald glass capsule for mobile bottom nav */
@@ -356,10 +458,10 @@
 }
 
 .dark .frosted-glass-nav {
-  background-color: rgba(13, 38, 25, 0.92);
+  background-color: rgba(31, 52, 42, 0.92);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(110, 231, 183, 0.18);
+  border: 1px solid rgba(226, 240, 232, 0.22);
   box-shadow: var(--shadow-nav);
 }
 
@@ -521,11 +623,11 @@
   color: #FFFFFF;
 }
 
-/* Subtle AuthGate entrance (no perpetual floating orbs) */
+/* Elegant, calm AuthGate animations (respects prefers-reduced-motion globally) */
 @keyframes authSlideUp {
   from {
     opacity: 0;
-    transform: translate3d(0, 10px, 0);
+    transform: translate3d(0, 14px, 0);
   }
   to {
     opacity: 1;
@@ -533,23 +635,94 @@
   }
 }
 
-.auth-orb-a,
-.auth-orb-b,
+@keyframes authDriftA {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(-18px, 14px, 0) scale(1.06); }
+  100% { transform: translate3d(14px, -10px, 0) scale(0.98); }
+}
+
+@keyframes authDriftB {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(16px, -14px, 0) scale(1.08); }
+  100% { transform: translate3d(-12px, 12px, 0) scale(0.97); }
+}
+
+@keyframes authEmblemFloat {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, -5px, 0); }
+}
+
+@keyframes authLogoEnter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 16px, 0) scale(0.78);
+  }
+  65% {
+    opacity: 1;
+    transform: translate3d(0, -3px, 0) scale(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes authOrbitSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes authPulseDraw {
+  from { stroke-dashoffset: 180; opacity: 0.25; }
+  to { stroke-dashoffset: 0; opacity: 1; }
+}
+
+@keyframes authSheenGlide {
+  0%, 62% { transform: translateX(-140%) skewX(-18deg); opacity: 0; }
+  74% { opacity: 0.45; }
+  88%, 100% { transform: translateX(220%) skewX(-18deg); opacity: 0; }
+}
+
+.auth-orb-a {
+  animation: authDriftA 16s ease-in-out infinite alternate;
+  will-change: transform;
+}
+.auth-orb-b {
+  animation: authDriftB 19s ease-in-out infinite alternate;
+  will-change: transform;
+}
 .auth-emblem-float {
-  animation: none;
+  animation: authEmblemFloat 6s ease-in-out 780ms infinite;
+  will-change: transform;
+}
+.auth-logo-enter {
+  animation: authLogoEnter 760ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+.auth-orbit-ring {
+  animation: authOrbitSpin 32s linear infinite;
+  will-change: transform;
+}
+.auth-pulse-line {
+  stroke-dasharray: 180;
+  stroke-dashoffset: 0;
+  animation: authPulseDraw 1.1s cubic-bezier(0.22, 1, 0.36, 1) 180ms both;
+}
+.auth-cta-sheen {
+  animation: authSheenGlide 5.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 
 .auth-reveal-1 {
-  animation: authSlideUp 220ms cubic-bezier(0.22, 1, 0.36, 1) 20ms both;
+  animation: authSlideUp 420ms cubic-bezier(0.22, 1, 0.36, 1) 30ms both;
 }
 .auth-reveal-2 {
-  animation: authSlideUp 240ms cubic-bezier(0.22, 1, 0.36, 1) 60ms both;
+  animation: authSlideUp 460ms cubic-bezier(0.22, 1, 0.36, 1) 110ms both;
 }
 .auth-reveal-3 {
-  animation: authSlideUp 240ms cubic-bezier(0.22, 1, 0.36, 1) 100ms both;
+  animation: authSlideUp 500ms cubic-bezier(0.22, 1, 0.36, 1) 190ms both;
 }
 .auth-reveal-4 {
-  animation: authSlideUp 240ms cubic-bezier(0.22, 1, 0.36, 1) 140ms both;
+  animation: authSlideUp 520ms cubic-bezier(0.22, 1, 0.36, 1) 250ms both;
 }
 
 /* Calm view entrance (160–260ms budget) */
@@ -738,11 +911,11 @@ html.reduce-motion .mc-install-drop {
 
 .dark .mc-welcome-stage {
   background:
-    radial-gradient(circle at 86% 18%, rgba(74, 222, 128, 0.22) 0%, rgba(22, 163, 74, 0.10) 34%, transparent 62%),
-    radial-gradient(circle at 12% 94%, rgba(167, 243, 208, 0.08) 0%, transparent 46%),
-    linear-gradient(135deg, #041D10 0%, #0A3E1E 56%, #115E2E 100%);
-  border-color: rgba(74, 222, 128, 0.22);
-  box-shadow: 0 20px 44px -12px rgba(0, 0, 0, 0.55);
+    radial-gradient(circle at 86% 18%, rgba(79, 209, 138, 0.20) 0%, rgba(30, 106, 68, 0.12) 38%, transparent 64%),
+    radial-gradient(circle at 12% 94%, rgba(226, 240, 232, 0.10) 0%, transparent 46%),
+    linear-gradient(135deg, #103724 0%, #165134 56%, #1E6A44 100%);
+  border-color: rgba(226, 240, 232, 0.20);
+  box-shadow: 0 18px 40px -12px rgba(0, 0, 0, 0.40);
 }
 
 /* Ornate calligraphic 'f' stroke draw animation */
@@ -815,13 +988,13 @@ html.reduce-motion .mc-install-drop {
 }
 
 .dark .liquid-glass-modal {
-  background: rgba(13, 38, 25, 0.78);
-  backdrop-filter: blur(28px) saturate(1.65);
-  -webkit-backdrop-filter: blur(28px) saturate(1.65);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(34, 57, 46, 0.88);
+  backdrop-filter: blur(28px) saturate(1.55);
+  -webkit-backdrop-filter: blur(28px) saturate(1.55);
+  border: 1px solid rgba(226, 240, 232, 0.22);
   box-shadow:
-    0 28px 68px -16px rgba(0, 0, 0, 0.62),
-    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    0 28px 68px -16px rgba(0, 0, 0, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 
 .liquid-glass-exit {
@@ -842,14 +1015,14 @@ html.reduce-motion .mc-install-drop {
 
 .dark .liquid-glass-exit,
 .liquid-glass-exit-dark {
-  background: rgba(18, 40, 29, 0.62);
-  backdrop-filter: blur(22px) saturate(1.85);
-  -webkit-backdrop-filter: blur(22px) saturate(1.85);
-  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(41, 68, 55, 0.78);
+  backdrop-filter: blur(22px) saturate(1.75);
+  -webkit-backdrop-filter: blur(22px) saturate(1.75);
+  border: 1px solid rgba(226, 240, 232, 0.28);
   color: #FFFFFF;
   box-shadow:
-    0 12px 30px -6px rgba(0, 0, 0, 0.48),
-    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    0 12px 30px -6px rgba(0, 0, 0, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.20);
   transition: transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1), background-color 180ms ease;
 }
 

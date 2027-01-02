@@ -12,10 +12,13 @@ export interface ModuleTone {
   accent: string;
   soft: string;
   border: string;
+  subtleBorder: string;
   tint: string;
   deep: string;
   cardBg: string;
   badgeBg: string;
+  shadow: string;
+  shadowStrong: string;
 }
 
 function normalize(artworkKey = '', code = '', title = ''): string {
@@ -26,88 +29,89 @@ function normalize(artworkKey = '', code = '', title = ''): string {
 }
 
 /**
- * Distinct domain color coding (strictly Emerald, Crimson, Violet, Teal, Antique Gold, Olive — ZERO blue).
- * Order matters: specific disciplines (psych, mtu/methodo, sante publique, biologie) match before generic words.
+ * Mature clinical-editorial domain palette (ZERO blue, distinct yet cohesive).
+ * Uses CSS custom properties from src/index.css so light and dark modes switch
+ * atomically — light cards stay airy & refined, dark cards step up cleanly in
+ * brightness so every line and border stays crisp and effortless to read.
  */
 export function getModuleTone(artworkKey = '', code = '', title = ''): ModuleTone {
   const key = normalize(artworkKey, code, title);
 
-  const buildTone = (
-    accent: string,
-    deep: string,
-    rgb: string,
-    mixStart = 12,
-    mixEnd = 22
-  ): ModuleTone => ({
-    accent,
-    deep,
-    soft: `rgba(${rgb}, 0.16)`,
-    border: `rgba(${rgb}, 0.34)`,
-    tint: `rgba(${rgb}, 0.08)`,
-    cardBg: `linear-gradient(145deg, color-mix(in srgb, ${accent} ${mixStart}%, var(--surface)) 0%, color-mix(in srgb, ${accent} ${mixEnd}%, var(--surface)) 100%)`,
-    badgeBg: `linear-gradient(145deg, color-mix(in srgb, #FFFFFF 82%, ${accent}) 0%, color-mix(in srgb, ${accent} 22%, var(--surface)) 100%)`,
-  });
+  const buildTone = (token: string): ModuleTone => {
+    const accent = `var(--mod-${token}-accent)`;
+    const deep = `var(--mod-${token}-deep)`;
+    const rgb = `var(--mod-${token}-rgb)`;
+    return {
+      accent,
+      deep,
+      soft: `rgba(${rgb}, var(--mod-soft-alpha))`,
+      border: `rgba(${rgb}, var(--mod-border-alpha))`,
+      subtleBorder: `rgba(${rgb}, 0.22)`,
+      tint: `rgba(${rgb}, var(--mod-tint-alpha))`,
+      cardBg: `linear-gradient(145deg, color-mix(in srgb, ${accent} var(--mod-card-mix-a), var(--mod-card-base)) 0%, color-mix(in srgb, ${accent} var(--mod-card-mix-b), var(--mod-card-base)) 100%)`,
+      badgeBg: `linear-gradient(145deg, var(--mod-badge-base) 0%, color-mix(in srgb, ${accent} var(--mod-badge-mix), var(--mod-badge-base)) 100%)`,
+      shadow: `0 8px 22px -14px rgba(${rgb}, var(--mod-shadow-alpha))`,
+      shadowStrong: `0 10px 26px -12px rgba(${rgb}, calc(var(--mod-shadow-alpha) * 1.45))`,
+    };
+  };
 
   if (key.includes('anat') || key.includes('cardio') || key.includes('urg') || key.includes('reanim') || key.includes('hemato') || key.includes('sang')) {
-    return buildTone('#DC2626', '#7F1D1D', '220, 38, 38', 11, 21);
+    return buildTone('anat');
   }
   if (key.includes('psych') || key.includes('neuro') || key.includes('comm')) {
-    return buildTone('#7C3AED', '#4C1D95', '124, 58, 237', 12, 22);
+    return buildTone('psycho');
   }
   if (key.includes('methodo') || key.includes('mtu') || key.includes('travail universitaire')) {
-    return buildTone('#D97706', '#78350F', '217, 119, 6', 13, 24);
+    return buildTone('mtu');
   }
   if (key.includes('epidemio') || key.includes('sante publique') || key.includes('hyg') || key.includes('prevent')) {
-    return buildTone('#0F766E', '#094E48', '15, 118, 110', 12, 22);
+    return buildTone('sp');
   }
   if (key.includes('semio') || key.includes('clin')) {
-    return buildTone('#059669', '#064E3B', '5, 150, 105', 12, 22);
+    return buildTone('semio');
   }
   if (key.includes('biolog') || key.includes('genet') || key.includes('embryo') || key.includes('micro') || key.includes('parasit') || key.includes('immuno')) {
-    return buildTone('#A21CAF', '#581C87', '162, 28, 175', 11, 21);
+    return buildTone('bio');
   }
   if (key.includes('pharm') || key.includes('chim') || key.includes('tox') || key.includes('bioch')) {
-    return buildTone('#65A30D', '#365314', '101, 163, 13', 13, 23);
+    return buildTone('pharm');
   }
   if (key.includes('socio') || key.includes('ethiq') || key.includes('droit')) {
-    return buildTone('#B45309', '#78350F', '180, 83, 9', 12, 22);
+    return buildTone('socio');
   }
   // Introduction aux sciences infirmières / soins infirmiers & default
-  return buildTone('#15803D', '#0B4D25', '21, 128, 61', 12, 22);
+  return buildTone('intro');
 }
+
+const PLATE = 'var(--mod-icon-plate)';
 
 /**
  * Multi-layered, crafted SVG mini-illustrations for each nursing study module.
- * Each silhouette has distinct geometry, highlights, and fine secondary detail
- * so students instantly recognize modules at a glance.
+ * Uses CSS-variable accent/deep/plate colors for crisp contrast in both light & dark modes.
  */
 function renderDetailedIllustration(key: string, accent: string, deep: string): React.ReactNode {
   // ANATOMIE: Detailed heart silhouette + subtle chambers + dynamic ECG pulse + nodes
   if (key.includes('anat') || key.includes('physio') || key.includes('cardio')) {
     return (
       <svg viewBox="0 0 48 48" fill="none" className="h-full w-full" aria-hidden="true">
-        <circle cx="24" cy="24" r="18" fill={accent} fillOpacity="0.11" />
-        <circle cx="24" cy="24" r="14" stroke={accent} strokeOpacity="0.2" strokeWidth="1" strokeDasharray="3 3" />
-        {/* Layered heart body */}
+        <circle cx="24" cy="24" r="18" fill={accent} fillOpacity="0.12" />
+        <circle cx="24" cy="24" r="14" stroke={accent} strokeOpacity="0.24" strokeWidth="1" strokeDasharray="3 3" />
         <path
           d="M24 37.5C24 37.5 11.5 29.8 11.5 19.8C11.5 15.2 15 12 19.1 12C21.6 12 23.2 13.4 24 14.9C24.8 13.4 26.4 12 28.9 12C33 12 36.5 15.2 36.5 19.8C36.5 29.8 24 37.5 24 37.5Z"
           fill={accent}
-          fillOpacity="0.18"
+          fillOpacity="0.19"
           stroke={accent}
           strokeWidth="2.1"
           strokeLinejoin="round"
         />
-        {/* Subtle inner anatomical highlight lobe */}
         <path
           d="M15.8 19.5C15.8 17.2 17.2 15.6 19.2 15.4"
           stroke={deep}
-          strokeOpacity="0.45"
+          strokeOpacity="0.52"
           strokeWidth="1.6"
           strokeLinecap="round"
         />
-        {/* Arterial top notch ticks */}
         <path d="M21 10.6V8.5M26.5 10.8L27.8 8.7" stroke={accent} strokeWidth="1.7" strokeLinecap="round" />
-        {/* Crisp ECG waveform cutting across */}
         <path
           d="M9.5 24.5H16.5L19 20.5L22.5 29L25.8 18.5L28.5 25.5L30.8 24.5H38.5"
           stroke={deep}
@@ -120,32 +124,27 @@ function renderDetailedIllustration(key: string, accent: string, deep: string): 
     );
   }
 
-  // INTRO / Soins infirmiers: Nursing emblem shield with crisp cross, laurel arcs & diamond highlight
+  // INTRO / Soins infirmiers: Nursing emblem shield with crisp cross, laurel arcs & dot
   if (key.includes('intro') || key.includes('soin') || key.includes('nurs')) {
     return (
       <svg viewBox="0 0 48 48" fill="none" className="h-full w-full" aria-hidden="true">
-        <circle cx="24" cy="24" r="18" fill={accent} fillOpacity="0.10" />
-        {/* Soft botanical side arcs */}
-        <path d="M10.5 28.5C9.2 22.8 11 16.5 15.4 13" stroke={accent} strokeOpacity="0.42" strokeWidth="1.5" strokeLinecap="round" />
-        <path d="M37.5 28.5C38.8 22.8 37 16.5 32.6 13" stroke={accent} strokeOpacity="0.42" strokeWidth="1.5" strokeLinecap="round" />
-        {/* Emblem shield */}
+        <circle cx="24" cy="24" r="18" fill={accent} fillOpacity="0.12" />
+        <path d="M10.5 28.5C9.2 22.8 11 16.5 15.4 13" stroke={accent} strokeOpacity="0.45" strokeWidth="1.5" strokeLinecap="round" />
+        <path d="M37.5 28.5C38.8 22.8 37 16.5 32.6 13" stroke={accent} strokeOpacity="0.45" strokeWidth="1.5" strokeLinecap="round" />
         <path
           d="M24 9.5L35 13.8V24.2C35 31.4 30.3 36.6 24 39C17.7 36.6 13 31.4 13 24.2V13.8L24 9.5Z"
           fill={accent}
-          fillOpacity="0.16"
+          fillOpacity="0.18"
           stroke={accent}
           strokeWidth="2"
           strokeLinejoin="round"
         />
         <path
           d="M24 12.8L32 16V24C32 29.4 28.5 33.4 24 35.4C19.5 33.4 16 29.4 16 24V16L24 12.8Z"
-          fill="#FFFFFF"
-          fillOpacity="0.72"
+          fill={PLATE}
         />
-        {/* Crisp medical cross */}
         <rect x="21.7" y="18.2" width="4.6" height="12.2" rx="1.6" fill={deep} />
         <rect x="17.9" y="22" width="12.2" height="4.6" rx="1.6" fill={deep} />
-        {/* Top sparkle star */}
         <circle cx="24" cy="7" r="1.4" fill={accent} />
       </svg>
     );
@@ -155,12 +154,10 @@ function renderDetailedIllustration(key: string, accent: string, deep: string): 
   if (key.includes('methodo') || key.includes('mtu') || key.includes('travail')) {
     return (
       <svg viewBox="0 0 48 48" fill="none" className="h-full w-full" aria-hidden="true">
-        <circle cx="24" cy="24" r="18" fill={accent} fillOpacity="0.10" />
-        {/* Open book left & right pages */}
+        <circle cx="24" cy="24" r="18" fill={accent} fillOpacity="0.12" />
         <path
           d="M9.5 16C13.5 14 19 14.2 24 16.5V36C19 33.7 13.5 33.5 9.5 35.5V16Z"
-          fill="#FFFFFF"
-          fillOpacity="0.82"
+          fill={PLATE}
           stroke={accent}
           strokeWidth="1.9"
           strokeLinejoin="round"
@@ -168,83 +165,71 @@ function renderDetailedIllustration(key: string, accent: string, deep: string): 
         <path
           d="M38.5 16C34.5 14 29 14.2 24 16.5V36C29 33.7 34.5 33.5 38.5 35.5V16Z"
           fill={accent}
-          fillOpacity="0.17"
+          fillOpacity="0.18"
           stroke={accent}
           strokeWidth="1.9"
           strokeLinejoin="round"
         />
-        {/* Ruled note lines */}
-        <path d="M13 21.5L20.5 22.4M13 25.8L20.5 26.7M13 30L18.5 30.7" stroke={deep} strokeOpacity="0.65" strokeWidth="1.6" strokeLinecap="round" />
-        <path d="M27.5 22.4L35 21.5M27.5 26.7L34 25.9M27.5 30.7L32.5 30.1" stroke={accent} strokeOpacity="0.7" strokeWidth="1.6" strokeLinecap="round" />
-        {/* Bookmark ribbon */}
+        <path d="M13 21.5L20.5 22.4M13 25.8L20.5 26.7M13 30L18.5 30.7" stroke={deep} strokeOpacity="0.72" strokeWidth="1.6" strokeLinecap="round" />
+        <path d="M27.5 22.4L35 21.5M27.5 26.7L34 25.9M27.5 30.7L32.5 30.1" stroke={accent} strokeOpacity="0.78" strokeWidth="1.6" strokeLinecap="round" />
         <path d="M30.5 14.8V24.5L32.8 22.6L35 24.5V15.3" fill={deep} fillOpacity="0.88" />
-        {/* Guiding spark above spine */}
         <path d="M24 7.5L25.3 10.6L28.4 11.8L25.3 13L24 16.1L22.7 13L19.6 11.8L22.7 10.6L24 7.5Z" fill={accent} />
       </svg>
     );
   }
 
-  // PSYCHO / Psychologie & Sociologie: Dual brain hemispheres + neural synapse nodes + calm wave
+  // PSYCHO / Psychologie & Sociologie: Dual brain hemispheres + neural synapse nodes
   if (key.includes('psych') || key.includes('neuro') || key.includes('comm')) {
     return (
       <svg viewBox="0 0 48 48" fill="none" className="h-full w-full" aria-hidden="true">
-        <circle cx="24" cy="24" r="18" fill={accent} fillOpacity="0.11" />
-        <path d="M8.5 24C8.5 15.4 15.4 8.5 24 8.5" stroke={accent} strokeOpacity="0.28" strokeWidth="1.3" strokeDasharray="2.5 3" strokeLinecap="round" />
-        {/* Brain left & right lobes */}
+        <circle cx="24" cy="24" r="18" fill={accent} fillOpacity="0.12" />
+        <path d="M8.5 24C8.5 15.4 15.4 8.5 24 8.5" stroke={accent} strokeOpacity="0.30" strokeWidth="1.3" strokeDasharray="2.5 3" strokeLinecap="round" />
         <path
           d="M23.5 13C20.5 10.8 16.2 12 15.2 15.6C12.3 16.6 11 20.1 12.6 23.1C11 25.8 12.2 29.8 15.5 31C16.5 34.4 20.6 35.8 23.5 33.8V13Z"
           fill={accent}
-          fillOpacity="0.18"
+          fillOpacity="0.19"
           stroke={accent}
           strokeWidth="1.9"
           strokeLinejoin="round"
         />
         <path
           d="M24.5 13C27.5 10.8 31.8 12 32.8 15.6C35.7 16.6 37 20.1 35.4 23.1C37 25.8 35.8 29.8 32.5 31C31.5 34.4 27.4 35.8 24.5 33.8V13Z"
-          fill="#FFFFFF"
-          fillOpacity="0.68"
+          fill={PLATE}
           stroke={accent}
           strokeWidth="1.9"
           strokeLinejoin="round"
         />
-        {/* Sulci / neural pathways */}
         <path d="M16 19.5C18.2 19.5 19.5 21.5 18 23.5M15.8 27C18 26.5 20.2 28 20.5 30" stroke={deep} strokeWidth="1.5" strokeLinecap="round" />
-        <path d="M28 19.2L31.2 21.5L28.5 26.2L31.5 28.5" stroke={deep} strokeOpacity="0.8" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M28 19.2L31.2 21.5L28.5 26.2L31.5 28.5" stroke={deep} strokeOpacity="0.85" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
         <circle cx="28" cy="19.2" r="1.5" fill={accent} />
         <circle cx="31.2" cy="21.5" r="1.5" fill={deep} />
         <circle cx="28.5" cy="26.2" r="1.5" fill={accent} />
         <circle cx="31.5" cy="28.5" r="1.3" fill={deep} />
-        {/* Stem node */}
         <path d="M24 34V38" stroke={accent} strokeWidth="2" strokeLinecap="round" />
       </svg>
     );
   }
 
-  // SP / Santé publique & Épidémiologie: Globe with meridians framed by protective shield arcs & pulse dot
+  // SP / Santé publique & Épidémiologie: Globe with meridians framed by protective cross badge
   if (key.includes('epidemio') || key.includes('sante') || key.includes('hyg') || key.includes('prevent')) {
     return (
       <svg viewBox="0 0 48 48" fill="none" className="h-full w-full" aria-hidden="true">
-        <circle cx="24" cy="24" r="18" fill={accent} fillOpacity="0.11" />
-        {/* Globe body */}
-        <circle cx="24" cy="23.5" r="12.5" fill="#FFFFFF" fillOpacity="0.72" stroke={accent} strokeWidth="2" />
-        {/* Latitude & longitude curves */}
-        <ellipse cx="24" cy="23.5" rx="6" ry="12.5" stroke={accent} strokeOpacity="0.58" strokeWidth="1.5" />
-        <path d="M12.2 19.5H35.8M12.2 27.5H35.8" stroke={accent} strokeOpacity="0.48" strokeWidth="1.4" />
-        {/* Protective shield-check pill badge at bottom-right */}
-        <circle cx="33.5" cy="32.5" r="6.8" fill={deep} stroke="#FFFFFF" strokeWidth="2" />
-        <path d="M33.5 29.2V35.8M30.2 32.5H36.8" stroke="#FFFFFF" strokeWidth="2" strokeLinecap="round" />
-        {/* Tiny orbit care dots */}
+        <circle cx="24" cy="24" r="18" fill={accent} fillOpacity="0.12" />
+        <circle cx="24" cy="23.5" r="12.5" fill={PLATE} stroke={accent} strokeWidth="2" />
+        <ellipse cx="24" cy="23.5" rx="6" ry="12.5" stroke={accent} strokeOpacity="0.62" strokeWidth="1.5" />
+        <path d="M12.2 19.5H35.8M12.2 27.5H35.8" stroke={accent} strokeOpacity="0.52" strokeWidth="1.4" />
+        <circle cx="33.5" cy="32.5" r="6.8" fill={accent} stroke="var(--mod-badge-base)" strokeWidth="2" />
+        <path d="M33.5 29.3V35.7M30.3 32.5H36.7" stroke="var(--mod-badge-base)" strokeWidth="2" strokeLinecap="round" />
         <circle cx="11.5" cy="12" r="1.8" fill={accent} />
-        <circle cx="37.2" cy="13.5" r="1.3" fill={deep} fillOpacity="0.6" />
+        <circle cx="37.2" cy="13.5" r="1.3" fill={deep} fillOpacity="0.7" />
       </svg>
     );
   }
 
-  // BIOLOGIE: Rich cellular cross-section + DNA/ribosome dots + delicate membrane orbit
+  // BIOLOGIE: Rich cellular cross-section + organelles + delicate membrane orbit
   if (key.includes('biolog') || key.includes('micro') || key.includes('genet') || key.includes('embryo') || key.includes('parasit')) {
     return (
       <svg viewBox="0 0 48 48" fill="none" className="h-full w-full" aria-hidden="true">
-        {/* Outer orbiting membrane ellipse */}
         <ellipse
           cx="24"
           cy="24"
@@ -252,27 +237,24 @@ function renderDetailedIllustration(key: string, accent: string, deep: string): 
           ry="11"
           transform="rotate(-28 24 24)"
           stroke={accent}
-          strokeOpacity="0.32"
+          strokeOpacity="0.34"
           strokeWidth="1.4"
           strokeDasharray="3 2.5"
         />
-        {/* Cell cytoplasm */}
         <path
           d="M24 10.5C31.8 10.5 37 15.8 36.8 23.6C36.6 31.6 31.4 37.5 23.8 37.2C16.2 36.9 10.8 31.4 11.2 23.8C11.6 16.4 16.4 10.5 24 10.5Z"
           fill={accent}
-          fillOpacity="0.16"
+          fillOpacity="0.17"
           stroke={accent}
           strokeWidth="2"
         />
-        {/* Nucleus */}
-        <circle cx="23.5" cy="23.5" r="6.8" fill="#FFFFFF" fillOpacity="0.78" stroke={deep} strokeWidth="1.8" />
-        <circle cx="22.8" cy="22.8" r="3" fill={deep} fillOpacity="0.82" />
-        {/* Tiny organelles / ribosomes */}
+        <circle cx="23.5" cy="23.5" r="6.8" fill={PLATE} stroke={deep} strokeWidth="1.8" />
+        <circle cx="22.8" cy="22.8" r="3" fill={deep} fillOpacity="0.86" />
         <circle cx="31.2" cy="18.5" r="1.9" fill={accent} />
-        <circle cx="16.5" cy="29.5" r="2.1" fill={accent} fillOpacity="0.78" />
-        <circle cx="31" cy="29.8" r="1.4" fill={deep} fillOpacity="0.65" />
+        <circle cx="16.5" cy="29.5" r="2.1" fill={accent} fillOpacity="0.82" />
+        <circle cx="31" cy="29.8" r="1.4" fill={deep} fillOpacity="0.72" />
         <path d="M16.5 18.2C17.8 16.5 20.2 15.6 22 15.8" stroke={accent} strokeWidth="1.6" strokeLinecap="round" />
-        <circle cx="38.5" cy="14" r="2" fill={accent} fillOpacity="0.9" />
+        <circle cx="38.5" cy="14" r="2" fill={accent} fillOpacity="0.92" />
       </svg>
     );
   }
@@ -281,8 +263,7 @@ function renderDetailedIllustration(key: string, accent: string, deep: string): 
   if (key.includes('semio') || key.includes('clin')) {
     return (
       <svg viewBox="0 0 48 48" fill="none" className="h-full w-full" aria-hidden="true">
-        <circle cx="24" cy="24" r="18" fill={accent} fillOpacity="0.11" />
-        {/* Earpieces & U-tube */}
+        <circle cx="24" cy="24" r="18" fill={accent} fillOpacity="0.12" />
         <path
           d="M15.5 12V19.5C15.5 23.6 18.8 27 23 27C27.2 27 30.5 23.6 30.5 19.5V12"
           stroke={deep}
@@ -291,17 +272,14 @@ function renderDetailedIllustration(key: string, accent: string, deep: string): 
         />
         <circle cx="15.5" cy="11.5" r="2" fill={accent} />
         <circle cx="30.5" cy="11.5" r="2" fill={accent} />
-        {/* Tubing curving to diaphragm */}
         <path
           d="M23 27V31.5C23 35.1 25.9 38 29.5 38C33.1 38 36 35.1 36 31.5V27"
           stroke={accent}
           strokeWidth="2.1"
           strokeLinecap="round"
         />
-        {/* Chestpiece diaphragm */}
-        <circle cx="36" cy="23.8" r="4.6" fill="#FFFFFF" fillOpacity="0.88" stroke={deep} strokeWidth="2" />
+        <circle cx="36" cy="23.8" r="4.6" fill={PLATE} stroke={deep} strokeWidth="2" />
         <circle cx="36" cy="23.8" r="1.8" fill={accent} />
-        {/* Small clinical wave tick */}
         <path d="M9.8 31H13L14.5 28L16.5 34L18.2 31H20" stroke={accent} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     );
@@ -311,11 +289,10 @@ function renderDetailedIllustration(key: string, accent: string, deep: string): 
   if (key.includes('pharm') || key.includes('chim') || key.includes('tox') || key.includes('bioch')) {
     return (
       <svg viewBox="0 0 48 48" fill="none" className="h-full w-full" aria-hidden="true">
-        <circle cx="24" cy="24" r="18" fill={accent} fillOpacity="0.11" />
+        <circle cx="24" cy="24" r="18" fill={accent} fillOpacity="0.12" />
         <path
           d="M20 11.5H28M21.5 11.5V20.5L13.5 33.8C12.7 35.1 13.7 36.8 15.2 36.8H32.8C34.3 36.8 35.3 35.1 34.5 33.8L26.5 20.5V11.5"
-          fill="#FFFFFF"
-          fillOpacity="0.72"
+          fill={PLATE}
           stroke={accent}
           strokeWidth="2"
           strokeLinecap="round"
@@ -327,10 +304,10 @@ function renderDetailedIllustration(key: string, accent: string, deep: string): 
           fillOpacity="0.34"
         />
         <circle cx="22.5" cy="31.5" r="1.5" fill={deep} />
-        <circle cx="27.2" cy="32.4" r="1.2" fill={deep} fillOpacity="0.75" />
+        <circle cx="27.2" cy="32.4" r="1.2" fill={deep} fillOpacity="0.8" />
         <circle cx="24.5" cy="17" r="1.5" fill={accent} />
-        <circle cx="26.8" cy="13.8" r="1.1" fill={deep} fillOpacity="0.6" />
-        <path d="M18.5 25.2H20.5M20 22.8H21.5" stroke={deep} strokeOpacity="0.55" strokeWidth="1.4" strokeLinecap="round" />
+        <circle cx="26.8" cy="13.8" r="1.1" fill={deep} fillOpacity="0.68" />
+        <path d="M18.5 25.2H20.5M20 22.8H21.5" stroke={deep} strokeOpacity="0.62" strokeWidth="1.4" strokeLinecap="round" />
       </svg>
     );
   }
@@ -339,7 +316,7 @@ function renderDetailedIllustration(key: string, accent: string, deep: string): 
   if (key.includes('hemato') || key.includes('immuno') || key.includes('sang')) {
     return (
       <svg viewBox="0 0 48 48" fill="none" className="h-full w-full" aria-hidden="true">
-        <circle cx="24" cy="24" r="18" fill={accent} fillOpacity="0.10" />
+        <circle cx="24" cy="24" r="18" fill={accent} fillOpacity="0.12" />
         <path
           d="M24 9.5C24 9.5 13.5 22.2 13.5 29C13.5 34.8 18.2 39 24 39C29.8 39 34.5 34.8 34.5 29C34.5 22.2 24 9.5 24 9.5Z"
           fill={accent}
@@ -354,9 +331,9 @@ function renderDetailedIllustration(key: string, accent: string, deep: string): 
           strokeWidth="1.8"
           strokeLinecap="round"
         />
-        <circle cx="29.5" cy="24.5" r="2.2" fill="#FFFFFF" fillOpacity="0.82" />
-        <circle cx="11.5" cy="18.5" r="1.8" fill={accent} fillOpacity="0.65" />
-        <circle cx="36.5" cy="19.5" r="1.4" fill={deep} fillOpacity="0.55" />
+        <circle cx="29.5" cy="24.5" r="2.2" fill={PLATE} />
+        <circle cx="11.5" cy="18.5" r="1.8" fill={accent} fillOpacity="0.68" />
+        <circle cx="36.5" cy="19.5" r="1.4" fill={deep} fillOpacity="0.62" />
       </svg>
     );
   }
@@ -364,8 +341,8 @@ function renderDetailedIllustration(key: string, accent: string, deep: string): 
   // Default refined botanical-academic book emblem
   return (
     <svg viewBox="0 0 48 48" fill="none" className="h-full w-full" aria-hidden="true">
-      <circle cx="24" cy="24" r="18" fill={accent} fillOpacity="0.11" />
-      <rect x="13" y="10.5" width="22" height="27" rx="4.5" fill="#FFFFFF" fillOpacity="0.82" stroke={accent} strokeWidth="2" />
+      <circle cx="24" cy="24" r="18" fill={accent} fillOpacity="0.12" />
+      <rect x="13" y="10.5" width="22" height="27" rx="4.5" fill={PLATE} stroke={accent} strokeWidth="2" />
       <rect x="13" y="10.5" width="5.5" height="27" rx="2.5" fill={accent} fillOpacity="0.26" />
       <path d="M22.5 18.5H30.5M22.5 23.5H29.5M22.5 28.5H27.5" stroke={deep} strokeWidth="1.8" strokeLinecap="round" />
       <path d="M27.5 10.5V16.8L29.6 15.2L31.7 16.8V10.5" fill={deep} />
@@ -391,7 +368,7 @@ export const ModuleArtwork: React.FC<ModuleArtworkProps> = ({
     return (
       <div
         aria-hidden="true"
-        className="pointer-events-none select-none opacity-[0.23] transition-transform duration-300 group-hover:scale-105 group-hover:rotate-3"
+        className="pointer-events-none select-none opacity-[0.20] transition-transform duration-300 group-hover:scale-105 group-hover:rotate-3 dark:opacity-[0.26]"
         style={{ width: size === 'lg' ? 108 : 80, height: size === 'lg' ? 108 : 80 }}
       >
         {svg}
@@ -411,7 +388,7 @@ export const ModuleArtwork: React.FC<ModuleArtworkProps> = ({
       style={{
         background: tone.badgeBg,
         borderColor: tone.border,
-        boxShadow: `0 6px 14px -8px ${tone.accent}66`,
+        boxShadow: tone.shadow,
       }}
       className={`flex ${dim} shrink-0 items-center justify-center border transition-transform duration-200 group-hover:scale-[1.05]`}
       aria-hidden="true"

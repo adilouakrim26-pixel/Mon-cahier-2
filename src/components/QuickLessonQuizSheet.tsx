@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Minus, Play, Plus, X } from 'lucide-react';
+import { Minus, Play, Plus, Sparkles, X } from 'lucide-react';
 import type { ActiveQuizSession, CourseModule, Lesson, Question } from '../types';
 import { prioritizeQuestions, readExercisePrefs, saveExercisePrefs } from '../lib/studentState';
+import { formatLessonDisplayTitle } from '../lib/moduleMeta';
 import { useLanguage } from '../hooks/useLanguage';
 import { useBackHandler } from '../hooks/useBackHandler';
 
@@ -20,8 +21,11 @@ interface QuickLessonQuizSheetProps {
 type FormatChoice = 'QCU' | 'QCM' | 'Mixte';
 
 /**
- * Ultra-minimal Liquid Glass sheet launched from inside a lesson (top bar or end of lesson).
- * Displays ONLY: Question Count, Format (QCU / QCM / Mix), and a crisp Start button.
+ * Clean, elevated Liquid Glass quick-quiz sheet comfortably positioned for thumb reach.
+ * - Shows ONLY: Count (with quiet `/ unseen` slash), Format (QCU / QCM / Mix), and Start.
+ * - No "Max" button.
+ * - When the student chooses more than the remaining unseen count, celebrates their progress
+ *   with a warm encouraging note explaining a few seen questions will return for review.
  */
 export const QuickLessonQuizSheet: React.FC<QuickLessonQuizSheetProps> = ({
   open,
@@ -51,6 +55,11 @@ export const QuickLessonQuizSheet: React.FC<QuickLessonQuizSheetProps> = ({
     return lessonQuestionsAll.filter((q) => q.questionType === format);
   }, [lessonQuestionsAll, format]);
 
+  const unseenCount = useMemo(() => {
+    const map = seenCounts || {};
+    return availableQuestions.filter((q) => !map[q.id]).length;
+  }, [availableQuestions, seenCounts]);
+
   useEffect(() => {
     if (!open || !lesson) return;
     const saved = readExercisePrefs(uid);
@@ -62,19 +71,23 @@ export const QuickLessonQuizSheet: React.FC<QuickLessonQuizSheetProps> = ({
 
     const pool =
       nextFmt === 'Mixte'
-        ? lessonQuestionsAll.length
-        : lessonQuestionsAll.filter((q) => q.questionType === nextFmt).length;
-    setCount(pool > 0 ? Math.min(Math.max(1, saved.count || 10), pool) : 0);
-  }, [open, lesson, uid, lessonQuestionsAll]);
+        ? lessonQuestionsAll
+        : lessonQuestionsAll.filter((q) => q.questionType === nextFmt);
+    const poolUnseen = pool.filter((q) => !(seenCounts || {})[q.id]).length;
+    const smartCap = poolUnseen > 0 ? poolUnseen : pool.length;
+    const preferred = Math.max(1, saved.count || 10);
+    setCount(pool.length > 0 ? Math.min(preferred, smartCap) : 0);
+  }, [open, lesson, uid, lessonQuestionsAll, seenCounts]);
 
   useEffect(() => {
     if (!open) return;
     if (availableQuestions.length === 0) {
       setCount(0);
     } else if (count < 1 || count > availableQuestions.length) {
-      setCount(Math.min(10, availableQuestions.length));
+      const cap = unseenCount > 0 ? unseenCount : availableQuestions.length;
+      setCount(Math.min(10, cap));
     }
-  }, [open, availableQuestions.length, count]);
+  }, [open, availableQuestions.length, unseenCount, count]);
 
   useEffect(() => {
     if (!open) return;
@@ -88,7 +101,9 @@ export const QuickLessonQuizSheet: React.FC<QuickLessonQuizSheetProps> = ({
   if (!open || !lesson || typeof document === 'undefined') return null;
 
   const maxAvailable = availableQuestions.length;
-  const presets = [5, 10, 15, 20].filter((n) => n < maxAvailable);
+  const displayTitle = formatLessonDisplayTitle(lesson.title);
+  const presets = [5, 10, 15, 20].filter((n) => n <= maxAvailable);
+  const exceedsUnseen = maxAvailable > 0 && count > unseenCount;
 
   const handleStart = () => {
     if (maxAvailable === 0 || count < 1) return;
@@ -111,27 +126,27 @@ export const QuickLessonQuizSheet: React.FC<QuickLessonQuizSheetProps> = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[150] flex items-end justify-center p-3 sm:items-center sm:p-5"
+      className="fixed inset-0 z-[150] flex items-center justify-center px-4 pb-10 pt-6 sm:p-6"
       role="dialog"
       aria-modal="true"
-      aria-label={`${t.exercises} — ${lesson.title}`}
+      aria-label={`${t.exercises} — ${displayTitle}`}
     >
       {/* Translucent backdrop */}
       <div
         onClick={onClose}
         aria-hidden="true"
-        className="absolute inset-0 bg-[#04140B]/48 backdrop-blur-[6px] mc-backdrop-in"
+        className="absolute inset-0 bg-[#04140B]/50 backdrop-blur-[6px] mc-backdrop-in"
       />
 
-      {/* Compact Liquid Glass Surface */}
-      <div className="liquid-glass-modal relative z-10 w-full max-w-[420px] rounded-[28px] p-5 text-[var(--ink)] mc-sheet-spring">
+      {/* Elevated, Organized Liquid Glass Card */}
+      <div className="liquid-glass-modal relative z-10 w-full max-w-[410px] rounded-[28px] p-5 text-[var(--ink)] shadow-[0_28px_64px_-16px_rgba(4,20,11,0.45)] mc-sheet-spring">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="truncate text-[16px] font-bold leading-snug text-[var(--ink)]">
-              {lesson.title}
+            <h2 className="truncate text-[17px] font-bold leading-snug text-[var(--ink)]">
+              {displayTitle}
             </h2>
-            <p className="mt-0.5 text-xs font-medium text-[var(--muted)] tabular-nums">
-              {t.availableCount(maxAvailable)}
+            <p className="mt-0.5 text-[12px] font-medium text-[var(--primary)] tabular-nums">
+              {unseenCount > 0 ? t.newQuestionsLeft(unseenCount) : t.allQuestionsSeen}
             </p>
           </div>
           <button
@@ -150,69 +165,86 @@ export const QuickLessonQuizSheet: React.FC<QuickLessonQuizSheetProps> = ({
           </p>
         ) : (
           <div className="mt-5 space-y-4">
-            {/* Count Selector */}
-            <div>
-              <span className="mb-2 block text-xs font-semibold text-[var(--muted)]">
+            {/* Organized Count Selector with subtle `/ unseen` slash */}
+            <div className="space-y-2.5">
+              <span className="block text-[12px] font-semibold text-[var(--muted)]">
                 {t.questionCount}
               </span>
-              <div className="flex items-center gap-2">
+
+              {/* Primary thumb-friendly stepper with `/ unseenCount` */}
+              <div className="flex items-center justify-between gap-3 rounded-[18px] bg-black/[0.04] p-2 dark:bg-white/[0.07]">
                 <button
                   type="button"
                   onClick={() => setCount((c) => Math.max(1, c - 1))}
                   disabled={count <= 1 || maxAvailable === 0}
                   aria-label="-"
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] bg-black/[0.05] text-[var(--ink)] transition active:scale-90 disabled:opacity-35 dark:bg-white/10"
+                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[14px] bg-white text-[var(--ink)] shadow-sm transition active:scale-90 disabled:opacity-35 dark:bg-[#0D2619]"
                 >
-                  <Minus className="h-4 w-4" strokeWidth={2.2} />
+                  <Minus className="h-4.5 w-4.5" strokeWidth={2.2} />
                 </button>
-                <div className="flex h-11 min-w-[56px] items-center justify-center rounded-[14px] bg-black/[0.04] px-3 font-mono-num text-lg font-bold text-[var(--ink)] tabular-nums dark:bg-white/8">
-                  {count}
+
+                <div
+                  dir="ltr"
+                  className="flex flex-1 items-baseline justify-center gap-1.5 font-mono-num tabular-nums"
+                >
+                  <span className="text-[28px] font-extrabold leading-none text-[var(--ink)]">
+                    {count}
+                  </span>
+                  <span className="text-[15px] font-semibold text-[var(--subtle)]">
+                    / {unseenCount}
+                  </span>
                 </div>
+
                 <button
                   type="button"
                   onClick={() => setCount((c) => Math.min(maxAvailable, c + 1))}
                   disabled={count >= maxAvailable}
                   aria-label="+"
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] bg-black/[0.05] text-[var(--ink)] transition active:scale-90 disabled:opacity-35 dark:bg-white/10"
+                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[14px] bg-white text-[var(--ink)] shadow-sm transition active:scale-90 disabled:opacity-35 dark:bg-[#0D2619]"
                 >
-                  <Plus className="h-4 w-4" strokeWidth={2.2} />
+                  <Plus className="h-4.5 w-4.5" strokeWidth={2.2} />
                 </button>
-                <div className="flex flex-1 items-center justify-end gap-1.5 overflow-x-auto">
-                  {presets.slice(0, 2).map((n) => (
-                    <button
-                      key={n}
-                      type="button"
-                      onClick={() => setCount(n)}
-                      className={`h-10 min-w-[40px] rounded-[12px] px-2.5 font-mono-num text-xs font-bold tabular-nums transition active:scale-95 ${
-                        count === n
-                          ? 'bg-[var(--primary)] text-white dark:text-[#06160E]'
-                          : 'bg-black/[0.05] text-[var(--ink)] dark:bg-white/10'
-                      }`}
-                    >
-                      {n}
-                    </button>
-                  ))}
-                  {maxAvailable > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setCount(maxAvailable)}
-                      className={`h-10 rounded-[12px] px-2.5 font-mono-num text-xs font-bold tabular-nums transition active:scale-95 ${
-                        count === maxAvailable
-                          ? 'bg-[var(--primary)] text-white dark:text-[#06160E]'
-                          : 'bg-black/[0.05] text-[var(--primary)] dark:bg-white/10'
-                      }`}
-                    >
-                      Max
-                    </button>
-                  )}
-                </div>
               </div>
+
+              {/* Clean preset chips (NO Max button) */}
+              {presets.length > 0 && (
+                <div className="flex items-center gap-2">
+                  {presets.map((n) => {
+                    const active = count === n;
+                    const beyondUnseen = n > unseenCount;
+                    return (
+                      <button
+                        key={n}
+                        type="button"
+                        onClick={() => setCount(n)}
+                        className={`flex h-10 flex-1 items-center justify-center rounded-[13px] font-mono-num text-[13px] font-bold tabular-nums transition active:scale-95 ${
+                          active
+                            ? 'bg-[var(--primary)] text-white shadow-sm dark:text-[#06160E]'
+                            : beyondUnseen
+                            ? 'border border-dashed border-[var(--primary)]/35 bg-[var(--primary-soft)]/50 text-[var(--primary)]'
+                            : 'bg-black/[0.05] text-[var(--ink)] hover:bg-black/[0.08] dark:bg-white/10'
+                        }`}
+                      >
+                        {n}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Warm encouraging message when chosen count exceeds remaining unseen questions */}
+              {exceedsUnseen && (
+                <div className="flex items-start gap-2 rounded-[14px] border border-[var(--primary)]/20 bg-[var(--primary-soft)]/85 px-3 py-2 text-[12px] font-medium leading-snug text-[var(--primary)]">
+                  <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={2.2} />
+                  <span>{t.repeatQuestionsEncouragement}</span>
+                </div>
+              )}
             </div>
 
             {/* Format + Start Row */}
-            <div className="flex items-end gap-2.5">
+            <div className="flex items-end gap-2.5 pt-0.5">
               <div className="min-w-0 flex-1">
-                <span className="mb-2 block text-xs font-semibold text-[var(--muted)]">
+                <span className="mb-1.5 block text-[12px] font-semibold text-[var(--muted)]">
                   {t.questionFormat}
                 </span>
                 <div className="grid grid-cols-3 gap-1 rounded-[15px] bg-black/[0.05] p-1 dark:bg-white/10">
@@ -228,7 +260,7 @@ export const QuickLessonQuizSheet: React.FC<QuickLessonQuizSheetProps> = ({
                         type="button"
                         disabled={optPool === 0}
                         onClick={() => setFormat(opt)}
-                        className={`min-h-[42px] rounded-[11px] px-1 text-xs font-bold transition active:scale-95 disabled:opacity-35 whitespace-nowrap ${
+                        className={`min-h-[44px] rounded-[11px] px-1 text-xs font-bold transition active:scale-95 disabled:opacity-35 whitespace-nowrap ${
                           active
                             ? 'bg-white text-[var(--ink)] shadow-sm dark:bg-[#0D2619] dark:text-[#ECFDF3]'
                             : 'text-[var(--muted)] hover:text-[var(--ink)]'
@@ -245,7 +277,7 @@ export const QuickLessonQuizSheet: React.FC<QuickLessonQuizSheetProps> = ({
                 type="button"
                 onClick={handleStart}
                 disabled={maxAvailable === 0 || count < 1}
-                className="inline-flex h-[50px] shrink-0 items-center justify-center gap-1.5 rounded-[15px] bg-gradient-to-br from-[#15803D] to-[#0B4D25] px-5 text-sm font-bold text-white shadow-[0_10px_24px_rgba(21,128,61,0.30)] transition hover:opacity-95 active:scale-[0.94] disabled:opacity-40 whitespace-nowrap"
+                className="inline-flex h-[52px] shrink-0 items-center justify-center gap-1.5 rounded-[15px] bg-gradient-to-br from-[#15803D] to-[#0B4D25] px-5 text-sm font-bold text-white shadow-[0_10px_24px_rgba(21,128,61,0.30)] transition hover:opacity-95 active:scale-[0.94] disabled:opacity-40 whitespace-nowrap"
               >
                 <Play className="h-4 w-4 fill-current" strokeWidth={1.8} />
                 <span>{t.start}</span>

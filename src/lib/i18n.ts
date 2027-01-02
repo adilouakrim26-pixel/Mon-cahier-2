@@ -88,6 +88,9 @@ export interface TranslationStrings {
   questionFormat: string;
   formatMix: string;
   availableCount: (n: number) => string;
+  newQuestionsLeft: (n: number) => string;
+  allQuestionsSeen: string;
+  repeatQuestionsEncouragement: string;
   noQuestionsForLesson: string;
   nextLesson: string;
   endLessonExercises: string;
@@ -147,6 +150,10 @@ const FR: TranslationStrings = {
   questionFormat: 'Format',
   formatMix: 'Mix',
   availableCount: (n) => `${n} q. dispo`,
+  newQuestionsLeft: (n) => `${n} nouvelle${n > 1 ? 's' : ''} restante${n > 1 ? 's' : ''}`,
+  allQuestionsSeen: 'Bravo ! Tu as déjà exploré toutes les questions.',
+  repeatQuestionsEncouragement:
+    'Bravo, tu as déjà bien avancé ! Quelques questions déjà vues reviendront pour réviser.',
   noQuestionsForLesson: 'Aucune question disponible pour ce cours.',
   nextLesson: 'Suivant',
   endLessonExercises: 'S’entraîner sur ce cours',
@@ -206,6 +213,10 @@ const AR: TranslationStrings = {
   questionFormat: 'الصيغة',
   formatMix: 'Mix',
   availableCount: (n) => `${n} سؤال متوفر`,
+  newQuestionsLeft: (n) => `${n} سؤال جديد باقي`,
+  allQuestionsSeen: 'تبارك الله! شفتي الأسئلة كاملة.',
+  repeatQuestionsEncouragement:
+    'تبارك الله عليك، ديجا خدمتي بزاف! بعض الأسئلة غتكون معاودة غير باش تثبت المعلومة.',
   noQuestionsForLesson: 'ما كايناش أسئلة لهاد الدرس دابا.',
   nextLesson: 'التالي',
   endLessonExercises: 'تمارين على هاد الدرس',
@@ -265,6 +276,10 @@ const EN: TranslationStrings = {
   questionFormat: 'Format',
   formatMix: 'Mix',
   availableCount: (n) => `${n} Q available`,
+  newQuestionsLeft: (n) => `${n} new left`,
+  allQuestionsSeen: 'Awesome! You’ve already seen every question.',
+  repeatQuestionsEncouragement:
+    'Great job practicing so much! A few questions will repeat to help you review.',
   noQuestionsForLesson: 'No questions available for this lesson yet.',
   nextLesson: 'Next',
   endLessonExercises: 'Practice this lesson',

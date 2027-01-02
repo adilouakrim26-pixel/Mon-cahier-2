@@ -45,6 +45,7 @@ import { useBackHandler } from '../hooks/useBackHandler';
 import { useLongPressReorder } from '../hooks/useLongPressReorder';
 import { useLanguage } from '../hooks/useLanguage';
 import { formatLessonDisplayTitle, getLessonTopicVisual } from '../lib/moduleMeta';
+import { getModuleTone, ModuleArtwork } from './ModuleArtwork';
 import { ActionPopoverMenu, type PopoverMenuItem } from './ActionPopoverMenu';
 import { ConfirmDialog } from './ConfirmDialog';
 import { MoveModuleDialog, RenameDialog } from './AdminQuickModals';
@@ -698,32 +699,59 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
 
   return (
     <div className={mobileShowReader ? 'space-y-4' : 'space-y-4 mc-view-enter'}>
-      {/* Compact Module Header: Full module title (no abbreviation) + Back button on the right */}
-      {!mobileShowReader && (
-        <div
-          dir="ltr"
-          className="flex items-start justify-between gap-3 pt-0.5 pb-1"
-        >
-          <div className="min-w-0 flex-1">
-            <h1 className="text-[20px] font-bold leading-snug tracking-tight text-[var(--ink)] sm:text-[24px]">
-              {selectedModule ? selectedModule.title : t.navCours}
-            </h1>
-            <p className="mt-0.5 text-[12px] font-medium text-[var(--muted)] tabular-nums">
-              {t.coursesCount(filteredLessons.length)}
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={onBackToModules}
-            aria-label={t.backToModules}
-            className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-[var(--outline)] bg-[var(--surface)] px-3.5 text-xs font-semibold text-[var(--primary)] shadow-[0_4px_12px_-6px_rgba(11,31,20,0.14)] transition hover:bg-[var(--primary-soft)] active:scale-92"
+      {/* Compact Module Header: Full module title + module emblem + Back button on the right */}
+      {!mobileShowReader && (() => {
+        const headerTone = selectedModule
+          ? getModuleTone(selectedModule.artworkKey, selectedModule.code, selectedModule.title)
+          : null;
+        return (
+          <div
+            dir="ltr"
+            className="flex items-center justify-between gap-3 pt-0.5 pb-1"
           >
-            <ArrowLeft className="h-4 w-4 shrink-0" strokeWidth={2.2} />
-            <span className="hidden sm:inline">{t.backToModules}</span>
-          </button>
-        </div>
-      )}
+            <div className="flex min-w-0 flex-1 items-center gap-3">
+              {selectedModule && (
+                <ModuleArtwork
+                  artworkKey={selectedModule.artworkKey}
+                  code={selectedModule.code}
+                  title={selectedModule.title}
+                  size="sm"
+                />
+              )}
+              <div className="min-w-0 flex-1">
+                <h1
+                  style={headerTone ? { color: headerTone.accent } : undefined}
+                  className="line-clamp-2 text-[19px] font-extrabold leading-tight tracking-tight text-[var(--ink)] sm:text-[23px]"
+                >
+                  {selectedModule ? selectedModule.title : t.navCours}
+                </h1>
+                <p className="mt-0.5 text-[12px] font-semibold text-[var(--ink)]/70 tabular-nums">
+                  {t.coursesCount(filteredLessons.length)}
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={onBackToModules}
+              aria-label={t.backToModules}
+              style={
+                headerTone
+                  ? {
+                      borderColor: headerTone.border,
+                      color: headerTone.accent,
+                      background: headerTone.cardBg,
+                    }
+                  : undefined
+              }
+              className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-[var(--outline)] bg-[var(--surface)] px-3.5 text-xs font-bold text-[var(--primary)] shadow-[0_4px_12px_-6px_rgba(11,31,20,0.16)] transition active:scale-92"
+            >
+              <ArrowLeft className="h-4 w-4 shrink-0" strokeWidth={2.3} />
+              <span className="hidden sm:inline">{t.backToModules}</span>
+            </button>
+          </div>
+        );
+      })()}
 
       {/* Split View on Desktop; Full-Viewport Immersive Reader on Mobile */}
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
@@ -808,7 +836,7 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
 
           <div
             ref={lessonListScrollRef}
-            className="max-h-[76dvh] space-y-2 overflow-y-auto pr-0.5 pb-28 lg:max-h-[calc(100dvh-195px)] lg:pb-4"
+            className="space-y-2.5 pb-10 lg:max-h-[calc(100dvh-195px)] lg:overflow-y-auto lg:pr-0.5 lg:pb-6"
           >
             {filteredLessons.length === 0 ? (
               <div className="mc-card rounded-2xl p-6 text-center text-sm text-[var(--subtle)]">
@@ -836,6 +864,13 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                 const done = completedLessonIds.has(lesson.id);
                 const offlineReady = isLessonOfflineReady(lesson, cachedOfflineIds);
                 const dragProps = getItemProps(lesson.id, idx);
+                const parentMod =
+                  selectedModule || modules.find((m) => m.id === lesson.moduleId) || null;
+                const modTone = getModuleTone(
+                  parentMod?.artworkKey,
+                  parentMod?.code,
+                  parentMod?.title
+                );
                 const topic = getLessonTopicVisual(lesson, idx);
                 const TopicIcon = topic.icon;
                 const lastAtt = lastAttemptByLesson.get(lesson.id);
@@ -850,32 +885,32 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                     onContextMenu={dragProps.onContextMenu}
                     style={{
                       ...dragProps.style,
-                      borderColor: selected ? `${topic.accent}66` : undefined,
+                      background: dragProps.isDraggedItem ? modTone.soft : modTone.cardBg,
+                      borderColor: selected ? modTone.accent : modTone.border,
+                      boxShadow: selected
+                        ? modTone.shadowStrong
+                        : modTone.shadow,
                     }}
                     className={
                       dragProps.isDraggedItem
-                        ? 'flex min-h-[66px] w-full items-center justify-center rounded-[18px] border-2 border-dashed border-[var(--primary)]/40 bg-[var(--primary-soft)]/35'
-                        : `group relative flex min-h-[66px] w-full items-center gap-2.5 overflow-hidden rounded-[18px] border bg-[var(--surface)] px-3 py-2.5 select-none transition-all duration-180 active:scale-[0.985] ${
-                            selected
-                              ? 'shadow-[0_10px_24px_-14px_rgba(11,31,20,0.20)]'
-                              : isDragging
-                              ? 'border-[var(--outline)]'
-                              : 'border-[var(--outline)] hover:bg-[var(--surface-warm)]'
+                        ? 'flex min-h-[70px] w-full items-center justify-center rounded-[20px] border-2 border-dashed'
+                        : `group relative flex min-h-[70px] w-full items-center gap-2.5 overflow-hidden rounded-[20px] px-3 py-2.5 select-none transition-all duration-180 active:scale-[0.985] ${
+                            selected ? 'border-2' : 'border'
                           }`
                     }
                   >
                     {!dragProps.isDraggedItem && (
                       <>
-                        {/* Soft translucent topic tint */}
+                        {/* Subtle decorative halo behind the icon badge to reinforce module identity */}
                         <div
                           aria-hidden="true"
                           style={{
-                            background: `radial-gradient(circle at 0% 50%, ${topic.soft} 0%, transparent 58%)`,
+                            background: `radial-gradient(circle at 12% 50%, ${modTone.soft} 0%, transparent 55%)`,
                           }}
                           className="pointer-events-none absolute inset-0"
                         />
 
-                        {/* Large Translucent Editorial Index Numeral (01, 02, 03...) */}
+                        {/* Large Crisp Editorial Index Numeral + Crafted Topic Icon in Module Color */}
                         <button
                           type="button"
                           onClick={() => {
@@ -885,34 +920,40 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                           className="relative flex min-w-0 flex-1 items-center gap-2.5 text-start"
                         >
                           <span
-                            style={{ color: topic.accent }}
-                            className="w-[30px] shrink-0 font-condensed text-[27px] font-extrabold leading-none opacity-30 tabular-nums transition-opacity group-hover:opacity-50"
+                            style={{ color: modTone.accent }}
+                            className="w-[30px] shrink-0 font-condensed text-[27px] font-extrabold leading-none opacity-55 tabular-nums transition-opacity group-hover:opacity-80 dark:opacity-70"
                             aria-hidden="true"
                           >
                             {String(idx + 1).padStart(2, '0')}
                           </span>
 
-                          {/* Distinct Topic-Specific Icon Badge */}
+                          {/* Distinct Topic-Specific Icon crafted inside parent module's identity badge */}
                           <span
                             style={{
-                              backgroundColor: topic.soft,
-                              color: topic.accent,
+                              background: modTone.badgeBg,
+                              color: modTone.accent,
+                              borderColor: modTone.border,
+                              boxShadow: modTone.shadow,
                             }}
-                            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px]"
+                            className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-[13px] border"
                             aria-hidden="true"
                           >
-                            <TopicIcon className="h-[18px] w-[18px]" strokeWidth={2} />
+                            <span
+                              style={{ borderColor: modTone.subtleBorder }}
+                              className="pointer-events-none absolute inset-[2px] rounded-[10px] border border-dashed"
+                            />
+                            <TopicIcon className="relative h-[19px] w-[19px]" strokeWidth={2.2} />
                           </span>
 
                           <div className="min-w-0 flex-1">
                             <p className="truncate text-[14.5px] font-bold leading-snug text-[var(--ink)]">
                               {cleanTitle}
                             </p>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] font-medium text-[var(--muted)] tabular-nums">
+                            <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11.5px] font-semibold text-[var(--ink)]/75 tabular-nums">
                               {lastAtt && (
                                 <span
-                                  style={{ color: topic.accent }}
-                                  className="font-semibold"
+                                  style={{ color: modTone.accent }}
+                                  className="font-bold"
                                 >
                                   {formatMoroccanGrade(lastAtt.score, lastAtt.total)}
                                 </span>
@@ -930,7 +971,7 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                               {offlineReady && (
                                 <>
                                   <span aria-hidden="true">·</span>
-                                  <span className="text-[var(--success)] font-semibold">OK</span>
+                                  <span className="font-bold text-[var(--success)]">OK</span>
                                 </>
                               )}
                             </div>

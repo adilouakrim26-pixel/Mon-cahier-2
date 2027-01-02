@@ -468,7 +468,7 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
 
       {/* Main Content Area */}
       <main className="lg:ps-[264px]">
-        <div className="mx-auto w-full max-w-[1160px] px-4 pt-4 pb-[calc(108px+env(safe-area-inset-bottom))] sm:px-6 sm:pb-14 lg:px-8 lg:py-7 lg:pb-12">
+        <div className="mx-auto w-full max-w-[1160px] px-4 pt-4 pb-[calc(156px+env(safe-area-inset-bottom))] sm:px-6 sm:pb-14 lg:px-8 lg:py-7 lg:pb-12">
           {children}
         </div>
       </main>
