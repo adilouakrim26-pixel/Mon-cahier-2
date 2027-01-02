@@ -412,6 +412,46 @@ export async function deleteAllQuestions(): Promise<{ deleted: number; version: 
   return { deleted: docs.length, version };
 }
 
+export async function updatePublishedQuestion(
+  questionId: string,
+  updates: {
+    prompt?: string;
+    options?: string[];
+    correctIndices?: number[];
+    explanation?: string;
+    moduleId?: string;
+    moduleTitle?: string;
+    lessonId?: string;
+    lessonTitle?: string;
+  }
+): Promise<number> {
+  const payload: Record<string, unknown> = {};
+  if (typeof updates.prompt === 'string') {
+    payload.prompt = updates.prompt.trim().slice(0, 1500);
+  }
+  if (Array.isArray(updates.options)) {
+    payload.options = updates.options.map((o) => o.trim()).filter(Boolean).slice(0, 8);
+  }
+  if (Array.isArray(updates.correctIndices)) {
+    payload.correctIndices = updates.correctIndices.slice(0, 8);
+  }
+  if (typeof updates.explanation === 'string') {
+    payload.explanation = updates.explanation.replace(/[{}]/g, '').trim().slice(0, 1500);
+  }
+  if (updates.moduleId !== undefined) payload.moduleId = updates.moduleId;
+  if (updates.moduleTitle !== undefined) payload.moduleTitle = updates.moduleTitle;
+  if (updates.lessonId !== undefined) payload.lessonId = updates.lessonId;
+  if (updates.lessonTitle !== undefined) payload.lessonTitle = updates.lessonTitle;
+
+  await updateDoc(doc(db, 'questions', questionId), payload);
+  return bumpQuestionsVersion();
+}
+
+export async function deletePublishedQuestion(questionId: string): Promise<number> {
+  await deleteDoc(doc(db, 'questions', questionId));
+  return bumpQuestionsVersion();
+}
+
 export async function fetchAllUsersForAdmin(): Promise<UserProfile[]> {
   const snap = await getDocs(query(collection(db, 'users'), limit(300)));
   return snap.docs
@@ -426,6 +466,17 @@ export async function fetchAllUsersForAdmin(): Promise<UserProfile[]> {
         email,
         track: safeText(data.track, 'IPS1'),
         completedLessonIds: safeStringArray(data.completedLessonIds),
+        lastDevice: safeText(data.lastDevice) || undefined,
+        devices: safeStringArray(data.devices),
+        totalTimeSec:
+          typeof data.totalTimeSec === 'number' && Number.isFinite(data.totalTimeSec)
+            ? Math.max(0, Math.floor(data.totalTimeSec))
+            : 0,
+        quizCount:
+          typeof data.quizCount === 'number' && Number.isFinite(data.quizCount)
+            ? Math.max(0, Math.floor(data.quizCount))
+            : 0,
+        lastActiveAt: data.lastActiveAt || data.updatedAt,
         createdAt: data.createdAt,
         updatedAt: data.updatedAt,
       };

@@ -52,9 +52,14 @@ service cloud.firestore {
         && (!('initials' in data) || (data.initials is string && data.initials.size() <= 8))
         && (!('email' in data) || (data.email is string && data.email.size() <= 180))
         && (!('completedLessonIds' in data) || (data.completedLessonIds is list && data.completedLessonIds.size() <= 600))
+        && (!('lastDevice' in data) || (data.lastDevice is string && data.lastDevice.size() <= 64))
+        && (!('devices' in data) || (data.devices is list && data.devices.size() <= 5 && (data.devices.size() == 0 || data.devices[0] is string)))
+        && (!('totalTimeSec' in data) || (data.totalTimeSec is number && data.totalTimeSec >= 0 && data.totalTimeSec <= 100000000))
+        && (!('quizCount' in data) || (data.quizCount is number && data.quizCount >= 0 && data.quizCount <= 100000))
         && data.keys().hasOnly([
           'userId', 'displayName', 'initials', 'email', 'track',
-          'completedLessonIds', 'createdAt', 'updatedAt'
+          'completedLessonIds', 'lastDevice', 'devices', 'totalTimeSec', 'quizCount',
+          'lastActiveAt', 'createdAt', 'updatedAt'
         ]);
     }
 
@@ -219,7 +224,8 @@ service cloud.firestore {
           && isValidUserProfile(incoming(), userId)
           && incoming().userId == existing().userId
           && incoming().diff(existing()).affectedKeys().hasOnly([
-            'displayName', 'initials', 'track', 'completedLessonIds', 'updatedAt'
+            'displayName', 'initials', 'track', 'completedLessonIds',
+            'lastDevice', 'devices', 'totalTimeSec', 'quizCount', 'lastActiveAt', 'updatedAt'
           ])
         )
       );

@@ -93,6 +93,11 @@ export interface UserProfile {
   email: string;
   track: string;
   completedLessonIds: string[];
+  lastDevice?: string;
+  devices?: string[];
+  totalTimeSec?: number;
+  quizCount?: number;
+  lastActiveAt?: unknown;
   createdAt?: unknown;
   updatedAt?: unknown;
 }

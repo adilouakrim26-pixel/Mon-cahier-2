@@ -95,7 +95,7 @@
     },
     "UserProfile": {
       "title": "User Profile",
-      "description": "Private student profile containing PII and completed lesson IDs.",
+      "description": "Private student profile containing PII, completed lesson IDs, device info, and active study time.",
       "type": "object",
       "properties": {
         "userId": { "type": "string", "maxLength": 128 },
@@ -103,7 +103,11 @@
         "initials": { "type": "string", "maxLength": 8 },
         "email": { "type": "string", "maxLength": 180 },
         "track": { "type": "string", "maxLength": 40 },
-        "completedLessonIds": { "type": "array" }
+        "completedLessonIds": { "type": "array" },
+        "lastDevice": { "type": "string", "maxLength": 64 },
+        "devices": { "type": "array" },
+        "totalTimeSec": { "type": "number" },
+        "quizCount": { "type": "number" }
       },
       "required": ["userId", "displayName", "track"]
     },

@@ -21,6 +21,7 @@ import {
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
 import { db, handleFirestoreError, OperationType } from './firebase';
+import { detectReadableDeviceLabel, readLocalStudySeconds } from './deviceTelemetry';
 import { clearQuotaBackoff, setQuotaBackoff } from './localCache';
 import { formatCleanExplanation } from './questionQuality';
 import { DEFAULT_TRACK, normalizeTrack } from './tracks';
@@ -388,6 +389,7 @@ export async function fetchStudentCount(): Promise<number | null> {
 export async function ensureUserProfile(user: User): Promise<UserProfile> {
   const userRef = doc(db, 'users', user.uid);
   const path = `users/${user.uid}`;
+  const currentDevice = detectReadableDeviceLabel();
   try {
     const snap = await getDoc(userRef);
     const displayName = user.displayName || user.email?.split('@')[0] || 'Étudiant UM6SS';
@@ -395,6 +397,7 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
     const email = user.email || '';
 
     if (!snap.exists()) {
+      const initialSec = readLocalStudySeconds(user.uid);
       const created: UserProfile = {
         userId: user.uid,
         displayName,
@@ -402,6 +405,11 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
         email,
         track: DEFAULT_TRACK,
         completedLessonIds: [],
+        lastDevice: currentDevice,
+        devices: [currentDevice],
+        totalTimeSec: initialSec,
+        quizCount: 0,
+        lastActiveAt: serverTimestamp(),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
@@ -410,6 +418,15 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
     }
 
     const data = snap.data() as Record<string, unknown>;
+    const existingDevices = safeStringArray(data.devices);
+    const nextDevices = Array.from(
+      new Set([currentDevice, ...existingDevices].filter(Boolean))
+    ).slice(0, 5);
+    const remoteSec =
+      typeof data.totalTimeSec === 'number' && Number.isFinite(data.totalTimeSec)
+        ? Math.max(0, Math.floor(data.totalTimeSec))
+        : 0;
+
     const profile: UserProfile = {
       userId: user.uid,
       displayName: safeText(data.displayName, displayName),
@@ -417,12 +434,51 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
       email: safeText(data.email, email),
       track: normalizeTrack(safeText(data.track, DEFAULT_TRACK)),
       completedLessonIds: safeStringArray(data.completedLessonIds),
+      lastDevice: safeText(data.lastDevice, currentDevice),
+      devices: nextDevices,
+      totalTimeSec: remoteSec,
+      quizCount:
+        typeof data.quizCount === 'number' && Number.isFinite(data.quizCount)
+          ? Math.max(0, Math.floor(data.quizCount))
+          : 0,
+      lastActiveAt: data.lastActiveAt || data.updatedAt,
       createdAt: data.createdAt,
       updatedAt: data.updatedAt,
     };
     return profile;
   } catch (err) {
     handleFirestoreError(err, OperationType.GET, path);
+  }
+}
+
+export async function syncUserActivityTelemetry(params: {
+  uid: string;
+  currentDevice: string;
+  knownDevices?: string[];
+  totalTimeSec: number;
+  quizCount?: number;
+}): Promise<void> {
+  if (!params.uid || typeof navigator !== 'undefined' && !navigator.onLine) return;
+  try {
+    const cleanDevice = params.currentDevice.trim().slice(0, 64) || 'Appareil';
+    const nextDevices = Array.from(
+      new Set([cleanDevice, ...(params.knownDevices || [])].filter(Boolean))
+    )
+      .map((d) => d.slice(0, 64))
+      .slice(0, 5);
+    const payload: Record<string, unknown> = {
+      lastDevice: cleanDevice,
+      devices: nextDevices,
+      totalTimeSec: Math.max(0, Math.min(100_000_000, Math.floor(params.totalTimeSec))),
+      lastActiveAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (typeof params.quizCount === 'number' && Number.isFinite(params.quizCount)) {
+      payload.quizCount = Math.max(0, Math.min(100_000, Math.floor(params.quizCount)));
+    }
+    await updateDoc(doc(db, 'users', params.uid), payload);
+  } catch {
+    // Telemetry is strictly best-effort and never blocks UX
   }
 }
 

@@ -259,9 +259,15 @@ export interface RunAiBatchParams {
   onBatchSaved: (savedCount: number, asDraft: boolean) => Promise<void>;
 }
 
+export const ONLINE_AUTO_INTERVAL_MS = 15 * 60 * 1000; // 15 min cooldown while online
+
+export function isAutoAiEnabled(state: AiGeneratorState): boolean {
+  return Boolean(state.appOpenEnabled || state.nightlyEnabled);
+}
+
 export function shouldRunAppOpenTrigger(state: AiGeneratorState, nowMs = Date.now()): boolean {
   if (!navigator.onLine) return false;
-  if (!state.appOpenEnabled) return false;
+  if (!isAutoAiEnabled(state)) return false;
   if (state.quotaCooldownUntilMs > nowMs) return false;
   if (state.lastRunMs > 0 && nowMs - state.lastRunMs < AUTO_OPEN_COOLDOWN_MS) return false;
   if (state.lastCheckMs > 0 && nowMs - state.lastCheckMs < AUTO_OPEN_COOLDOWN_MS) return false;
@@ -270,13 +276,10 @@ export function shouldRunAppOpenTrigger(state: AiGeneratorState, nowMs = Date.no
 
 export function shouldRunNightlyTrigger(state: AiGeneratorState, now = new Date()): boolean {
   if (!navigator.onLine) return false;
-  if (!state.nightlyEnabled) return false;
-  if (!isNightWindow(now)) return false;
+  if (!isAutoAiEnabled(state)) return false;
   const nowMs = now.getTime();
-  const nightKey = getNightKey(now);
-  if (state.nightlyStoppedDateKey === nightKey) return false;
   if (state.quotaCooldownUntilMs > nowMs) return false;
-  if (state.lastRunMs > 0 && nowMs - state.lastRunMs < NIGHTLY_INTERVAL_MS) return false;
+  if (state.lastRunMs > 0 && nowMs - state.lastRunMs < ONLINE_AUTO_INTERVAL_MS) return false;
   return true;
 }
 

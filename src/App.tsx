@@ -34,9 +34,15 @@ import {
   fetchUserAttempts,
   saveAttemptIdempotent,
   saveDraftQuizProgress,
+  syncUserActivityTelemetry,
   toggleLessonCompletion,
   updateUserProfileDetails,
 } from './lib/firestoreData';
+import {
+  detectReadableDeviceLabel,
+  readLocalStudySeconds,
+  writeLocalStudySeconds,
+} from './lib/deviceTelemetry';
 import {
   clearSyncQueue,
   enqueueSaveAttempt,
@@ -1108,7 +1114,7 @@ function MonCahierApp() {
           },
           onBatchSaved: async (savedCount) => {
             await loadStudyData(user, true);
-            showToast(`+${savedCount} QCU générés en brouillon (Gérer → Qualité pour publier).`);
+            showToast(`+${savedCount} QCU générés en attente dans l’onglet IA.`);
           },
         });
       } finally {
@@ -1119,9 +1125,105 @@ function MonCahierApp() {
     [user, adminAccess, modules, lessons, questions, loadStudyData, showToast]
   );
 
-  const handleToggleAiSetting = useCallback((key: 'nightlyEnabled' | 'appOpenEnabled') => {
+  // Active study time & device telemetry (only runs while visible; flushes every 60s & on hide)
+  const studySecondsRef = useRef<number>(0);
+  const lastFlushedSecRef = useRef<number>(0);
+  const attemptsCountRef = useRef<number>(0);
+  const profileDevicesRef = useRef<string[]>([]);
+
+  useEffect(() => {
+    attemptsCountRef.current = attempts.length;
+  }, [attempts.length]);
+
+  useEffect(() => {
+    if (!profile) return;
+    profileDevicesRef.current = profile.devices || [];
+    const localSec = user ? readLocalStudySeconds(user.uid) : 0;
+    const remoteSec = profile.totalTimeSec || 0;
+    const bestSec = Math.max(localSec, remoteSec, studySecondsRef.current);
+    studySecondsRef.current = bestSec;
+    if (user && bestSec > localSec) {
+      writeLocalStudySeconds(user.uid, bestSec);
+    }
+  }, [profile, user]);
+
+  useEffect(() => {
+    if (!authReady || !user) return;
+    const currentDevice = detectReadableDeviceLabel();
+    const uid = user.uid;
+    studySecondsRef.current = Math.max(
+      studySecondsRef.current,
+      readLocalStudySeconds(uid),
+      profile?.totalTimeSec || 0
+    );
+
+    const flushTelemetry = () => {
+      if (!navigator.onLine) return;
+      const totalSec = studySecondsRef.current;
+      // Avoid redundant writes if nothing meaningfully changed after initial handshake
+      if (lastFlushedSecRef.current > 0 && totalSec - lastFlushedSecRef.current < 15) return;
+      lastFlushedSecRef.current = totalSec;
+      void syncUserActivityTelemetry({
+        uid,
+        currentDevice,
+        knownDevices: profileDevicesRef.current,
+        totalTimeSec: totalSec,
+        quizCount: attemptsCountRef.current,
+      });
+    };
+
+    // Initial handshake ~4s after load so we record active device & session visit
+    const initTimer = window.setTimeout(() => {
+      if (navigator.onLine) {
+        lastFlushedSecRef.current = studySecondsRef.current;
+        void syncUserActivityTelemetry({
+          uid,
+          currentDevice,
+          knownDevices: profileDevicesRef.current,
+          totalTimeSec: studySecondsRef.current,
+          quizCount: attemptsCountRef.current,
+        });
+      }
+    }, 4000);
+
+    // Count visible active seconds cleanly in memory + localStorage every 15s, Firestore every 60s
+    let visibleTicks = 0;
+    const secInterval = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      studySecondsRef.current += 1;
+      visibleTicks += 1;
+      if (visibleTicks % 15 === 0) {
+        writeLocalStudySeconds(uid, studySecondsRef.current);
+      }
+      if (visibleTicks % 60 === 0) {
+        flushTelemetry();
+      }
+    }, 1000);
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        writeLocalStudySeconds(uid, studySecondsRef.current);
+        flushTelemetry();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      window.clearTimeout(initTimer);
+      window.clearInterval(secInterval);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      writeLocalStudySeconds(uid, studySecondsRef.current);
+    };
+  }, [authReady, user]);
+
+  const handleToggleAiSetting = useCallback((key: 'nightlyEnabled' | 'appOpenEnabled' | 'all') => {
     setAiState((prev) => {
-      const next: AiGeneratorState = { ...prev, [key]: !prev[key] };
+      const nextBool =
+        key === 'all' ? !(prev.nightlyEnabled || prev.appOpenEnabled) : !prev[key];
+      const next: AiGeneratorState =
+        key === 'all'
+          ? { ...prev, nightlyEnabled: nextBool, appOpenEnabled: nextBool }
+          : { ...prev, [key]: nextBool };
       aiStateRef.current = next;
       writeAiGeneratorState(next);
       return next;
@@ -1144,7 +1246,7 @@ function MonCahierApp() {
     return () => window.clearTimeout(timer);
   }, [authReady, user, adminAccess, lessons.length, isOnline, triggerAiBatch]);
 
-  // Trigger 2: Nightly auto-run (22:00–06:00 local time, every 30 min while online)
+  // Trigger 2: Online auto-run (every 15 min when enabled & online, always saved as draft)
   useEffect(() => {
     if (!authReady || !user || !adminAccess || lessons.length === 0) return;
     const interval = window.setInterval(() => {
