@@ -212,3 +212,72 @@ export function getLessonTopicVisual(lesson: Pick<Lesson, 'title' | 'keywords' |
     ...fallbackTones[slot],
   };
 }
+
+const FRENCH_SMALL_WORDS = new Set([
+  'de',
+  'du',
+  'des',
+  'la',
+  'le',
+  'les',
+  'et',
+  'en',
+  'au',
+  'aux',
+  'a',
+  'par',
+  'pour',
+  'sur',
+  'dans',
+  'avec',
+]);
+
+const NOISE_WORDS_RE =
+  /\b(resume|résumé|resumes|résumés|polycop|polycope|polycopie|polycopié|cours|support|diapo|diaporama|pdf|final|complet|complete|complète|fiche|synthese|synthèse|corrige|corrigé|ips1|um6ss|s1|s2|v\d+|extrait|annexe|td|tp)\b/gi;
+
+/**
+ * Smartly condenses noisy lesson filenames for clean, scannable display:
+ * e.g. "08 Systeme nerveux résumé" -> "S Nerveux"
+ *      "10 Systeme cardiovasculaire résumé" -> "S Cardiovasculaire"
+ *      "09 Organes des sens résumé" -> "Organes des sens"
+ * Never alters stored Firestore titles.
+ */
+export function formatLessonDisplayTitle(rawTitle = ''): string {
+  const original = rawTitle.trim();
+  if (!original) return '';
+
+  let s = original
+    // Replace underscores/repeated separators cleanly
+    .replace(/[_]+/g, ' ')
+    .replace(/\s*[-–—|:]\s*/g, ' ')
+    // Strip leading numbering / prefixes like "08 ", "Chapitre 3 ", "CH 02 ", "Cours 1 "
+    .replace(/^(?:chapitre|chap|ch|cours|lecon|leçon|module|partie|part)\s*\d+\s*/i, '')
+    .replace(/^\d{1,3}\s*[.)\-–]?\s*/, '')
+    // Remove bracketed/parenthetical noise tags like "(résumé)" or "[PDF]"
+    .replace(/\([^)]*(?:resume|résumé|pdf|polycop|ips1|um6ss|s1|s2|v\d+)[^)]*\)/gi, ' ')
+    .replace(/\[[^\]]*\]/g, ' ')
+    // Strip trailing/inline noise words
+    .replace(NOISE_WORDS_RE, ' ')
+    // Smart concise medical shorthands matching student preference
+    .replace(/\bsyst[eè]mes?\b/gi, 'S')
+    .replace(/\bappareil\b/gi, 'App.')
+    .replace(/\bintroduction\b/gi, 'Intro')
+    .replace(/\bg[eé]n[eé]ralit[eé]s\b/gi, 'Gén.')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/^[\s\-–—.,:;]+|[\s\-–—.,:;]+$/g, '')
+    .trim();
+
+  if (!s) return original;
+
+  // Preserve clean casing: keep 'S' uppercase, lowercase small French connectors after first word
+  const words = s.split(' ').map((word, idx) => {
+    if (word === 'S' || word === 'App.' || word === 'Intro' || word === 'Gén.') return word;
+    // Keep genuine short acronyms (e.g. ECG, OMS, ADN, ARN) uppercase
+    if (/^[A-ZÀ-Ÿ]{2,5}$/.test(word)) return word;
+    const lower = word.toLowerCase();
+    if (idx > 0 && FRENCH_SMALL_WORDS.has(lower)) return lower;
+    return lower.charAt(0).toUpperCase() + lower.slice(1);
+  });
+
+  return words.join(' ').trim() || original;
+}

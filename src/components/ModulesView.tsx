@@ -27,6 +27,7 @@ import {
   type RecentItem,
 } from '../lib/studentState';
 import {
+  formatLessonDisplayTitle,
   getLessonTopicVisual,
   getModuleAbbreviation,
   getModuleSemester,
@@ -508,7 +509,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
               className="inline-flex min-h-[44px] max-w-full shrink-0 items-center justify-center gap-2 self-start rounded-[14px] border border-white/22 bg-white/12 px-4 text-xs font-semibold text-white backdrop-blur-md transition hover:bg-white/18 active:scale-[0.96] sm:self-auto"
             >
               <span className="max-w-[190px] truncate">
-                {t.continueStudy} · {lastLesson.title}
+                {t.continueStudy} · {formatLessonDisplayTitle(lastLesson.title)}
               </span>
               <ArrowRight className="h-3.5 w-3.5 shrink-0 rtl:rotate-180" strokeWidth={2.2} />
             </button>
@@ -913,7 +914,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                             </span>
                             <span className="min-w-0 flex-1">
                               <span className="block truncate text-[13.5px] font-semibold text-[var(--ink)]">
-                                {lesson.title}
+                                {formatLessonDisplayTitle(lesson.title)}
                               </span>
                               {parentAbbr && (
                                 <span

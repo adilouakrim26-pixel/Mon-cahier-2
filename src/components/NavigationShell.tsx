@@ -193,14 +193,14 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
     <div data-section={sectionKey} className="min-h-dvh bg-[var(--bg)] text-[var(--ink)]">
       {/* Desktop Fixed Start Sidebar (>= 1024px) */}
       <aside className="fixed inset-y-0 start-0 z-40 hidden w-[264px] flex-col border-e border-[var(--outline)] bg-[var(--surface)] lg:flex">
-        <div className="mc-header-motif border-b border-[var(--outline-soft)] px-5 py-5">
+        <div className="border-b border-white/12 bg-gradient-to-br from-[#062E17] via-[#0B4D25] to-[#115E2E] px-5 py-5">
           <button
             type="button"
             onClick={() => onSelectTab('modules')}
             className="flex items-center gap-3 rounded-[14px] text-start transition active:scale-[0.98]"
           >
-            <FermiliMark size={36} variant="badge" />
-            <span className="font-editorial text-[22px] font-bold tracking-tight text-[var(--ink)] whitespace-nowrap">
+            <FermiliMark size={36} variant="badge" className="ring-white/40" />
+            <span className="font-editorial text-[22px] font-bold tracking-tight text-white whitespace-nowrap">
               {t.brandName}
             </span>
           </button>
@@ -301,10 +301,10 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
         </div>
       </aside>
 
-      {/* Tablet Auto-Hiding Top Bar (640px – 1023px) */}
+      {/* Tablet Auto-Hiding Top Bar (640px – 1023px) — Deep Emerald Header */}
       <header
         style={{ paddingTop: 'env(safe-area-inset-top)' }}
-        className={`mc-header-motif sticky top-0 z-30 hidden border-b border-[var(--outline)] bg-[var(--surface)]/92 backdrop-blur-md transition-transform duration-200 ease-out sm:block lg:hidden ${
+        className={`sticky top-0 z-30 hidden border-b border-white/12 bg-gradient-to-r from-[#062E17] via-[#0B4D25] to-[#115E2E] text-white shadow-[0_6px_20px_-10px_rgba(6,37,21,0.45)] transition-transform duration-200 ease-out sm:block lg:hidden ${
           headerHidden ? '-translate-y-full pointer-events-none' : 'translate-y-0'
         }`}
       >
@@ -314,8 +314,8 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
             onClick={() => onSelectTab('modules')}
             className="flex items-center gap-2.5 text-start whitespace-nowrap shrink-0 active:scale-[0.97] transition"
           >
-            <FermiliMark size={32} variant="badge" />
-            <span className="font-editorial text-[20px] font-bold tracking-tight text-[var(--ink)]">
+            <FermiliMark size={32} variant="badge" className="ring-white/40" />
+            <span className="font-editorial text-[20px] font-bold tracking-tight text-white">
               {t.brandName}
             </span>
           </button>
@@ -328,15 +328,10 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
                   key={item.id}
                   type="button"
                   onClick={() => onSelectTab(item.id)}
-                  style={
-                    active
-                      ? { borderColor: item.accentVar, color: item.accentVar }
-                      : undefined
-                  }
                   className={`min-h-[44px] border-b-2 px-1 text-sm transition-colors whitespace-nowrap shrink-0 ${
                     active
-                      ? 'font-semibold'
-                      : 'border-transparent font-medium text-[var(--muted)] hover:text-[var(--ink)]'
+                      ? 'border-[#86EFAC] font-semibold text-white'
+                      : 'border-transparent font-medium text-white/70 hover:text-white'
                   }`}
                 >
                   {item.shortLabel}
@@ -350,12 +345,12 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
               type="button"
               onClick={onToggleDarkMode}
               aria-label={darkMode ? t.lightMode : t.darkMode}
-              className="flex h-10 w-10 items-center justify-center rounded-full border border-[var(--outline)] bg-[var(--surface)] text-[var(--ink)] transition active:scale-90"
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-white/20 bg-white/10 text-white transition hover:bg-white/18 active:scale-90"
             >
               {darkMode ? (
-                <Sun className="h-[18px] w-[18px] text-[var(--gold)]" strokeWidth={2} />
+                <Sun className="h-[18px] w-[18px] text-[#FDE68A]" strokeWidth={2} />
               ) : (
-                <Moon className="h-[18px] w-[18px] text-[var(--violet)]" strokeWidth={2} />
+                <Moon className="h-[18px] w-[18px] text-[#E9D5FF]" strokeWidth={2} />
               )}
             </button>
 
@@ -363,7 +358,7 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
               menuId="profile_tablet"
               ariaLabel={t.settings}
               items={buildHeaderMenuItems()}
-              buttonClassName="h-10 w-10 rounded-full ring-2 ring-transparent hover:ring-[var(--primary)]/25"
+              buttonClassName="h-10 w-10 rounded-full ring-2 ring-white/35 hover:ring-white/60"
               customTrigger={
                 <UserAvatar
                   avatarId={avatarId}
@@ -384,13 +379,13 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
       <div
         aria-hidden="true"
         style={{ height: 'env(safe-area-inset-top)' }}
-        className="fixed inset-x-0 top-0 z-40 bg-[var(--surface)] sm:hidden"
+        className="fixed inset-x-0 top-0 z-40 bg-[#062E17] sm:hidden"
       />
 
-      {/* Mobile Compact Header (< 640px) — logo + motif + theme + avatar + smooth ⋮ */}
+      {/* Mobile Compact Header (< 640px) — Deep Emerald Banner with Fermli logo + theme + profile */}
       <header
         style={{ paddingTop: 'env(safe-area-inset-top)' }}
-        className={`mc-header-motif sticky top-0 z-30 border-b border-[var(--outline)] bg-[var(--surface)]/92 backdrop-blur-md transition-transform duration-200 ease-out sm:hidden ${
+        className={`sticky top-0 z-30 border-b border-white/12 bg-gradient-to-r from-[#062E17] via-[#0B4D25] to-[#115E2E] text-white shadow-[0_6px_20px_-10px_rgba(6,37,21,0.45)] transition-transform duration-200 ease-out sm:hidden ${
           headerHidden ? '-translate-y-full pointer-events-none' : 'translate-y-0'
         }`}
       >
@@ -398,17 +393,17 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
           <button
             type="button"
             onClick={() => onSelectTab('modules')}
-            className="flex items-center gap-2 text-start active:scale-[0.96] transition whitespace-nowrap shrink-0"
+            className="flex items-center gap-2.5 text-start active:scale-[0.96] transition whitespace-nowrap shrink-0"
           >
-            <FermiliMark size={30} variant="badge" />
-            <span className="font-editorial text-[19px] font-bold tracking-tight text-[var(--ink)]">
+            <FermiliMark size={30} variant="badge" className="ring-white/40" />
+            <span className="font-editorial text-[20px] font-bold tracking-tight text-white">
               {t.brandName}
             </span>
           </button>
 
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             {(syncing || syncConfirmed) && (
-              <span className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--primary)]">
+              <span className="flex h-9 w-9 items-center justify-center rounded-full text-[#BBF7D0]">
                 <SyncMotionIcon size={16} syncing={syncing} confirmed={syncConfirmed} />
               </span>
             )}
@@ -417,12 +412,12 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
               type="button"
               onClick={onToggleDarkMode}
               aria-label={darkMode ? t.lightMode : t.darkMode}
-              className="flex h-10 w-10 items-center justify-center rounded-full text-[var(--ink)] transition hover:bg-[var(--surface-variant)] active:scale-90"
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-white/18 bg-white/10 text-white transition hover:bg-white/18 active:scale-90"
             >
               {darkMode ? (
-                <Sun className="h-[18px] w-[18px] text-[var(--gold)]" strokeWidth={2} />
+                <Sun className="h-[18px] w-[18px] text-[#FDE68A]" strokeWidth={2} />
               ) : (
-                <Moon className="h-[18px] w-[18px] text-[var(--violet)]" strokeWidth={2} />
+                <Moon className="h-[18px] w-[18px] text-[#E9D5FF]" strokeWidth={2} />
               )}
             </button>
 
@@ -430,7 +425,7 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
               menuId="profile_mobile"
               ariaLabel={t.settings}
               items={buildHeaderMenuItems()}
-              buttonClassName="h-10 w-10 rounded-full ring-2 ring-transparent hover:ring-[var(--primary)]/25"
+              buttonClassName="h-10 w-10 rounded-full ring-2 ring-white/35 hover:ring-white/60"
               customTrigger={
                 <UserAvatar
                   avatarId={avatarId}

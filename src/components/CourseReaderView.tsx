@@ -44,7 +44,7 @@ import { formatFriendlyFirestoreError } from '../lib/firebase';
 import { useBackHandler } from '../hooks/useBackHandler';
 import { useLongPressReorder } from '../hooks/useLongPressReorder';
 import { useLanguage } from '../hooks/useLanguage';
-import { getLessonTopicVisual, getModuleAbbreviation } from '../lib/moduleMeta';
+import { formatLessonDisplayTitle, getLessonTopicVisual } from '../lib/moduleMeta';
 import { ActionPopoverMenu, type PopoverMenuItem } from './ActionPopoverMenu';
 import { ConfirmDialog } from './ConfirmDialog';
 import { MoveModuleDialog, RenameDialog } from './AdminQuickModals';
@@ -698,90 +698,37 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
 
   return (
     <div className={mobileShowReader ? 'space-y-4' : 'space-y-4 mc-view-enter'}>
-      {/* Header & Back to Modules + Module Filter */}
+      {/* Compact Module Header: Full module title (no abbreviation) + Back button on the right */}
       {!mobileShowReader && (
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <button
-              type="button"
-              onClick={onBackToModules}
-              className="mb-2 inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[var(--outline)] bg-[var(--surface)] px-3.5 text-xs font-semibold text-[var(--cours)] transition hover:bg-[var(--cours-soft)] active:scale-95"
-            >
-              <ArrowLeft className="h-3.5 w-3.5 rtl:rotate-180" strokeWidth={2} />
-              <span>{t.backToModules}</span>
-            </button>
-            <div className="flex flex-wrap items-baseline gap-2.5">
-              {selectedModule && (
-                <span className="font-condensed text-[28px] font-extrabold leading-none text-[var(--primary)] sm:text-[34px]">
-                  {getModuleAbbreviation(selectedModule)}
-                </span>
-              )}
-              <h1 className="font-editorial text-[24px] font-bold leading-tight text-[var(--ink)] sm:text-[30px]">
-                {selectedModule ? selectedModule.title : t.navCours}
-              </h1>
-            </div>
-            <p className="mt-1 text-xs font-medium text-[var(--muted)] tabular-nums">
+        <div
+          dir="ltr"
+          className="flex items-start justify-between gap-3 pt-0.5 pb-1"
+        >
+          <div className="min-w-0 flex-1">
+            <h1 className="text-[20px] font-bold leading-snug tracking-tight text-[var(--ink)] sm:text-[24px]">
+              {selectedModule ? selectedModule.title : t.navCours}
+            </h1>
+            <p className="mt-0.5 text-[12px] font-medium text-[var(--muted)] tabular-nums">
               {t.coursesCount(filteredLessons.length)}
             </p>
           </div>
 
-          <div className="w-full sm:w-[290px]">
-            <label htmlFor="cours-module-filter" className="sr-only">
-              Filtrer par module
-            </label>
-            <select
-              id="cours-module-filter"
-              value={selectedModuleId || 'all'}
-              onChange={(e) => {
-                onChangeModuleId(e.target.value);
-                setMobileShowReader(false);
-              }}
-              className="min-h-[44px] w-full rounded-[14px] border border-[var(--outline)] bg-[var(--surface)] px-3.5 text-sm font-medium text-[var(--ink)] outline-none transition focus:border-[var(--cours)]"
-            >
-              <option value="all">Tous les modules ({lessons.length})</option>
-              {modules.map((m) => {
-                const count = lessons.filter(
-                  (l) => l.moduleId === m.id || lessonMatchesModule(l, m)
-                ).length;
-                return (
-                  <option key={m.id} value={m.id}>
-                    {m.code} — {m.title} ({count})
-                  </option>
-                );
-              })}
-            </select>
-          </div>
+          <button
+            type="button"
+            onClick={onBackToModules}
+            aria-label={t.backToModules}
+            className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-[var(--outline)] bg-[var(--surface)] px-3.5 text-xs font-semibold text-[var(--primary)] shadow-[0_4px_12px_-6px_rgba(11,31,20,0.14)] transition hover:bg-[var(--primary-soft)] active:scale-92"
+          >
+            <ArrowLeft className="h-4 w-4 shrink-0" strokeWidth={2.2} />
+            <span className="hidden sm:inline">{t.backToModules}</span>
+          </button>
         </div>
       )}
 
       {/* Split View on Desktop; Full-Viewport Immersive Reader on Mobile */}
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
-        {/* Left Framed Lesson Cards */}
-        <section className={`space-y-2.5 ${mobileShowReader ? 'hidden lg:block' : 'block'}`}>
-          <div className="relative">
-            <Search
-              className="pointer-events-none absolute top-1/2 start-3.5 h-4 w-4 -translate-y-1/2 text-[var(--subtle)]"
-              aria-hidden="true"
-            />
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Filtrer les cours…"
-              aria-label="Filtrer les cours"
-              className="min-h-[44px] w-full rounded-[14px] border border-[var(--outline)] bg-[var(--surface)] pe-8 ps-10 text-sm text-[var(--ink)] placeholder:text-[var(--subtle)] outline-none transition focus:border-[var(--cours)]"
-            />
-            {search && (
-              <button
-                type="button"
-                onClick={() => setSearch('')}
-                aria-label="Effacer le filtre"
-                className="absolute top-1/2 end-1.5 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-[var(--subtle)] hover:text-[var(--ink)]"
-              >
-                <X className="h-3.5 w-3.5" strokeWidth={1.8} />
-              </button>
-            )}
-          </div>
+        {/* Left Framed Lesson Cards (no search bar here so lessons appear immediately on open) */}
+        <section className={`space-y-2 ${mobileShowReader ? 'hidden lg:block' : 'block'}`}>
 
           {isInsideSingleModule && onDownloadModuleOffline && (moduleMissingOfflineCount > 0 || (moduleDownloadState && moduleDownloadState.moduleId === selectedModuleId)) && (
             <div className="mc-card flex flex-wrap items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5 text-xs">
@@ -861,7 +808,7 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
 
           <div
             ref={lessonListScrollRef}
-            className="max-h-[68dvh] space-y-2.5 overflow-y-auto pr-0.5 pb-28 lg:max-h-[calc(100dvh-235px)] lg:pb-4"
+            className="max-h-[76dvh] space-y-2 overflow-y-auto pr-0.5 pb-28 lg:max-h-[calc(100dvh-195px)] lg:pb-4"
           >
             {filteredLessons.length === 0 ? (
               <div className="mc-card rounded-2xl p-6 text-center text-sm text-[var(--subtle)]">
@@ -893,15 +840,7 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                 const TopicIcon = topic.icon;
                 const lastAtt = lastAttemptByLesson.get(lesson.id);
                 const totalQ = lessonQuestionCounts.get(lesson.id) || 0;
-                const qIds = lessonQuestionIdsMap?.get(lesson.id) || [];
-                const seenQ = qIds.reduce((n, id) => n + (seenCounts[id] ? 1 : 0), 0);
-                const statusLabel = lastAtt
-                  ? `${formatMoroccanGrade(lastAtt.score, lastAtt.total)}`
-                  : done
-                  ? t.lessonStatusDone
-                  : seenQ > 0
-                  ? t.lessonStatusInProgress
-                  : t.lessonStatusNew;
+                const cleanTitle = formatLessonDisplayTitle(lesson.title);
 
                 return (
                   <div
@@ -915,8 +854,8 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                     }}
                     className={
                       dragProps.isDraggedItem
-                        ? 'flex min-h-[78px] w-full items-center justify-center rounded-[20px] border-2 border-dashed border-[var(--primary)]/40 bg-[var(--primary-soft)]/35'
-                        : `group relative flex min-h-[78px] w-full items-center gap-3 overflow-hidden rounded-[20px] border bg-[var(--surface)] px-3.5 py-3 select-none transition-all duration-180 active:scale-[0.985] ${
+                        ? 'flex min-h-[66px] w-full items-center justify-center rounded-[18px] border-2 border-dashed border-[var(--primary)]/40 bg-[var(--primary-soft)]/35'
+                        : `group relative flex min-h-[66px] w-full items-center gap-2.5 overflow-hidden rounded-[18px] border bg-[var(--surface)] px-3 py-2.5 select-none transition-all duration-180 active:scale-[0.985] ${
                             selected
                               ? 'shadow-[0_10px_24px_-14px_rgba(11,31,20,0.20)]'
                               : isDragging
@@ -927,11 +866,11 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                   >
                     {!dragProps.isDraggedItem && (
                       <>
-                        {/* Soft translucent topic tint in corner */}
+                        {/* Soft translucent topic tint */}
                         <div
                           aria-hidden="true"
                           style={{
-                            background: `radial-gradient(circle at 0% 50%, ${topic.soft} 0%, transparent 56%)`,
+                            background: `radial-gradient(circle at 0% 50%, ${topic.soft} 0%, transparent 58%)`,
                           }}
                           className="pointer-events-none absolute inset-0"
                         />
@@ -943,11 +882,11 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                             if (shouldSuppressClick()) return;
                             handleSelectLesson(lesson.id);
                           }}
-                          className="relative flex min-w-0 flex-1 items-center gap-3 text-start"
+                          className="relative flex min-w-0 flex-1 items-center gap-2.5 text-start"
                         >
                           <span
                             style={{ color: topic.accent }}
-                            className="w-[34px] shrink-0 font-condensed text-[30px] font-extrabold leading-none opacity-28 tabular-nums transition-opacity group-hover:opacity-45"
+                            className="w-[30px] shrink-0 font-condensed text-[27px] font-extrabold leading-none opacity-30 tabular-nums transition-opacity group-hover:opacity-50"
                             aria-hidden="true"
                           >
                             {String(idx + 1).padStart(2, '0')}
@@ -959,45 +898,39 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                               backgroundColor: topic.soft,
                               color: topic.accent,
                             }}
-                            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[13px]"
+                            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px]"
                             aria-hidden="true"
                           >
-                            <TopicIcon className="h-[19px] w-[19px]" strokeWidth={2} />
+                            <TopicIcon className="h-[18px] w-[18px]" strokeWidth={2} />
                           </span>
 
                           <div className="min-w-0 flex-1">
-                            <p className="line-clamp-2 text-[14px] font-bold leading-snug text-[var(--ink)]">
-                              {lesson.title}
+                            <p className="truncate text-[14.5px] font-bold leading-snug text-[var(--ink)]">
+                              {cleanTitle}
                             </p>
-                            <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] font-medium text-[var(--muted)] tabular-nums">
-                              <span
-                                style={{
-                                  color: done
-                                    ? 'var(--success)'
-                                    : lastAtt
-                                    ? topic.accent
-                                    : undefined,
-                                }}
-                                className={done || lastAtt ? 'font-semibold' : undefined}
-                              >
-                                {statusLabel}
-                              </span>
-                              {totalQ > 0 && (
-                                <>
-                                  <span aria-hidden="true">·</span>
-                                  <span className="font-mono-num">{totalQ} Q</span>
-                                </>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] font-medium text-[var(--muted)] tabular-nums">
+                              {lastAtt && (
+                                <span
+                                  style={{ color: topic.accent }}
+                                  className="font-semibold"
+                                >
+                                  {formatMoroccanGrade(lastAtt.score, lastAtt.total)}
+                                </span>
                               )}
+                              {lastAtt && (totalQ > 0 || lesson.pageCount) && (
+                                <span aria-hidden="true">·</span>
+                              )}
+                              {totalQ > 0 && <span className="font-mono-num">{totalQ} Q</span>}
                               {lesson.pageCount ? (
                                 <>
-                                  <span aria-hidden="true">·</span>
+                                  {totalQ > 0 && <span aria-hidden="true">·</span>}
                                   <span>{lesson.pageCount} p.</span>
                                 </>
                               ) : null}
                               {offlineReady && (
                                 <>
                                   <span aria-hidden="true">·</span>
-                                  <span className="text-[var(--success)]">OK</span>
+                                  <span className="text-[var(--success)] font-semibold">OK</span>
                                 </>
                               )}
                             </div>
