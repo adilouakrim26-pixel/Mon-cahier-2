@@ -297,7 +297,7 @@ function applySmartCase(text: string): string {
   if (!trimmed) return '';
 
   const words = trimmed.split(' ').map((word, idx) => {
-    if (word === 'S' || word === 'App.' || word === 'Intro' || word === 'Gén.') return word;
+    if (word === 'App.' || word === 'Intro' || word === 'Gén.' || word === 'Syst.') return word;
     if (/^[A-ZÀ-Ÿ]{2,5}$/.test(word)) return word;
     const lower = word.toLowerCase();
     if (idx > 0 && FRENCH_SMALL_WORDS.has(lower)) return lower;
@@ -313,7 +313,11 @@ function applySmartCase(text: string): string {
   }
   if (words.length > 0) {
     words[0] =
-      words[0] === 'S' || words[0] === 'App.' || words[0] === 'Intro' || words[0] === 'Gén.' || /^[A-ZÀ-Ÿ]{2,5}$/.test(words[0])
+      words[0] === 'App.' ||
+      words[0] === 'Intro' ||
+      words[0] === 'Gén.' ||
+      words[0] === 'Syst.' ||
+      /^[A-ZÀ-Ÿ]{2,5}$/.test(words[0])
         ? words[0]
         : words[0].charAt(0).toUpperCase() + words[0].slice(1);
   }
@@ -321,19 +325,29 @@ function applySmartCase(text: string): string {
 }
 
 function stripNoiseAndShorthand(raw: string): string {
-  return raw
+  const cleaned = raw
+    .replace(/\.pdf$/i, '')
     .replace(/[_]+/g, ' ')
     .replace(/\s*[-–—|:]\s*/g, ' ')
     .replace(/\([^)]*(?:resume|résumé|pdf|polycop|ips1|um6ss|s1|s2|v\d+)[^)]*\)/gi, ' ')
     .replace(/\[[^\]]*\]/g, ' ')
     .replace(NOISE_WORDS_RE, ' ')
-    .replace(/\bsyst[eè]mes?\b/gi, 'S')
-    .replace(/\bappareil\b/gi, 'App.')
-    .replace(/\bintroduction\b/gi, 'Intro')
-    .replace(/\bg[eé]n[eé]ralit[eé]s\b/gi, 'Gén.')
     .replace(/\s{2,}/g, ' ')
     .replace(/^[\s\-–—.,:;|/]+|[\s\-–—.,:;|/]+$/g, '')
     .trim();
+
+  // Only condense long filler words when the title is long so standard clear terms
+  // ("Biologie cellulaire", "Système nerveux", "Examen clinique") stay 100% readable.
+  if (cleaned.length > 34) {
+    return cleaned
+      .replace(/\bintroduction\b/gi, 'Intro')
+      .replace(/\bg[eé]n[eé]ralit[eé]s\b/gi, 'Gén.')
+      .replace(/\bappareil\b/gi, 'App.')
+      .replace(/\bsyst[eè]mes?\b/gi, 'Syst.')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+  }
+  return cleaned;
 }
 
 function extractMarkerAndBody(raw: string): {
@@ -342,7 +356,8 @@ function extractMarkerAndBody(raw: string): {
   orderRank: number;
   body: string;
 } {
-  let working = raw
+  const working = raw
+    .replace(/\.pdf$/i, '')
     .replace(/[_]+/g, ' ')
     .replace(/\s*[-–—|:]\s*/g, ' ')
     .replace(/\s{2,}/g, ' ')
@@ -356,7 +371,6 @@ function extractMarkerAndBody(raw: string): {
     const num = parseMarkerNumber(match[2]);
     if (num > 0) {
       const { label, rank } = normalizeMarkerLabel(rawKind, num);
-      // Remove only this marker occurrence from the body so the unique subtitle survives
       const body = (working.slice(0, match.index) + ' ' + working.slice(match.index + match[0].length))
         .replace(/^\d{1,3}\s*[.)\-–]?\s*/, '')
         .replace(/\s{2,}/g, ' ')
@@ -401,12 +415,24 @@ function tokenizeNormalizedWords(text: string): string[] {
     .filter(Boolean);
 }
 
+function isExactOrPluralMatch(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (a.length >= 4 && b.length >= 4) {
+    if (a + 's' === b || b + 's' === a || a + 'x' === b || b + 'x' === a) return true;
+  }
+  return false;
+}
+
 /**
- * Strips a leading word sequence matching the parent module's name/tokens if meaningful words remain.
+ * Strips a leading word sequence matching the parent module's name/tokens strictly
+ * (never chopping partial roots like "biolo" out of "Biologie cellulaire").
  */
-function stripModulePrefix(body: string, module?: Pick<CourseModule, 'title' | 'shortTitle' | 'code'> | null): string {
+function stripModulePrefix(
+  body: string,
+  module?: Pick<CourseModule, 'title' | 'shortTitle' | 'code'> | null
+): string {
   if (!module) return body;
-  const candidates = [module.title, module.shortTitle, module.code]
+  const candidateTokenLists = [module.title, module.shortTitle, module.code]
     .filter((v): v is string => Boolean(v && v.trim()))
     .map((v) =>
       normalizeText(v)
@@ -416,15 +442,15 @@ function stripModulePrefix(body: string, module?: Pick<CourseModule, 'title' | '
     )
     .filter((arr) => arr.length > 0);
 
-  if (candidates.length === 0) return body;
+  if (candidateTokenLists.length === 0) return body;
 
   const words = tokenizeNormalizedWords(body);
   if (words.length <= 1) return body;
 
   const modWordSet = new Set<string>();
-  candidates.forEach((arr) => arr.forEach((w) => modWordSet.add(w)));
+  candidateTokenLists.forEach((arr) => arr.forEach((w) => modWordSet.add(w)));
 
-  // Walk leading words while they belong to module title or French connector words
+  // Walk leading words while they strictly match module title words or French connectors
   let cut = 0;
   let matchedContentWords = 0;
   while (cut < words.length) {
@@ -434,9 +460,7 @@ function stripModulePrefix(body: string, module?: Pick<CourseModule, 'title' | '
       else break;
       continue;
     }
-    const isModMatch =
-      modWordSet.has(norm) ||
-      Array.from(modWordSet).some((mw) => mw.length >= 4 && norm.length >= 4 && (norm.startsWith(mw.slice(0, 5)) || mw.startsWith(norm.slice(0, 5))));
+    const isModMatch = Array.from(modWordSet).some((mw) => isExactOrPluralMatch(norm, mw));
     if (isModMatch) {
       matchedContentWords++;
       cut++;
@@ -445,12 +469,44 @@ function stripModulePrefix(body: string, module?: Pick<CourseModule, 'title' | '
     }
   }
 
-  // Only strip if we matched at least one module keyword
-  if (matchedContentWords > 0 && cut > 0) {
-    const rest = words.slice(cut).join(' ').trim();
-    return rest;
+  if (matchedContentWords === 0 || cut === 0) return body;
+
+  // Guard: if the title is literally a compound concept sharing only 1 word with the module
+  // (e.g. "Biologie cellulaire" inside "Biologie cellulaire, microbiologie et biochimie"),
+  // do NOT chop "Biologie" off unless the prefix clearly repeated >=2 words of the module name
+  // or matched the standalone short code/prefix (e.g. "Anatomie du ...").
+  const remainingWords = words.slice(cut);
+  const rest = remainingWords.join(' ').trim();
+  if (!rest) {
+    const normBody = normalizeText(body);
+    const isFullModuleName = [module.title, module.shortTitle, module.code]
+      .filter((v): v is string => Boolean(v && v.trim()))
+      .some((m) => normalizeText(m) === normBody);
+    return isFullModuleName ? '' : body;
   }
-  return body;
+
+  const singleWordAdjectiveNext =
+    matchedContentWords === 1 &&
+    remainingWords.length === 1 &&
+    !FRENCH_SMALL_WORDS.has(normalizeText(words[cut - 1] || '')) &&
+    !/^(du|de|des|la|l)$/i.test(words[cut] || '');
+  if (singleWordAdjectiveNext && normalizeText(body) !== normalizeText(module.title)) {
+    // Wait: if remaining is a single adjective like "cellulaire", keep "Biologie cellulaire"!
+    return body;
+  }
+
+  // Also preserve "Biologie cellulaire" when module is "Biologie cellulaire, microbiologie..."
+  if (
+    remainingWords.length >= 1 &&
+    candidateTokenLists.some((tokens) => tokens.length >= 3) &&
+    matchedContentWords >= 2 &&
+    remainingWords.length <= 1
+  ) {
+    // e.g. "Biologie cellulaire" matched 2 tokens of "Biologie cellulaire, microbiologie et biochimie"
+    return body;
+  }
+
+  return rest;
 }
 
 /**
@@ -492,23 +548,32 @@ function findCommonSiblingPrefix(bodies: string[]): string[] {
   return bestPrefix;
 }
 
+function isGenericPlaceholderTitle(text: string): boolean {
+  const n = normalizeText(text);
+  if (!n) return true;
+  if (/^lecon sans titre$/.test(n)) return true;
+  if (/^(cours|chapitre|chap|partie|document|doc|pdf|fichier)\s*\d*$/.test(n)) return true;
+  return false;
+}
+
 /**
  * Smartly computes clean, distinctive, never-repetitive display titles for ALL lessons inside a module.
  * Automatically:
- *  - Extracts structural markers anywhere in the title ("Chap 1", "Partie 2", "TD 1", etc.)
- *  - Strips repetitive module/sibling prefixes across all lessons
- *  - Disambiguates identical remaining titles using trailing unique words or chapter numbers
- *  - Never mutates Firestore titles
+ *  - Extracts structural markers anywhere in the title ("Chap 1", "Cours 2", etc.) for ordering
+ *  - Prefers real descriptive course names (e.g. "Biologie cellulaire", "Microbiologie", "Examen clinique")
+ *    WITHOUT cluttering them with "Cours 1 ·" unless siblings share the same topic
+ *  - Uses cached PDF page-1 heading or filename fallback when stored title is generic
+ *  - Falls back cleanly to "Chap 1" / "Cours 1" when lessons are numbered chapters without topic names
  */
 export function buildSmartLessonDisplayMap(
-  lessons: Array<Pick<Lesson, 'id' | 'title' | 'moduleId'>>,
-  parentModule?: Pick<CourseModule, 'id' | 'title' | 'shortTitle' | 'code'> | null
+  lessons: Array<Pick<Lesson, 'id' | 'title' | 'moduleId' | 'fileName'>>,
+  parentModule?: Pick<CourseModule, 'id' | 'title' | 'shortTitle' | 'code'> | null,
+  pdfTitleOverrides?: Record<string, { inferredTitle?: string }>
 ): Map<string, SmartLessonDisplay> {
   const result = new Map<string, SmartLessonDisplay>();
   if (lessons.length === 0) return result;
 
-  // Group lessons by moduleId so sibling prefix detection only compares true peers
-  const groups = new Map<string, Array<Pick<Lesson, 'id' | 'title' | 'moduleId'>>>();
+  const groups = new Map<string, Array<Pick<Lesson, 'id' | 'title' | 'moduleId' | 'fileName'>>>();
   for (const lesson of lessons) {
     const key = parentModule?.id || lesson.moduleId || '__all__';
     const list = groups.get(key) || [];
@@ -519,7 +584,25 @@ export function buildSmartLessonDisplayMap(
   for (const group of groups.values()) {
     const parsed = group.map((lesson) => {
       const extracted = extractMarkerAndBody(lesson.title || '');
-      const cleanedBody = stripNoiseAndShorthand(extracted.body);
+      let cleanedBody = stripNoiseAndShorthand(extracted.body);
+
+      // If Firestore title has no descriptive topic, check fileName first, then cached PDF page-1 title
+      if (isGenericPlaceholderTitle(cleanedBody)) {
+        const pdfOverride = pdfTitleOverrides?.[lesson.id]?.inferredTitle;
+        if (pdfOverride && !isGenericPlaceholderTitle(pdfOverride)) {
+          const pdfBody = stripNoiseAndShorthand(extractMarkerAndBody(pdfOverride).body);
+          if (pdfBody && !isGenericPlaceholderTitle(pdfBody)) {
+            cleanedBody = pdfBody;
+          }
+        } else if (lesson.fileName) {
+          const fileExtracted = extractMarkerAndBody(lesson.fileName);
+          const fileBody = stripNoiseAndShorthand(fileExtracted.body);
+          if (fileBody && !isGenericPlaceholderTitle(fileBody)) {
+            cleanedBody = fileBody;
+          }
+        }
+      }
+
       return {
         lesson,
         ...extracted,
@@ -540,79 +623,101 @@ export function buildSmartLessonDisplayMap(
           commonPrefix.every((pw, i) => normalizeText(tokens[i]) === pw);
         if (matchesPrefix) {
           const remainder = tokens.slice(commonPrefix.length).join(' ').trim();
-          // Only drop prefix if we have a marker OR a non-empty unique remainder
           if (p.marker || p.orderNum !== null || remainder.length >= 2) {
             topic = remainder;
           }
         }
       }
 
-      // Step 2: Also strip redundant leading parent module name tokens
+      // Step 2: Strip redundant leading parent module name tokens strictly
       const afterModStrip = stripModulePrefix(topic, parentModule);
       if (p.marker || afterModStrip.length >= 3) {
         topic = afterModStrip;
       }
 
-      // Clean leftover filler characters/words
       topic = applySmartCase(topic);
 
-      // Avoid repeating the marker inside topic
-      if (p.marker && topic) {
-        const markerNorm = normalizeText(p.marker);
-        if (normalizeText(topic) === markerNorm) {
-          topic = '';
-        }
-      }
-
-      let displayTitle = '';
-      if (p.marker && topic) {
-        displayTitle = `${p.marker} · ${topic}`;
-      } else if (p.marker) {
-        displayTitle = p.marker;
-      } else if (topic) {
-        displayTitle = topic;
-      } else if (p.orderNum !== null) {
-        displayTitle = `Chap ${p.orderNum}`;
-      } else {
-        displayTitle = applySmartCase(stripNoiseAndShorthand(p.lesson.title)) || p.lesson.title;
+      if (p.marker && topic && normalizeText(topic) === normalizeText(p.marker)) {
+        topic = '';
       }
 
       return {
         ...p,
         topicPart: topic,
-        displayTitle,
+        rawMarker: p.marker,
+        visibleMarker: null as string | null,
+        displayTitle: '',
       };
     });
 
-    // Step 3: Final safety disambiguation if two siblings still collide on identical displayTitle
-    const titleCounts = new Map<string, number>();
+    // Step 3: Decide per-lesson whether to show topic directly OR keep marker ("Chap 1", "Cours 1").
+    // Rule: Prefer the clear course name ("Biologie cellulaire") on its own whenever unique;
+    // keep the structural marker ONLY when there is no descriptive topic OR when 2+ siblings share the same topic.
+    const topicCounts = new Map<string, number>();
     for (const r of refined) {
-      const k = normalizeText(r.displayTitle);
-      titleCounts.set(k, (titleCounts.get(k) || 0) + 1);
+      const k = normalizeText(r.topicPart);
+      if (k) topicCounts.set(k, (topicCounts.get(k) || 0) + 1);
     }
 
     const collisionSeen = new Map<string, number>();
     for (const r of refined) {
-      const k = normalizeText(r.displayTitle);
-      if ((titleCounts.get(k) || 0) > 1) {
-        const nextIdx = (collisionSeen.get(k) || 0) + 1;
-        collisionSeen.set(k, nextIdx);
-        const chapNum = r.orderNum !== null ? r.orderNum : nextIdx;
-        const base = r.topicPart || r.displayTitle;
-        r.displayTitle = r.marker ? `${r.marker} · ${base}` : `Chap ${chapNum} · ${base}`;
-        // If even still empty/duplicate label, keep compact numbered Chap X
-        if (normalizeText(r.displayTitle) === normalizeText(`Chap ${chapNum} · Chap ${chapNum}`)) {
-          r.displayTitle = `Chap ${chapNum}`;
-        }
+      const topicNorm = normalizeText(r.topicPart);
+      const hasTopic = topicNorm.length >= 3 && !isGenericPlaceholderTitle(r.topicPart);
+      const hasCollision = hasTopic && (topicCounts.get(topicNorm) || 0) > 1;
+
+      if (hasTopic && !hasCollision) {
+        // Real, clear, distinctive course name! Drop repetitive "Cours 1 ·" prefix
+        r.visibleMarker = null;
+        r.displayTitle = r.topicPart;
+      } else if (hasTopic && hasCollision) {
+        const nextIdx = (collisionSeen.get(topicNorm) || 0) + 1;
+        collisionSeen.set(topicNorm, nextIdx);
+        const m = r.rawMarker || `Chap ${r.orderNum !== null ? r.orderNum : nextIdx}`;
+        r.visibleMarker = m;
+        r.displayTitle = `${m} · ${r.topicPart}`;
+      } else if (r.rawMarker) {
+        r.visibleMarker = r.rawMarker;
+        r.displayTitle = r.rawMarker;
+      } else if (r.orderNum !== null) {
+        r.visibleMarker = `Chap ${r.orderNum}`;
+        r.displayTitle = r.visibleMarker;
+      } else {
+        r.visibleMarker = null;
+        r.displayTitle =
+          applySmartCase(stripNoiseAndShorthand(r.lesson.title)) || r.lesson.title;
       }
 
+      // Final dedupe guarantee if even displayTitles collide (e.g. missing markers)
       result.set(r.lesson.id, {
         displayTitle: r.displayTitle.trim() || r.lesson.title,
-        marker: r.marker,
+        marker: r.visibleMarker,
         orderNum: r.orderNum,
         orderRank: r.orderRank,
         topicPart: r.topicPart,
       });
+    }
+
+    // Check for any remaining duplicate displayTitles (e.g. two lessons with missing markers)
+    const finalCounts = new Map<string, number>();
+    for (const r of refined) {
+      const cur = result.get(r.lesson.id)!;
+      const k = normalizeText(cur.displayTitle);
+      finalCounts.set(k, (finalCounts.get(k) || 0) + 1);
+    }
+    const finalSeen = new Map<string, number>();
+    for (const r of refined) {
+      const cur = result.get(r.lesson.id)!;
+      const k = normalizeText(cur.displayTitle);
+      if ((finalCounts.get(k) || 0) > 1) {
+        const idx = (finalSeen.get(k) || 0) + 1;
+        finalSeen.set(k, idx);
+        const chap = r.orderNum !== null ? r.orderNum : idx;
+        result.set(r.lesson.id, {
+          ...cur,
+          marker: `Chap ${chap}`,
+          displayTitle: cur.topicPart ? `Chap ${chap} · ${cur.topicPart}` : `Chap ${chap}`,
+        });
+      }
     }
   }
 
@@ -620,9 +725,8 @@ export function buildSmartLessonDisplayMap(
 }
 
 /**
- * Automatically sorts lessons in natural chapter/part order (Chap 1, Chap 2, Chap 3...)
+ * Automatically sorts lessons in natural chapter/part order (Cours 1 / Chap 1 -> 2 -> 3...)
  * whenever lessons inside the module contain extracted numeric order markers.
- * Leaves already-ordered or unnumbered lessons in their original order.
  */
 export function sortLessonsIntelligently<T extends Pick<Lesson, 'id' | 'title' | 'moduleId'>>(
   lessons: T[],
@@ -631,7 +735,6 @@ export function sortLessonsIntelligently<T extends Pick<Lesson, 'id' | 'title' |
   if (lessons.length < 2) return lessons;
   const metaMap = buildSmartLessonDisplayMap(lessons, parentModule);
   const numberedCount = lessons.filter((l) => metaMap.get(l.id)?.orderNum !== null).length;
-  // Only auto-sort when at least half of the lessons carry explicit chapter/part/numeric order
   if (numberedCount < Math.max(2, Math.ceil(lessons.length * 0.5))) {
     return lessons;
   }
@@ -647,7 +750,9 @@ export function sortLessonsIntelligently<T extends Pick<Lesson, 'id' | 'title' |
       if (aNum !== bNum) {
         const aRank = a.meta?.orderRank ?? 99;
         const bRank = b.meta?.orderRank ?? 99;
-        if (a.meta?.marker && b.meta?.marker && aRank !== bRank) return aRank - bRank;
+        if (a.meta?.orderNum !== null && b.meta?.orderNum !== null && aRank !== bRank) {
+          return aRank - bRank;
+        }
         return aNum - bNum;
       }
       return a.idx - b.idx;
@@ -656,10 +761,9 @@ export function sortLessonsIntelligently<T extends Pick<Lesson, 'id' | 'title' |
 }
 
 /**
- * Smartly condenses a single lesson title (also accepts optional sibling list / module for full intelligence):
- * e.g. "08 Systeme nerveux résumé" -> "S Nerveux"
- *      "Santé Publique et épidémiologie Chapitre 2" -> "Chap 2"
- * Never alters stored Firestore titles.
+ * Smartly condenses a single lesson title:
+ *  - "Sciences biologiques Cours 1 Biologie cellulaire" -> "Biologie cellulaire"
+ *  - "Santé Publique et épidémiologie Chapitre 2" -> "Chap 2"
  */
 export function formatLessonDisplayTitle(
   rawTitle = '',
@@ -676,12 +780,12 @@ export function formatLessonDisplayTitle(
   }
   const cleanBody = applySmartCase(body);
 
-  if (extracted.marker && cleanBody) {
-    return `${extracted.marker} · ${cleanBody}`;
+  if (cleanBody && !isGenericPlaceholderTitle(cleanBody)) {
+    return cleanBody;
   }
   if (extracted.marker) {
     return extracted.marker;
   }
-  return cleanBody || applySmartCase(stripNoiseAndShorthand(original)) || original;
+  return applySmartCase(stripNoiseAndShorthand(original)) || original;
 }
 

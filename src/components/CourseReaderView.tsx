@@ -29,7 +29,7 @@ import { lessonMatchesModule } from '../lib/firestoreData';
 import { loadLessonPdfBytes } from '../lib/pdfChunks';
 import { cacheLessonForOffline, shareLesson } from '../lib/lessonActions';
 import { isLessonOfflineReady, lessonHasPdfSource } from '../lib/offlineStatus';
-import { formatMoroccanGrade, sanitizeExternalUrl } from '../lib/sanitize';
+import { sanitizeExternalUrl } from '../lib/sanitize';
 import {
   estimateLessonBytes,
   formatBytesCompact,
@@ -51,13 +51,18 @@ import {
   getLessonTopicVisual,
   sortLessonsIntelligently,
 } from '../lib/moduleMeta';
+import {
+  hydrateCachedPdfMetaForLessons,
+  readAllCachedPdfMeta,
+  type CachedPdfLessonMeta,
+} from '../lib/pdfTitleExtractor';
 import { getModuleTone, ModuleArtwork } from './ModuleArtwork';
 import { ActionPopoverMenu, type PopoverMenuItem } from './ActionPopoverMenu';
 import { ConfirmDialog } from './ConfirmDialog';
 import { MoveModuleDialog, RenameDialog } from './AdminQuickModals';
 import { extractMarkdownHeadings, SafeMarkdown } from './SafeMarkdown';
 import { PdfReader } from './PdfReader';
-import { TriSpinLoader, VerifyCheckIcon } from './MicroMotions';
+import { TriSpinLoader } from './MicroMotions';
 
 interface CourseReaderViewProps {
   modules: CourseModule[];
@@ -188,6 +193,9 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
   const [pdfLoading, setPdfLoading] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [pdfDebug, setPdfDebug] = useState<string | undefined>(undefined);
+  const [pdfMetaMap, setPdfMetaMap] = useState<Record<string, CachedPdfLessonMeta>>(() =>
+    readAllCachedPdfMeta()
+  );
 
   const lessonListScrollRef = useRef<HTMLDivElement | null>(null);
   const summaryScrollRef = useRef<HTMLDivElement | null>(null);
@@ -284,9 +292,25 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
     hasCustomLessonOrderForModule,
   ]);
 
+  useEffect(() => {
+    if (filteredLessons.length === 0) return;
+    let cancelled = false;
+    void hydrateCachedPdfMetaForLessons(filteredLessons, modules).then((next) => {
+      if (!cancelled) setPdfMetaMap(next);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [filteredLessons, modules, cachedOfflineIds]);
+
   const smartDisplayMap = useMemo(
-    () => buildSmartLessonDisplayMap(filteredLessons, isInsideSingleModule ? selectedModule : null),
-    [filteredLessons, isInsideSingleModule, selectedModule]
+    () =>
+      buildSmartLessonDisplayMap(
+        filteredLessons,
+        isInsideSingleModule ? selectedModule : null,
+        pdfMetaMap
+      ),
+    [filteredLessons, isInsideSingleModule, selectedModule, pdfMetaMap]
   );
 
   const {
@@ -326,14 +350,6 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
     activeIndex >= 0 && activeIndex < filteredLessons.length - 1
       ? filteredLessons[activeIndex + 1]
       : null;
-
-  const lastAttemptByLesson = useMemo(() => {
-    const m = new Map<string, AttemptRecord>();
-    for (const att of attempts) {
-      if (att.lessonId && !m.has(att.lessonId)) m.set(att.lessonId, att);
-    }
-    return m;
-  }, [attempts]);
 
   const moduleDownloadableBytes = useMemo(() => {
     if (!isInsideSingleModule) return 0;
@@ -649,7 +665,7 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
           className="mc-btn-secondary active:scale-[0.96]"
         >
           <span className="max-w-[190px] truncate">
-            {t.nextLesson} · {nextLesson.title}
+            {t.nextLesson} · {smartDisplayMap.get(nextLesson.id)?.displayTitle || nextLesson.title}
           </span>
           <ArrowRight className="h-4 w-4 shrink-0 text-[var(--cours)] rtl:rotate-180" strokeWidth={1.8} />
         </button>
@@ -822,7 +838,6 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
               filteredLessons.map((lesson, idx) => {
                 const selected = lesson.id === activeLessonId;
                 const done = completedLessonIds.has(lesson.id);
-                const offlineReady = isLessonOfflineReady(lesson, cachedOfflineIds);
                 const dragProps = getItemProps(lesson.id, idx);
                 const parentMod =
                   selectedModule || modules.find((m) => m.id === lesson.moduleId) || null;
@@ -833,10 +848,9 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                 );
                 const topic = getLessonTopicVisual(lesson, idx);
                 const TopicIcon = topic.icon;
-                const lastAtt = lastAttemptByLesson.get(lesson.id);
-                const totalQ = lessonQuestionCounts.get(lesson.id) || 0;
                 const smart = smartDisplayMap.get(lesson.id);
                 const cleanTitle = smart?.displayTitle || formatLessonDisplayTitle(lesson.title, parentMod);
+                const effectivePageCount = lesson.pageCount || pdfMetaMap[lesson.id]?.pageCount;
 
                 return (
                   <div
@@ -855,7 +869,7 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                     className={
                       dragProps.isDraggedItem
                         ? 'flex min-h-[70px] w-full items-center justify-center rounded-[20px] border-2 border-dashed'
-                        : `group relative flex min-h-[70px] w-full items-center gap-2.5 overflow-hidden rounded-[20px] px-3 py-2.5 select-none transition-all duration-180 active:scale-[0.985] ${
+                        : `group relative flex min-h-[70px] w-full items-center gap-2 overflow-hidden rounded-[20px] px-3 py-2.5 select-none transition-all duration-180 active:scale-[0.985] ${
                             selected ? 'border-2' : 'border'
                           }`
                     }
@@ -871,7 +885,7 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                           className="pointer-events-none absolute inset-0"
                         />
 
-                        {/* Large Crisp Editorial Index Numeral + Crafted Topic Icon in Module Color */}
+                        {/* Editorial Index Numeral + Topic Icon + Clear Course Title + Dark Page Count */}
                         <button
                           type="button"
                           onClick={() => {
@@ -882,7 +896,7 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                         >
                           <span
                             style={{ color: modTone.accent }}
-                            className="w-[30px] shrink-0 font-condensed text-[27px] font-extrabold leading-none opacity-55 tabular-nums transition-opacity group-hover:opacity-80 dark:opacity-70"
+                            className="w-[28px] shrink-0 font-condensed text-[26px] font-extrabold leading-none opacity-55 tabular-nums transition-opacity group-hover:opacity-80 dark:opacity-70"
                             aria-hidden="true"
                           >
                             {String(idx + 1).padStart(2, '0')}
@@ -907,7 +921,7 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                           </span>
 
                           <div className="min-w-0 flex-1">
-                            <p className="truncate text-[14.5px] font-bold leading-snug text-[var(--ink)]">
+                            <p className="line-clamp-2 text-[14.5px] font-bold leading-snug text-[var(--ink)]">
                               {smart?.marker ? (
                                 <>
                                   <span style={{ color: modTone.accent }} className="font-extrabold">
@@ -924,61 +938,34 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                                 cleanTitle
                               )}
                             </p>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11.5px] font-semibold text-[var(--ink)]/75 tabular-nums">
-                              {lastAtt && (
-                                <span
-                                  style={{ color: modTone.accent }}
-                                  className="font-bold"
-                                >
-                                  {formatMoroccanGrade(lastAtt.score, lastAtt.total)}
-                                </span>
-                              )}
-                              {lastAtt && (totalQ > 0 || lesson.pageCount) && (
-                                <span aria-hidden="true">·</span>
-                              )}
-                              {totalQ > 0 && <span className="font-mono-num">{totalQ} Q</span>}
-                              {lesson.pageCount ? (
-                                <>
-                                  {totalQ > 0 && <span aria-hidden="true">·</span>}
-                                  <span>{lesson.pageCount} p.</span>
-                                </>
-                              ) : null}
-                              {offlineReady && (
-                                <>
-                                  <span aria-hidden="true">·</span>
-                                  <span className="font-bold text-[var(--success)]">OK</span>
-                                </>
-                              )}
-                            </div>
+                            {(effectivePageCount || done) && (
+                              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[12px] tabular-nums">
+                                {effectivePageCount ? (
+                                  <span className="font-bold text-[var(--ink)]">
+                                    {effectivePageCount} {effectivePageCount > 1 ? 'pages' : 'page'}
+                                  </span>
+                                ) : null}
+                                {done && (
+                                  <span className="inline-flex items-center gap-1 font-semibold text-[var(--success)]">
+                                    {effectivePageCount ? (
+                                      <span aria-hidden="true" className="text-[var(--subtle)]">
+                                        ·
+                                      </span>
+                                    ) : null}
+                                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" strokeWidth={2.2} />
+                                    <span>Terminé</span>
+                                  </span>
+                                )}
+                              </div>
+                            )}
                           </div>
                         </button>
 
-                        {/* Compact Complete Check + Three Dots */}
-                        <div className="relative flex shrink-0 items-center gap-0.5" data-no-drag="true">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void handleToggle(lesson.id, done);
-                            }}
-                            disabled={togglingId === lesson.id}
-                            aria-label={
-                              done
-                                ? `Marquer ${lesson.title} comme non terminé`
-                                : `Marquer ${lesson.title} comme terminé`
-                            }
-                            className="flex h-9 w-9 items-center justify-center rounded-full transition active:scale-90"
-                          >
-                            <VerifyCheckIcon
-                              size={19}
-                              done={done}
-                              animate={justToggledId === lesson.id}
-                            />
-                          </button>
-
+                        {/* Clean Three-Dots Menu Only Next to the Lesson */}
+                        <div className="relative flex shrink-0 items-center" data-no-drag="true">
                           <ActionPopoverMenu
                             menuId={`lesson_${lesson.id}`}
-                            ariaLabel={`Actions pour ${lesson.title}`}
+                            ariaLabel={`Actions pour ${cleanTitle}`}
                             items={buildLessonMenuItems(lesson, idx)}
                             buttonClassName="h-9 w-9 rounded-full"
                           />
