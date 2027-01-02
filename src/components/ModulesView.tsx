@@ -27,6 +27,7 @@ import {
   type RecentItem,
 } from '../lib/studentState';
 import {
+  buildSmartLessonDisplayMap,
   formatLessonDisplayTitle,
   getLessonTopicVisual,
   getModuleAbbreviation,
@@ -241,6 +242,23 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
     for (const m of modules) map.set(m.id, m);
     return map;
   }, [modules]);
+
+  const allLessonsSmartMap = useMemo(() => {
+    const combined = new Map<string, ReturnType<typeof buildSmartLessonDisplayMap> extends Map<string, infer V> ? V : never>();
+    const byMod = new Map<string, Lesson[]>();
+    for (const l of lessons) {
+      const list = byMod.get(l.moduleId) || [];
+      list.push(l);
+      byMod.set(l.moduleId, list);
+    }
+    for (const [modId, group] of byMod.entries()) {
+      const subMap = buildSmartLessonDisplayMap(group, moduleById.get(modId) || null);
+      for (const [id, info] of subMap.entries()) {
+        combined.set(id, info);
+      }
+    }
+    return combined;
+  }, [lessons, moduleById]);
 
   const semesterModules = useMemo(() => {
     return modules.filter((m) => getModuleSemester(m) === semester);
@@ -504,7 +522,9 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
               className="inline-flex min-h-[44px] max-w-full shrink-0 items-center justify-center gap-2 self-start rounded-[14px] border border-white/22 bg-white/12 px-4 text-xs font-semibold text-white backdrop-blur-md transition hover:bg-white/18 active:scale-[0.96] sm:self-auto"
             >
               <span className="max-w-[190px] truncate">
-                {t.continueStudy} · {formatLessonDisplayTitle(lastLesson.title)}
+                {t.continueStudy} ·{' '}
+                {allLessonsSmartMap.get(lastLesson.id)?.displayTitle ||
+                  formatLessonDisplayTitle(lastLesson.title, moduleById.get(lastLesson.moduleId))}
               </span>
               <ArrowRight className="h-3.5 w-3.5 shrink-0 rtl:rotate-180" strokeWidth={2.2} />
             </button>
@@ -909,7 +929,8 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                             </span>
                             <span className="min-w-0 flex-1">
                               <span className="block truncate text-[13.5px] font-semibold text-[var(--ink)]">
-                                {formatLessonDisplayTitle(lesson.title)}
+                                {allLessonsSmartMap.get(lesson.id)?.displayTitle ||
+                                  formatLessonDisplayTitle(lesson.title, parentMod)}
                               </span>
                               {parentAbbr && (
                                 <span

@@ -9,7 +9,11 @@ import type {
   SharedQuizRecord,
 } from '../types';
 import { lessonMatchesModule } from '../lib/firestoreData';
-import { formatLessonDisplayTitle } from '../lib/moduleMeta';
+import {
+  buildSmartLessonDisplayMap,
+  formatLessonDisplayTitle,
+  sortLessonsIntelligently,
+} from '../lib/moduleMeta';
 import {
   readExercisePrefs,
   saveExercisePrefs,
@@ -79,11 +83,18 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
   }, [initialModuleId, initialLessonId, modules, lessons]);
 
   const moduleLessons = useMemo(() => {
-    if (!activeModule) return lessons;
-    return lessons.filter(
-      (l) => l.moduleId === activeModule.id || lessonMatchesModule(l, activeModule)
-    );
+    const raw = !activeModule
+      ? lessons
+      : lessons.filter(
+          (l) => l.moduleId === activeModule.id || lessonMatchesModule(l, activeModule)
+        );
+    return sortLessonsIntelligently(raw, activeModule);
   }, [activeModule, lessons]);
+
+  const moduleSmartMap = useMemo(
+    () => buildSmartLessonDisplayMap(moduleLessons, activeModule),
+    [moduleLessons, activeModule]
+  );
 
   const validQuestions = useMemo(
     () => questions.filter((q) => q.options.length >= 2 && q.correctIndices.length >= 1),
@@ -214,8 +225,10 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
     }
 
     const title = isSingleLesson
-      ? formatLessonDisplayTitle(
-          lessons.find((l) => l.id === selectedLessonIds[0])?.title || 'Série'
+      ? moduleSmartMap.get(selectedLessonIds[0])?.displayTitle ||
+        formatLessonDisplayTitle(
+          lessons.find((l) => l.id === selectedLessonIds[0])?.title || 'Série',
+          activeModule
         )
       : `Examen · ${activeModule?.shortTitle || activeModule?.title || 'Module'}`;
 
@@ -327,7 +340,8 @@ export const QuizBuilderSheet: React.FC<QuizBuilderSheetProps> = ({
                         {checked && <Check className="h-3.5 w-3.5 stroke-[3]" />}
                       </span>
                       <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-[var(--ink)]">
-                        {formatLessonDisplayTitle(lesson.title)}
+                        {moduleSmartMap.get(lesson.id)?.displayTitle ||
+                          formatLessonDisplayTitle(lesson.title, activeModule)}
                       </span>
                       <span className="shrink-0 font-mono-num text-[11px] font-semibold text-[var(--muted)] tabular-nums">
                         {qCount}

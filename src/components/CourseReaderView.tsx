@@ -44,7 +44,12 @@ import { formatFriendlyFirestoreError } from '../lib/firebase';
 import { useBackHandler } from '../hooks/useBackHandler';
 import { useLongPressReorder } from '../hooks/useLongPressReorder';
 import { useLanguage } from '../hooks/useLanguage';
-import { formatLessonDisplayTitle, getLessonTopicVisual } from '../lib/moduleMeta';
+import {
+  buildSmartLessonDisplayMap,
+  formatLessonDisplayTitle,
+  getLessonTopicVisual,
+  sortLessonsIntelligently,
+} from '../lib/moduleMeta';
 import { getModuleTone, ModuleArtwork } from './ModuleArtwork';
 import { ActionPopoverMenu, type PopoverMenuItem } from './ActionPopoverMenu';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -260,7 +265,11 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
     });
 
     if (isInsideSingleModule) {
-      list = applyLessonOrder(selectedModuleId, list);
+      if (hasCustomLessonOrderForModule(selectedModuleId)) {
+        list = applyLessonOrder(selectedModuleId, list);
+      } else {
+        list = sortLessonsIntelligently(list, selectedModule);
+      }
     }
 
     return list;
@@ -271,7 +280,13 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
     isInsideSingleModule,
     search,
     applyLessonOrder,
+    hasCustomLessonOrderForModule,
   ]);
+
+  const smartDisplayMap = useMemo(
+    () => buildSmartLessonDisplayMap(filteredLessons, isInsideSingleModule ? selectedModule : null),
+    [filteredLessons, isInsideSingleModule, selectedModule]
+  );
 
   const {
     isDragging,
@@ -875,7 +890,8 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                 const TopicIcon = topic.icon;
                 const lastAtt = lastAttemptByLesson.get(lesson.id);
                 const totalQ = lessonQuestionCounts.get(lesson.id) || 0;
-                const cleanTitle = formatLessonDisplayTitle(lesson.title);
+                const smart = smartDisplayMap.get(lesson.id);
+                const cleanTitle = smart?.displayTitle || formatLessonDisplayTitle(lesson.title, parentMod);
 
                 return (
                   <div
@@ -947,7 +963,21 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
 
                           <div className="min-w-0 flex-1">
                             <p className="truncate text-[14.5px] font-bold leading-snug text-[var(--ink)]">
-                              {cleanTitle}
+                              {smart?.marker ? (
+                                <>
+                                  <span style={{ color: modTone.accent }} className="font-extrabold">
+                                    {smart.marker}
+                                  </span>
+                                  {smart.topicPart ? (
+                                    <span className="font-semibold text-[var(--ink)]">
+                                      {' · '}
+                                      {smart.topicPart}
+                                    </span>
+                                  ) : null}
+                                </>
+                              ) : (
+                                cleanTitle
+                              )}
                             </p>
                             <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11.5px] font-semibold text-[var(--ink)]/75 tabular-nums">
                               {lastAtt && (

@@ -129,7 +129,8 @@ export const QuickLessonQuizSheet: React.FC<QuickLessonQuizSheetProps> = ({
   if (!open || !lesson || typeof document === 'undefined') return null;
 
   const maxAvailable = availableQuestions.length;
-  const displayTitle = formatLessonDisplayTitle(lesson.title);
+  const parentMod = modules.find((m) => m.id === lesson.moduleId) || null;
+  const displayTitle = formatLessonDisplayTitle(lesson.title, parentMod);
   const presets = [5, 10, 15, 20].filter((n) => n <= maxAvailable);
   const exceedsFresh = maxAvailable > 0 && count > unseenCount;
 

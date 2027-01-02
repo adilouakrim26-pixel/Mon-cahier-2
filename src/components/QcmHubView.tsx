@@ -18,7 +18,11 @@ import type {
   SharedQuizRecord,
 } from '../types';
 import { lessonMatchesModule } from '../lib/firestoreData';
-import { formatLessonDisplayTitle } from '../lib/moduleMeta';
+import {
+  buildSmartLessonDisplayMap,
+  formatLessonDisplayTitle,
+  sortLessonsIntelligently,
+} from '../lib/moduleMeta';
 import { toTimestampMs } from '../lib/sharedQuizzes';
 import { formatNumericDateTime } from '../lib/sanitize';
 import { useBackHandler } from '../hooks/useBackHandler';
@@ -146,8 +150,13 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
 
   const activeModuleLessons = useMemo(() => {
     if (!selectedModule) return [];
-    return moduleLessonsMap.get(selectedModule.id) || [];
+    return sortLessonsIntelligently(moduleLessonsMap.get(selectedModule.id) || [], selectedModule);
   }, [selectedModule, moduleLessonsMap]);
+
+  const activeModuleSmartMap = useMemo(
+    () => buildSmartLessonDisplayMap(activeModuleLessons, selectedModule),
+    [activeModuleLessons, selectedModule]
+  );
 
   const selectedLesson = useMemo(
     () => (selectedLessonId ? lessons.find((l) => l.id === selectedLessonId) || null : null),
@@ -322,7 +331,9 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
       selectedModule.code,
       selectedModule.title
     );
-    const cleanedTitle = formatLessonDisplayTitle(selectedLesson.title);
+    const cleanedTitle =
+      activeModuleSmartMap.get(selectedLesson.id)?.displayTitle ||
+      formatLessonDisplayTitle(selectedLesson.title, selectedModule);
     const totalQ = lessonQuestionStats.total.get(selectedLesson.id) || 0;
     const unseenQ = lessonQuestionStats.unseen.get(selectedLesson.id) || 0;
 
@@ -512,9 +523,23 @@ export const QcmHubView: React.FC<QcmHubViewProps> = ({
                     </span>
 
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-[15px] font-semibold text-[var(--ink)]">
-                        {formatLessonDisplayTitle(lesson.title)}
-                      </p>
+                      {(() => {
+                        const smart = activeModuleSmartMap.get(lesson.id);
+                        return (
+                          <p className="truncate text-[15px] font-semibold text-[var(--ink)]">
+                            {smart?.marker ? (
+                              <>
+                                <span style={{ color: tone.accent }} className="font-extrabold">
+                                  {smart.marker}
+                                </span>
+                                {smart.topicPart ? ` · ${smart.topicPart}` : ''}
+                              </>
+                            ) : (
+                              smart?.displayTitle || formatLessonDisplayTitle(lesson.title, selectedModule)
+                            )}
+                          </p>
+                        );
+                      })()}
                       <p className="mt-0.5 text-[12px] font-normal text-[var(--muted)] tabular-nums">
                         {totalQ === 0
                           ? '0 question'
