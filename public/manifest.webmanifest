@@ -1,14 +1,14 @@
 {
   "id": "/",
-  "name": "Mon Cahier — IPS1 / UM6SS",
-  "short_name": "Mon Cahier",
+  "name": "Fermli — Cahier Infirmier",
+  "short_name": "Fermli",
   "description": "Plateforme d'étude IPS1 / UM6SS — Modules, polycops, résumés, QCM et examens blancs synchronisés hors ligne.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#F2F8F4",
-  "theme_color": "#F2F8F4",
+  "background_color": "#F8FAF9",
+  "theme_color": "#F8FAF9",
   "lang": "fr",
   "icons": [
     {

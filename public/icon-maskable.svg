@@ -1,13 +1,32 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
-  <rect width="512" height="512" fill="#1F7A5C" />
-  <g transform="translate(56 56) scale(0.78125)">
-    <path d="M150 116H334C353.882 116 370 132.118 370 152V360C370 379.882 353.882 396 334 396H150C143.373 396 138 390.627 138 384V128C138 121.373 143.373 116 150 116Z" fill="#FAF8F3" />
-    <path d="M138 128C138 121.373 143.373 116 150 116H178V396H150C143.373 396 138 390.627 138 384V128Z" fill="#C8A158" />
-    <path d="M276 116H316V208L296 192L276 208V116Z" fill="#C8A158" />
-    <rect x="208" y="236" width="128" height="16" rx="8" fill="#1F7A5C" fill-opacity="0.88" />
-    <rect x="208" y="272" width="104" height="14" rx="7" fill="#1D2521" fill-opacity="0.28" />
-    <rect x="208" y="306" width="84" height="14" rx="7" fill="#1D2521" fill-opacity="0.18" />
-    <circle cx="332" cy="336" r="24" fill="#1F7A5C" />
-    <path d="M321 336L328.5 343.5L343 329" stroke="#FAF8F3" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" />
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#062E17" />
+      <stop offset="48%" stop-color="#116634" />
+      <stop offset="100%" stop-color="#16A34A" />
+    </linearGradient>
+    <radialGradient id="glow" cx="30%" cy="22%" r="65%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.22" />
+      <stop offset="45%" stop-color="#4ADE80" stop-opacity="0.10" />
+      <stop offset="100%" stop-color="#062E17" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg)" />
+  <rect width="512" height="512" fill="url(#glow)" />
+  <g transform="translate(114 108) scale(6.05)">
+    <path
+      d="M31.5 11.5C30.2 8.8 27.6 7.5 25 8.1C21.3 8.9 19.6 12.6 19.2 17.5L17.4 33.8C16.9 38.4 15.1 40.9 12.4 40.6C10.9 40.4 9.8 39.2 10.1 37.8"
+      stroke="#FFFFFF"
+      stroke-width="3.2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+    <path
+      d="M12.8 21.8C16.5 20.6 21.8 20.4 26.8 21.4C28.8 21.8 30.2 21.2 31.2 20.1"
+      stroke="#D1FAE5"
+      stroke-width="2.8"
+      stroke-linecap="round"
+    />
+    <circle cx="32.2" cy="11.6" r="2.2" fill="#D1FAE5" />
   </g>
 </svg>

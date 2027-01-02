@@ -1,12 +1,14 @@
-const CACHE_NAME = 'mon-cahier-shell-v2';
+const CACHE_NAME = 'fermli-shell-v3';
 const FONT_CACHE = 'mon-cahier-fonts-v1';
 const APP_SHELL = [
   '/',
   '/index.html',
   '/manifest.webmanifest',
   '/icon.svg',
+  '/icon-maskable.svg',
   '/pwa-192x192.png',
   '/pwa-512x512.png',
+  '/pwa-maskable-512x512.png',
   '/apple-touch-icon.png',
 ];
 
