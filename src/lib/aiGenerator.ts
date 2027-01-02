@@ -394,17 +394,27 @@ export async function runAiQcuBatch(params: RunAiBatchParams): Promise<AiGenerat
     (target.lesson.contentType === 'pdf' || (target.lesson.chunkCount && target.lesson.chunkCount > 0))
   ) {
     try {
-      const pdfRes = await loadLessonPdfBytes(target.lesson);
-      if (pdfRes.bytes && pdfRes.bytes.byteLength > 200) {
-        const extracted = await extractPdfTextSample(pdfRes.bytes, 4, 6000);
-        if (extracted.text.trim().length > lessonContent.length) {
-          lessonContent = extracted.text.trim().slice(0, 6000);
-        }
+      const extractedText = await Promise.race([
+        (async () => {
+          const pdfRes = await loadLessonPdfBytes(target.lesson);
+          if (pdfRes.bytes && pdfRes.bytes.byteLength > 200) {
+            const extracted = await extractPdfTextSample(pdfRes.bytes, 4, 6000);
+            return extracted.text.trim();
+          }
+          return '';
+        })(),
+        new Promise<string>((resolve) => setTimeout(() => resolve(''), 7000)),
+      ]);
+      if (extractedText.length > lessonContent.length) {
+        lessonContent = extractedText.slice(0, 6000);
       }
     } catch {
       // Fallback gracefully to summary/title
     }
   }
+
+  const fetchController = new AbortController();
+  const fetchTimer = window.setTimeout(() => fetchController.abort(), 45_000);
 
   try {
     const idToken = await user.getIdToken();
@@ -421,7 +431,9 @@ export async function runAiQcuBatch(params: RunAiBatchParams): Promise<AiGenerat
         existingPrompts: lessonPrompts,
         count: BATCH_SIZE,
       }),
+      signal: fetchController.signal,
     });
+    window.clearTimeout(fetchTimer);
 
     const data = (await response.json().catch(() => ({}))) as {
       questions?: unknown[];
@@ -564,7 +576,7 @@ export async function runAiQcuBatch(params: RunAiBatchParams): Promise<AiGenerat
       nightlySavedByKey: updatedNightlyMap,
       successBatchesCount: workingState.successBatchesCount + 1,
       lastStatus: 'ready',
-      lastMessage: `+${saved.count} QCU enregistrés en brouillon pour « ${target.lesson.title} » (Gérer → Qualité pour publier).`,
+      lastMessage: `+${saved.count} QCU enregistrés en attente pour « ${target.lesson.title} ».`,
       lastStatusAtMs: nowMs,
       history: appendHistory(workingState.history, entry),
     });
@@ -572,9 +584,13 @@ export async function runAiQcuBatch(params: RunAiBatchParams): Promise<AiGenerat
     await onBatchSaved(saved.count, true);
     return workingState;
   } catch (err) {
+    window.clearTimeout(fetchTimer);
+    const isAbort = err instanceof DOMException && err.name === 'AbortError';
     const rawMsg = err instanceof Error ? err.message : String(err);
     const isQuota = /429|resource-exhausted|quota/i.test(rawMsg);
-    const friendly = isQuota
+    const friendly = isAbort
+      ? 'Délai dépassé — vérifiez la connexion et réessayez.'
+      : isQuota
       ? 'Quota atteint — pause automatique activée.'
       : formatFriendlyFirestoreError(err);
 

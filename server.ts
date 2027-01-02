@@ -423,25 +423,32 @@ Produis maintenant ${count} nouveaux QCU distincts et rigoureux pour ce cours.`;
         httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
       });
 
-      const interaction = await ai.interactions.create({
-        model: 'gemini-helium',
-        input: promptInput,
-        system_instruction: systemInstruction,
-        generation_config: {
-          thinking_level: 'low',
-        },
-        response_format: {
-          type: 'text',
-          mime_type: 'application/json',
-          schema: QCU_RESPONSE_SCHEMA as unknown as Record<string, unknown>,
-        },
-        store: false,
-      });
+      const interaction = await Promise.race([
+        ai.interactions.create({
+          model: 'gemini-3.5-flash-lite',
+          input: promptInput,
+          system_instruction: systemInstruction,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: QCU_RESPONSE_SCHEMA as unknown as Record<string, unknown>,
+          },
+          store: false,
+        }),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('GEMINI_TIMEOUT')), 40_000)
+        ),
+      ]);
 
-      const rawText = (interaction.output_text || '').trim();
+      let rawText = (interaction.output_text || '').trim();
       if (!rawText) {
         res.status(502).json({ error: 'Réponse IA vide.' });
         return;
+      }
+
+      const fenceMatch = rawText.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+      if (fenceMatch?.[1]) {
+        rawText = fenceMatch[1].trim();
       }
 
       let parsed: unknown;
@@ -468,7 +475,7 @@ Produis maintenant ${count} nouveaux QCU distincts et rigoureux pour ce cours.`;
 
       res.json({
         questions,
-        model: 'gemini-helium',
+        model: 'gemini-3.5-flash-lite',
         requestedCount: count,
       });
     } catch (err) {
@@ -481,6 +488,12 @@ Produis maintenant ${count} nouveaux QCU distincts et rigoureux pour ce cours.`;
       }
       const status = Number((err as { status?: number })?.status);
       const rawMsg = err instanceof Error ? err.message : String(err);
+      if (rawMsg === 'GEMINI_TIMEOUT') {
+        res.status(504).json({
+          error: 'Le serveur IA a mis trop de temps à répondre. Réessayez.',
+        });
+        return;
+      }
       if (status === 401 || status === 403 || /api key not valid|invalid api key/i.test(rawMsg)) {
         res.status(403).json({
           error: 'Clé Gemini invalide ou non autorisée côté serveur.',

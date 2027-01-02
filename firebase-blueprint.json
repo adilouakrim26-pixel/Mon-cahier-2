@@ -31,6 +31,7 @@
         "chunkCount": { "type": "number" },
         "sizeBytes": { "type": "number" },
         "sourceType": { "type": "string", "maxLength": 32 },
+        "sortOrder": { "type": "number" },
         "visibility": { "type": "string", "enum": ["public", "draft"] }
       },
       "required": ["moduleId", "title", "visibility"]

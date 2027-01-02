@@ -316,6 +316,8 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
   const {
     isDragging,
     draggingItem,
+    draggingVisualNumber,
+    registerFloatingRef,
     floatingOverlayStyle,
     getItemProps,
     shouldSuppressClick,
@@ -869,7 +871,7 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                     className={
                       dragProps.isDraggedItem
                         ? 'flex min-h-[70px] w-full items-center justify-center rounded-[20px] border-2 border-dashed'
-                        : `group relative flex min-h-[70px] w-full items-center gap-2 overflow-hidden rounded-[20px] px-3 py-2.5 select-none transition-all duration-180 active:scale-[0.985] ${
+                        : `group relative flex min-h-[70px] w-full items-center gap-2 overflow-hidden rounded-[20px] px-3 py-2.5 select-none transition-transform duration-150 active:scale-[0.985] ${
                             selected ? 'border-2' : 'border'
                           }`
                     }
@@ -896,10 +898,12 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                         >
                           <span
                             style={{ color: modTone.accent }}
-                            className="w-[28px] shrink-0 font-condensed text-[26px] font-extrabold leading-none opacity-55 tabular-nums transition-opacity group-hover:opacity-80 dark:opacity-70"
+                            className={`w-[28px] shrink-0 font-condensed text-[26px] font-extrabold leading-none tabular-nums transition-opacity ${
+                              isDragging ? 'opacity-95' : 'opacity-55 group-hover:opacity-80 dark:opacity-70'
+                            }`}
                             aria-hidden="true"
                           >
-                            {String(idx + 1).padStart(2, '0')}
+                            {String(dragProps.visualIndex + 1).padStart(2, '0')}
                           </span>
 
                           {/* Distinct Topic-Specific Icon crafted inside parent module's identity badge */}
@@ -1367,9 +1371,13 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
         typeof document !== 'undefined' &&
         createPortal(
           <div
+            ref={registerFloatingRef}
             style={floatingOverlayStyle}
-            className="elevation-2 flex items-center gap-2.5 rounded-2xl p-3"
+            className="liquid-glass-modal flex items-center gap-2.5 rounded-[20px] p-3"
           >
+            <span className="w-[28px] shrink-0 font-condensed text-[24px] font-extrabold leading-none text-[var(--primary)] tabular-nums">
+              {String(draggingVisualNumber).padStart(2, '0')}
+            </span>
             <CheckCircle2
               className={`h-5 w-5 shrink-0 ${
                 completedLessonIds.has(draggingItem.id)
@@ -1379,7 +1387,7 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
             />
             <div className="min-w-0 flex-1">
               <p className="truncate text-[14px] font-semibold text-[var(--ink)]">
-                {draggingItem.title}
+                {smartDisplayMap.get(draggingItem.id)?.displayTitle || draggingItem.title}
               </p>
               <p className="truncate text-[11.5px] text-[var(--subtle)]">
                 {draggingItem.moduleTitle || 'Module'}

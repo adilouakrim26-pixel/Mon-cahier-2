@@ -136,6 +136,7 @@ function mapLesson(id: string, data: Record<string, unknown>): Lesson {
     sourceType: safeText(data.sourceType) || undefined,
     keywords: safeStringArray(data.keywords),
     manualTitle: Boolean(data.manualTitle) || undefined,
+    sortOrder: typeof data.sortOrder === 'number' && Number.isFinite(data.sortOrder) ? data.sortOrder : undefined,
     visibility: safeText(data.visibility, 'public'),
     createdAt: data.createdAt,
     debugFieldKeys: Object.keys(data).sort(),
@@ -333,7 +334,12 @@ export async function fetchMetadataOnly(): Promise<MetadataStudyData> {
         moduleTitle: lesson.moduleTitle || matched.shortTitle || matched.title,
       };
     })
-    .sort((a, b) => a.title.localeCompare(b.title, 'fr'));
+    .sort((a, b) => {
+      const sa = typeof a.sortOrder === 'number' ? a.sortOrder : Number.MAX_SAFE_INTEGER;
+      const sb = typeof b.sortOrder === 'number' ? b.sortOrder : Number.MAX_SAFE_INTEGER;
+      if (sa !== sb) return sa - sb;
+      return a.title.localeCompare(b.title, 'fr');
+    });
 
   const quizzes = (quizzesRes.snap?.docs || [])
     .map((d) => mapQuiz(d.id, d.data() as Record<string, unknown>))

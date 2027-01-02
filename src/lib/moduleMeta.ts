@@ -744,11 +744,23 @@ export function buildSmartLessonDisplayMap(
  * Automatically sorts lessons in natural chapter/part order (Cours 1 / Chap 1 -> 2 -> 3...)
  * whenever lessons inside the module contain extracted numeric order markers.
  */
-export function sortLessonsIntelligently<T extends Pick<Lesson, 'id' | 'title' | 'moduleId'>>(
+export function sortLessonsIntelligently<T extends Pick<Lesson, 'id' | 'title' | 'moduleId' | 'sortOrder'>>(
   lessons: T[],
   parentModule?: Pick<CourseModule, 'id' | 'title' | 'shortTitle' | 'code'> | null
 ): T[] {
   if (lessons.length < 2) return lessons;
+  const explicitOrderedCount = lessons.filter((l) => typeof l.sortOrder === 'number').length;
+  if (explicitOrderedCount >= 2) {
+    return lessons
+      .map((lesson, idx) => ({ lesson, idx }))
+      .sort((a, b) => {
+        const sa = typeof a.lesson.sortOrder === 'number' ? a.lesson.sortOrder : Number.MAX_SAFE_INTEGER;
+        const sb = typeof b.lesson.sortOrder === 'number' ? b.lesson.sortOrder : Number.MAX_SAFE_INTEGER;
+        if (sa !== sb) return sa - sb;
+        return a.idx - b.idx;
+      })
+      .map((item) => item.lesson);
+  }
   const metaMap = buildSmartLessonDisplayMap(lessons, parentModule);
   const numberedCount = lessons.filter((l) => metaMap.get(l.id)?.orderNum !== null).length;
   if (numberedCount < Math.max(2, Math.ceil(lessons.length * 0.5))) {

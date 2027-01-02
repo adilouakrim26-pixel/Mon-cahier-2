@@ -55,6 +55,8 @@ import {
 import {
   fetchAppUpdateConfig,
   isValidHttpsUrl,
+  saveLessonsOrder,
+  saveModulesOrder,
   type AppUpdateConfig,
 } from './lib/adminOps';
 import {
@@ -504,8 +506,8 @@ function MonCahierApp() {
   );
 
   const orderedModules = useMemo(
-    () => personalPrefs.applyModuleOrder(modules),
-    [personalPrefs, modules]
+    () => (adminAccess ? modules : personalPrefs.applyModuleOrder(modules)),
+    [adminAccess, personalPrefs, modules]
   );
 
   const lessonQuestionCounts = useMemo(() => {
@@ -1100,7 +1102,7 @@ function MonCahierApp() {
       aiRunningRef.current = true;
       setAiRunning(true);
       try {
-        await runAiQcuBatch({
+        const finalState = await runAiQcuBatch({
           trigger,
           user,
           modules,
@@ -1117,6 +1119,15 @@ function MonCahierApp() {
             showToast(`+${savedCount} QCU générés en attente dans l’onglet IA.`);
           },
         });
+        if (trigger === 'manual' && finalState.lastStatus !== 'ready') {
+          showToast(finalState.lastMessage);
+        } else if (
+          trigger === 'manual' &&
+          finalState.lastStatus === 'ready' &&
+          finalState.history[0]?.savedCount === 0
+        ) {
+          showToast(finalState.lastMessage);
+        }
       } finally {
         aiRunningRef.current = false;
         setAiRunning(false);
@@ -1124,6 +1135,9 @@ function MonCahierApp() {
     },
     [user, adminAccess, modules, lessons, questions, loadStudyData, showToast]
   );
+
+  const triggerAiBatchRef = useRef(triggerAiBatch);
+  triggerAiBatchRef.current = triggerAiBatch;
 
   // Active study time & device telemetry (only runs while visible; flushes every 60s & on hide)
   const studySecondsRef = useRef<number>(0);
@@ -1217,17 +1231,31 @@ function MonCahierApp() {
   }, [authReady, user]);
 
   const handleToggleAiSetting = useCallback((key: 'nightlyEnabled' | 'appOpenEnabled' | 'all') => {
+    let turnedOn = false;
     setAiState((prev) => {
       const nextBool =
         key === 'all' ? !(prev.nightlyEnabled || prev.appOpenEnabled) : !prev[key];
+      turnedOn = nextBool;
       const next: AiGeneratorState =
         key === 'all'
-          ? { ...prev, nightlyEnabled: nextBool, appOpenEnabled: nextBool }
+          ? {
+              ...prev,
+              nightlyEnabled: nextBool,
+              appOpenEnabled: nextBool,
+              lastStatus: nextBool && prev.lastStatus === 'pause' ? 'ready' : prev.lastStatus,
+            }
           : { ...prev, [key]: nextBool };
       aiStateRef.current = next;
       writeAiGeneratorState(next);
       return next;
     });
+    if (turnedOn && navigator.onLine && !aiRunningRef.current) {
+      window.setTimeout(() => {
+        if (navigator.onLine && !aiRunningRef.current && shouldRunAppOpenTrigger(aiStateRef.current)) {
+          void triggerAiBatchRef.current('open');
+        }
+      }, 600);
+    }
   }, []);
 
   // Trigger 1: App-Open check (Admin only, online-first, 10m cooldown / 1h after 429)
@@ -1235,16 +1263,16 @@ function MonCahierApp() {
     if (!authReady || !user || !adminAccess || lessons.length === 0) return;
     if (appOpenCheckedRef.current) return;
     if (!navigator.onLine) return; // Never consume check while offline
-    appOpenCheckedRef.current = true;
 
     const timer = window.setTimeout(() => {
+      appOpenCheckedRef.current = true;
       if (!navigator.onLine || aiRunningRef.current) return;
       if (shouldRunAppOpenTrigger(aiStateRef.current)) {
-        void triggerAiBatch('open');
+        void triggerAiBatchRef.current('open');
       }
     }, 3500);
     return () => window.clearTimeout(timer);
-  }, [authReady, user, adminAccess, lessons.length, isOnline, triggerAiBatch]);
+  }, [authReady, user, adminAccess, lessons.length, isOnline]);
 
   // Trigger 2: Online auto-run (every 15 min when enabled & online, always saved as draft)
   useEffect(() => {
@@ -1252,11 +1280,11 @@ function MonCahierApp() {
     const interval = window.setInterval(() => {
       if (!navigator.onLine || aiRunningRef.current) return;
       if (shouldRunNightlyTrigger(aiStateRef.current)) {
-        void triggerAiBatch('nightly');
+        void triggerAiBatchRef.current('nightly');
       }
     }, 60_000);
     return () => window.clearInterval(interval);
-  }, [authReady, user, adminAccess, lessons.length, triggerAiBatch]);
+  }, [authReady, user, adminAccess, lessons.length]);
 
   // Google Sign-In (signInWithPopup with explicit resolver + signInWithRedirect fallback)
   const handleSignIn = async () => {
@@ -2091,6 +2119,74 @@ function MonCahierApp() {
     showToast('Ordre personnalisé réinitialisé.');
   }, [personalPrefs, showToast]);
 
+  const handleCommitModuleOrder = useCallback(
+    async (orderedIds: string[]) => {
+      if (!adminAccess) {
+        personalPrefs.commitModuleOrder(orderedIds, true);
+        return;
+      }
+      personalPrefs.dismissReorderHint();
+      const seen = new Set(orderedIds);
+      const tailIds = modules.filter((m) => !seen.has(m.id)).map((m) => m.id);
+      const fullIds = [...orderedIds, ...tailIds];
+      const rank = new Map(fullIds.map((id, idx) => [id, idx + 1]));
+      const nextModules = modules
+        .map((m) => ({ ...m, sortOrder: rank.get(m.id) ?? m.sortOrder ?? 9999 }))
+        .sort((a, b) => (a.sortOrder ?? 9999) - (b.sortOrder ?? 9999));
+
+      setModules(nextModules);
+      void readCachedStudyBundle().then((cached) => {
+        if (cached) {
+          void writeCachedStudyBundle({ ...cached, modules: nextModules });
+        }
+      });
+
+      try {
+        await saveModulesOrder(fullIds);
+        showToast('Ordre des modules enregistré.');
+      } catch (err) {
+        showToast(formatFriendlyFirestoreError(err));
+      }
+    },
+    [adminAccess, modules, personalPrefs, showToast]
+  );
+
+  const handleCommitLessonOrder = useCallback(
+    async (moduleId: string, orderedIds: string[]) => {
+      if (!adminAccess) {
+        personalPrefs.commitLessonOrder(moduleId, orderedIds, true);
+        return;
+      }
+      personalPrefs.dismissReorderHint();
+      const rank = new Map(orderedIds.map((id, idx) => [id, idx + 1]));
+      const nextLessons = lessons
+        .map((l) => {
+          const nextSort = rank.get(l.id);
+          return nextSort !== undefined ? { ...l, sortOrder: nextSort } : l;
+        })
+        .sort(
+          (a, b) =>
+            (a.sortOrder ?? Number.MAX_SAFE_INTEGER) - (b.sortOrder ?? Number.MAX_SAFE_INTEGER) ||
+            a.title.localeCompare(b.title, 'fr')
+        );
+
+      setLessons(nextLessons);
+      void readCachedStudyBundle().then((cached) => {
+        if (cached) {
+          void writeCachedStudyBundle({ ...cached, lessons: nextLessons });
+        }
+      });
+
+      try {
+        await saveLessonsOrder(orderedIds);
+        showToast('Ordre des cours enregistré.');
+      } catch (err) {
+        showToast(formatFriendlyFirestoreError(err));
+      }
+    },
+    [adminAccess, lessons, personalPrefs, showToast]
+  );
+
   const handlePracticeLesson = (lesson: Lesson) => {
     openQuizBuilder({ moduleId: lesson.moduleId, lessonId: lesson.id });
   };
@@ -2565,10 +2661,12 @@ function MonCahierApp() {
               moduleDownloadState={moduleDownloadState}
               onCancelModuleDownload={handleCancelModuleDownload}
               reorderHintSeen={personalPrefs.prefs.reorderHintSeen}
-              hasCustomLessonOrderForModule={personalPrefs.hasCustomLessonOrderForModule}
+              hasCustomLessonOrderForModule={(id) =>
+                adminAccess ? false : personalPrefs.hasCustomLessonOrderForModule(id)
+              }
               applyLessonOrder={personalPrefs.applyLessonOrder}
               onCommitLessonOrder={(moduleId, orderedIds) =>
-                personalPrefs.commitLessonOrder(moduleId, orderedIds, true)
+                void handleCommitLessonOrder(moduleId, orderedIds)
               }
               onMoveLessonByStep={personalPrefs.moveLessonByStep}
               onResetLessonsOrderForModule={personalPrefs.resetLessonsOrderForModule}
@@ -2647,11 +2745,13 @@ function MonCahierApp() {
               onDismissReview={handleDismissReview}
               onDownloadModuleOffline={(moduleId) => void handleDownloadModuleOffline(moduleId)}
               onCancelModuleDownload={handleCancelModuleDownload}
-              hasCustomModuleOrder={personalPrefs.hasCustomModuleOrder}
-              hasCustomLessonOrderForModule={personalPrefs.hasCustomLessonOrderForModule}
+              hasCustomModuleOrder={adminAccess ? false : personalPrefs.hasCustomModuleOrder}
+              hasCustomLessonOrderForModule={(id) =>
+                adminAccess ? false : personalPrefs.hasCustomLessonOrderForModule(id)
+              }
               reorderHintSeen={personalPrefs.prefs.reorderHintSeen}
               onToggleLessonComplete={handleToggleLessonComplete}
-              onCommitModuleOrder={(orderedIds) => personalPrefs.commitModuleOrder(orderedIds, true)}
+              onCommitModuleOrder={(orderedIds) => void handleCommitModuleOrder(orderedIds)}
               onMoveModuleByStep={personalPrefs.moveModuleByStep}
               onResetModuleOrder={personalPrefs.resetModuleOrder}
               onResetLessonsOrderForModule={personalPrefs.resetLessonsOrderForModule}

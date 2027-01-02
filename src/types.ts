@@ -35,6 +35,7 @@ export interface Lesson {
   sourceType?: string;
   keywords: string[];
   manualTitle?: boolean;
+  sortOrder?: number;
   visibility?: string;
   createdAt?: unknown;
   debugFieldKeys?: string[];

@@ -329,6 +329,40 @@ export async function renameModuleTitle(moduleId: string, nextTitle: string): Pr
   await bumpMetadataVersion().catch(() => undefined);
 }
 
+export async function saveModulesOrder(orderedModuleIds: string[]): Promise<void> {
+  if (orderedModuleIds.length === 0) return;
+  const CHUNK = 400;
+  for (let i = 0; i < orderedModuleIds.length; i += CHUNK) {
+    const slice = orderedModuleIds.slice(i, i + CHUNK);
+    const batch = writeBatch(db);
+    slice.forEach((moduleId, offset) => {
+      batch.update(doc(db, 'modules', moduleId), {
+        sortOrder: i + offset + 1,
+        updatedAt: serverTimestamp(),
+      });
+    });
+    await batch.commit();
+  }
+  await bumpMetadataVersion().catch(() => undefined);
+}
+
+export async function saveLessonsOrder(orderedLessonIds: string[]): Promise<void> {
+  if (orderedLessonIds.length === 0) return;
+  const CHUNK = 400;
+  for (let i = 0; i < orderedLessonIds.length; i += CHUNK) {
+    const slice = orderedLessonIds.slice(i, i + CHUNK);
+    const batch = writeBatch(db);
+    slice.forEach((lessonId, offset) => {
+      batch.update(doc(db, 'lessons', lessonId), {
+        sortOrder: i + offset + 1,
+        updatedAt: serverTimestamp(),
+      });
+    });
+    await batch.commit();
+  }
+  await bumpMetadataVersion().catch(() => undefined);
+}
+
 export async function deleteModuleById(moduleId: string): Promise<void> {
   await deleteDoc(doc(db, 'modules', moduleId));
   await bumpMetadataVersion().catch(() => undefined);

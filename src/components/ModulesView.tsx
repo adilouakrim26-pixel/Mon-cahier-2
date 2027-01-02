@@ -328,6 +328,8 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
   const {
     isDragging,
     draggingItem,
+    draggingVisualNumber,
+    registerFloatingRef,
     floatingOverlayStyle,
     getItemProps,
     shouldSuppressClick,
@@ -645,7 +647,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                   className={`${spanClass} ${
                     dragProps.isDraggedItem
                       ? 'flex min-h-[144px] items-center justify-center rounded-[24px] border-2 border-dashed'
-                      : 'group relative flex flex-col justify-between overflow-hidden rounded-[24px] border p-4 select-none transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.975]'
+                      : 'group relative flex flex-col justify-between overflow-hidden rounded-[24px] border p-4 select-none transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.975]'
                   }`}
                 >
                   {!dragProps.isDraggedItem && (
@@ -684,6 +686,14 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                           {isWide && (
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-1.5">
+                                <span
+                                  style={{ color: tone.accent }}
+                                  className={`font-condensed text-[15px] font-extrabold leading-none tabular-nums ${
+                                    isDragging ? 'opacity-95' : 'opacity-65'
+                                  }`}
+                                >
+                                  {String(dragProps.visualIndex + 1).padStart(2, '0')}
+                                </span>
                                 <span
                                   style={{ color: tone.accent }}
                                   className="font-condensed text-[24px] font-extrabold leading-none tracking-tight"
@@ -725,6 +735,14 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                         {!isWide && (
                           <>
                             <div className="flex items-center gap-1.5">
+                              <span
+                                style={{ color: tone.accent }}
+                                className={`font-condensed text-[14px] font-extrabold leading-none tabular-nums ${
+                                  isDragging ? 'opacity-95' : 'opacity-60'
+                                }`}
+                              >
+                                {String(dragProps.visualIndex + 1).padStart(2, '0')}
+                              </span>
                               <h2
                                 style={{ color: tone.accent }}
                                 className={`font-condensed font-extrabold leading-none tracking-tight ${
@@ -776,9 +794,13 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
         typeof document !== 'undefined' &&
         createPortal(
           <div
+            ref={registerFloatingRef}
             style={floatingOverlayStyle}
-            className="liquid-glass-modal flex items-center gap-3 rounded-[24px] p-3.5 pe-8"
+            className="liquid-glass-modal flex items-center gap-3 rounded-[24px] p-3.5 pe-6"
           >
+            <span className="font-condensed text-[24px] font-extrabold leading-none text-[var(--primary)] tabular-nums">
+              {String(draggingVisualNumber).padStart(2, '0')}
+            </span>
             <ModuleArtwork
               artworkKey={draggingItem.artworkKey}
               code={draggingItem.code}

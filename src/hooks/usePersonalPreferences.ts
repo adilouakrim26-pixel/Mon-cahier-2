@@ -121,6 +121,9 @@ export function usePersonalPreferences(uid: string) {
         if (ra !== undefined && rb !== undefined) return ra - rb;
         if (ra !== undefined) return -1;
         if (rb !== undefined) return 1;
+        const sa = typeof a.sortOrder === 'number' ? a.sortOrder : Number.MAX_SAFE_INTEGER;
+        const sb = typeof b.sortOrder === 'number' ? b.sortOrder : Number.MAX_SAFE_INTEGER;
+        if (sa !== sb) return sa - sb;
         return a.title.localeCompare(b.title, 'fr');
       });
     },

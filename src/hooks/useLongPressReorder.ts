@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
-const LONG_PRESS_MS_TOUCH = 310;
-const LONG_PRESS_MS_MOUSE = 240;
+const LONG_PRESS_MS_TOUCH = 185;
+const LONG_PRESS_MS_MOUSE = 130;
 const SCROLL_CANCEL_THRESHOLD_PX = 8;
 
 interface ActiveDragState {
@@ -9,8 +9,6 @@ interface ActiveDragState {
   originIndex: number;
   targetIndex: number;
   rects: DOMRect[];
-  pointerX: number;
-  pointerY: number;
   offsetX: number;
   offsetY: number;
   initialScrollTop: number;
@@ -43,7 +41,10 @@ export function useLongPressReorder<T extends { id: string }>({
   onCommitOrder,
 }: UseLongPressReorderOptions<T>) {
   const itemRefs = useRef<Map<string, HTMLElement>>(new Map());
+  const floatingElRef = useRef<HTMLDivElement | null>(null);
+  const pointerPosRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const timerRef = useRef<number | null>(null);
+  const moveRafRef = useRef<number | null>(null);
   const autoScrollRafRef = useRef<number | null>(null);
   const suppressClickUntilRef = useRef<number>(0);
 
@@ -71,6 +72,13 @@ export function useLongPressReorder<T extends { id: string }>({
     }
   }, []);
 
+  const stopMoveRaf = useCallback(() => {
+    if (moveRafRef.current !== null) {
+      window.cancelAnimationFrame(moveRafRef.current);
+      moveRafRef.current = null;
+    }
+  }, []);
+
   const stopAutoScroll = useCallback(() => {
     if (autoScrollRafRef.current !== null) {
       window.cancelAnimationFrame(autoScrollRafRef.current);
@@ -86,15 +94,33 @@ export function useLongPressReorder<T extends { id: string }>({
     []
   );
 
-  // Compute nearest slot index matching both 1-column lists and 2-column grids
+  const registerFloatingRef = useCallback((el: HTMLDivElement | null) => {
+    floatingElRef.current = el;
+  }, []);
+
+  // Direct hit-test against original slot rects first, then smooth nearest-center fallback
   const computeTargetIndex = useCallback(
     (rects: DOMRect[], pointerX: number, pointerY: number, scrollOffset: number, fallback: number) => {
       const yInStartSpace = pointerY + scrollOffset;
-      let bestIdx = fallback;
-      let bestDist = Number.POSITIVE_INFINITY;
 
       for (let i = 0; i < rects.length; i++) {
         const r = rects[i];
+        if (
+          r.width > 0 &&
+          pointerX >= r.left &&
+          pointerX <= r.right &&
+          yInStartSpace >= r.top &&
+          yInStartSpace <= r.bottom
+        ) {
+          return i;
+        }
+      }
+
+      let bestIdx = fallback;
+      let bestDist = Number.POSITIVE_INFINITY;
+      for (let i = 0; i < rects.length; i++) {
+        const r = rects[i];
+        if (r.width === 0) continue;
         const cx = r.left + r.width / 2;
         const cy = r.top + r.height / 2;
         const dist = Math.hypot(pointerX - cx, yInStartSpace - cy);
@@ -111,13 +137,14 @@ export function useLongPressReorder<T extends { id: string }>({
   const finishDrag = useCallback(
     (commit: boolean) => {
       clearTimer();
+      stopMoveRaf();
       stopAutoScroll();
       pendingPressRef.current = null;
 
       const current = dragStateRef.current;
       if (!current) return;
 
-      suppressClickUntilRef.current = Date.now() + 260;
+      suppressClickUntilRef.current = Date.now() + 240;
 
       if (commit && current.originIndex !== current.targetIndex) {
         const ids = itemsRef.current.map((item) => item.id);
@@ -133,8 +160,6 @@ export function useLongPressReorder<T extends { id: string }>({
         originIndex: -1,
         targetIndex: -1,
         rects: [],
-        pointerX: 0,
-        pointerY: 0,
         offsetX: 0,
         offsetY: 0,
         initialScrollTop: 0,
@@ -143,12 +168,23 @@ export function useLongPressReorder<T extends { id: string }>({
 
       window.setTimeout(() => {
         setDragState((prev) => (prev && !prev.draggingId ? null : prev));
-      }, 220);
+      }, 190);
     },
-    [clearTimer, stopAutoScroll]
+    [clearTimer, stopAutoScroll, stopMoveRaf]
   );
 
-  // Lock page scrolling & prevent accidental touch scroll while dragging is active
+  const syncFloatingTransform = useCallback(() => {
+    const el = floatingElRef.current;
+    const active = dragStateRef.current;
+    if (!el || !active?.draggingId) return;
+    const originRect = active.rects[active.originIndex];
+    if (!originRect) return;
+    const dx = pointerPosRef.current.x - active.offsetX - originRect.left;
+    const dy = pointerPosRef.current.y - active.offsetY - originRect.top;
+    el.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(1.03) rotate(0.4deg)`;
+  }, []);
+
+  // Lock page scrolling & track pointer directly on GPU layer at 60fps
   useEffect(() => {
     if (!dragState?.draggingId) return;
 
@@ -156,67 +192,57 @@ export function useLongPressReorder<T extends { id: string }>({
     const prevBodyOverflow = document.body.style.overflow;
     const prevElOverflow = scrollEl ? scrollEl.style.overflow : '';
 
-    const blockTouchMove = (e: TouchEvent) => {
-      if (dragStateRef.current?.draggingId) {
-        e.preventDefault();
-      }
-    };
-
-    const onWindowPointerMove = (e: PointerEvent) => {
+    const handleMove = (clientX: number, clientY: number) => {
       const active = dragStateRef.current;
       if (!active?.draggingId) return;
+
+      pointerPosRef.current = { x: clientX, y: clientY };
+
+      if (moveRafRef.current === null) {
+        moveRafRef.current = window.requestAnimationFrame(() => {
+          moveRafRef.current = null;
+          syncFloatingTransform();
+        });
+      }
+
       const currentScroll = getScrollTop(scrollEl);
       const scrollDelta = currentScroll - active.initialScrollTop;
       const nextTarget = computeTargetIndex(
         active.rects,
-        e.clientX,
-        e.clientY,
+        clientX,
+        clientY,
         scrollDelta,
         active.targetIndex
       );
 
-      setDragState((prev) =>
-        prev && prev.draggingId
-          ? {
-              ...prev,
-              pointerX: e.clientX,
-              pointerY: e.clientY,
-              targetIndex: nextTarget,
-            }
-          : prev
-      );
+      if (nextTarget !== active.targetIndex) {
+        active.targetIndex = nextTarget;
+        try {
+          navigator.vibrate?.(6);
+        } catch {
+          // Ignore unsupported environments
+        }
+        setDragState((prev) =>
+          prev && prev.draggingId ? { ...prev, targetIndex: nextTarget } : prev
+        );
+      }
+    };
+
+    const onWindowPointerMove = (e: PointerEvent) => {
+      handleMove(e.clientX, e.clientY);
     };
 
     const onWindowTouchMove = (e: TouchEvent) => {
       if (!dragStateRef.current?.draggingId || e.touches.length === 0) return;
       e.preventDefault();
       const t = e.touches[0];
-      const active = dragStateRef.current;
-      const currentScroll = getScrollTop(scrollEl);
-      const scrollDelta = currentScroll - active.initialScrollTop;
-      const nextTarget = computeTargetIndex(
-        active.rects,
-        t.clientX,
-        t.clientY,
-        scrollDelta,
-        active.targetIndex
-      );
-      setDragState((prev) =>
-        prev && prev.draggingId
-          ? {
-              ...prev,
-              pointerX: t.clientX,
-              pointerY: t.clientY,
-              targetIndex: nextTarget,
-            }
-          : prev
-      );
+      handleMove(t.clientX, t.clientY);
     };
 
     const onEnd = () => finishDrag(true);
     const onCancel = () => finishDrag(false);
 
-    // Subtle automatic edge scroll when dragging near top or bottom viewport/container edge
+    // Smooth edge auto-scroll when dragging near viewport/container bounds
     const runEdgeScroll = () => {
       const active = dragStateRef.current;
       if (!active?.draggingId) return;
@@ -225,14 +251,15 @@ export function useLongPressReorder<T extends { id: string }>({
       const boundsBottom = scrollEl ? scrollEl.getBoundingClientRect().bottom : window.innerHeight;
       const topZone = boundsTop + 72;
       const bottomZone = boundsBottom - 90;
+      const py = pointerPosRef.current.y;
 
       let speed = 0;
-      if (active.pointerY < topZone) {
-        const ratio = Math.min(1, (topZone - active.pointerY) / 72);
-        speed = -Math.max(2, Math.round(ratio * 7));
-      } else if (active.pointerY > bottomZone) {
-        const ratio = Math.min(1, (active.pointerY - bottomZone) / 90);
-        speed = Math.max(2, Math.round(ratio * 7));
+      if (py < topZone) {
+        const ratio = Math.min(1, (topZone - py) / 72);
+        speed = -Math.max(3, Math.round(ratio * 8));
+      } else if (py > bottomZone) {
+        const ratio = Math.min(1, (py - bottomZone) / 90);
+        speed = Math.max(3, Math.round(ratio * 8));
       }
 
       if (speed !== 0) {
@@ -240,12 +267,13 @@ export function useLongPressReorder<T extends { id: string }>({
         const scrollDelta = getScrollTop(scrollEl) - active.initialScrollTop;
         const nextTarget = computeTargetIndex(
           active.rects,
-          active.pointerX,
-          active.pointerY,
+          pointerPosRef.current.x,
+          py,
           scrollDelta,
           active.targetIndex
         );
         if (nextTarget !== active.targetIndex) {
+          active.targetIndex = nextTarget;
           setDragState((prev) =>
             prev && prev.draggingId ? { ...prev, targetIndex: nextTarget } : prev
           );
@@ -258,11 +286,10 @@ export function useLongPressReorder<T extends { id: string }>({
     document.body.style.overflow = 'hidden';
     if (scrollEl) scrollEl.style.overflow = 'hidden';
 
-    window.addEventListener('pointermove', onWindowPointerMove);
+    window.addEventListener('pointermove', onWindowPointerMove, { passive: true });
     window.addEventListener('pointerup', onEnd);
     window.addEventListener('pointercancel', onCancel);
     window.addEventListener('touchmove', onWindowTouchMove, { passive: false });
-    window.addEventListener('touchmove', blockTouchMove, { passive: false });
     window.addEventListener('touchend', onEnd);
     window.addEventListener('touchcancel', onCancel);
     autoScrollRafRef.current = window.requestAnimationFrame(runEdgeScroll);
@@ -270,16 +297,24 @@ export function useLongPressReorder<T extends { id: string }>({
     return () => {
       document.body.style.overflow = prevBodyOverflow;
       if (scrollEl) scrollEl.style.overflow = prevElOverflow;
+      stopMoveRaf();
       stopAutoScroll();
       window.removeEventListener('pointermove', onWindowPointerMove);
       window.removeEventListener('pointerup', onEnd);
       window.removeEventListener('pointercancel', onCancel);
       window.removeEventListener('touchmove', onWindowTouchMove);
-      window.removeEventListener('touchmove', blockTouchMove);
       window.removeEventListener('touchend', onEnd);
       window.removeEventListener('touchcancel', onCancel);
     };
-  }, [dragState?.draggingId, scrollContainerRef, computeTargetIndex, finishDrag, stopAutoScroll]);
+  }, [
+    dragState?.draggingId,
+    scrollContainerRef,
+    computeTargetIndex,
+    finishDrag,
+    stopAutoScroll,
+    stopMoveRaf,
+    syncFloatingTransform,
+  ]);
 
   // Cancel pending long-press whenever finger moves >8px (keeps native scroll effortless)
   useEffect(() => {
@@ -321,6 +356,40 @@ export function useLongPressReorder<T extends { id: string }>({
     };
   }, [clearTimer]);
 
+  const startDragImmediately = useCallback(
+    (id: string, index: number, startX: number, startY: number) => {
+      const currentItems = itemsRef.current;
+      const rects = currentItems.map((item) => {
+        const el = itemRefs.current.get(item.id);
+        return el ? el.getBoundingClientRect() : new DOMRect();
+      });
+      const cardRect = rects[index];
+      if (!cardRect || cardRect.width === 0) return;
+
+      try {
+        navigator.vibrate?.(14);
+      } catch {
+        // Ignore unsupported environments
+      }
+
+      pointerPosRef.current = { x: startX, y: startY };
+      const scrollEl = scrollContainerRef?.current ?? null;
+      const nextState: ActiveDragState = {
+        draggingId: id,
+        originIndex: index,
+        targetIndex: index,
+        rects,
+        offsetX: startX - cardRect.left,
+        offsetY: startY - cardRect.top,
+        initialScrollTop: getScrollTop(scrollEl),
+        justDroppedId: null,
+      };
+      dragStateRef.current = nextState;
+      setDragState(nextState);
+    },
+    [scrollContainerRef]
+  );
+
   const handleCardPointerDown = useCallback(
     (id: string, index: number, e: React.PointerEvent<HTMLElement>) => {
       if (disabled || itemsRef.current.length < 2) return;
@@ -332,6 +401,14 @@ export function useLongPressReorder<T extends { id: string }>({
       clearTimer();
       const startX = e.clientX;
       const startY = e.clientY;
+      const isDirectHandle = Boolean(target?.closest('[data-drag-handle="true"]'));
+
+      if (isDirectHandle) {
+        pendingPressRef.current = null;
+        startDragImmediately(id, index, startX, startY);
+        return;
+      }
+
       pendingPressRef.current = {
         id,
         index,
@@ -345,38 +422,10 @@ export function useLongPressReorder<T extends { id: string }>({
         const currentPending = pendingPressRef.current;
         if (!currentPending || currentPending.id !== id) return;
         pendingPressRef.current = null;
-
-        const currentItems = itemsRef.current;
-        const rects = currentItems.map((item) => {
-          const el = itemRefs.current.get(item.id);
-          return el ? el.getBoundingClientRect() : new DOMRect();
-        });
-        const cardRect = rects[index];
-        if (!cardRect || cardRect.width === 0) return;
-
-        // Subtle tactile confirmation if device supports vibration
-        try {
-          navigator.vibrate?.(16);
-        } catch {
-          // Ignore unsupported environments
-        }
-
-        const scrollEl = scrollContainerRef?.current ?? null;
-        setDragState({
-          draggingId: id,
-          originIndex: index,
-          targetIndex: index,
-          rects,
-          pointerX: currentPending.startX,
-          pointerY: currentPending.startY,
-          offsetX: currentPending.startX - cardRect.left,
-          offsetY: currentPending.startY - cardRect.top,
-          initialScrollTop: getScrollTop(scrollEl),
-          justDroppedId: null,
-        });
+        startDragImmediately(id, index, currentPending.startX, currentPending.startY);
       }, delayMs);
     },
-    [disabled, clearTimer, scrollContainerRef]
+    [disabled, clearTimer, startDragImmediately]
   );
 
   const shouldSuppressClick = useCallback(
@@ -390,11 +439,11 @@ export function useLongPressReorder<T extends { id: string }>({
       const isDraggedItem = dragState?.draggingId === id;
       const wasJustDropped = !isDraggingAny && dragState?.justDroppedId === id;
 
+      let visualSlot = index;
       let style: React.CSSProperties | undefined;
 
       if (isDraggingAny && dragState && dragState.rects[index]) {
         const { originIndex, targetIndex, rects } = dragState;
-        let visualSlot = index;
         if (index === originIndex) {
           visualSlot = targetIndex;
         } else if (originIndex < targetIndex && index > originIndex && index <= targetIndex) {
@@ -407,20 +456,19 @@ export function useLongPressReorder<T extends { id: string }>({
         const toRect = rects[visualSlot] || fromRect;
         const dx = toRect.left - fromRect.left;
         const dy = toRect.top - fromRect.top;
-        const staggerMs = isDraggedItem ? 0 : Math.min(4, Math.abs(visualSlot - targetIndex)) * 15;
 
         style = {
           transform: `translate3d(${dx}px, ${dy}px, 0)`,
           transition: isDraggedItem
             ? 'none'
-            : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+            : 'transform 165ms cubic-bezier(0.22, 1, 0.36, 1)',
           willChange: 'transform',
           userSelect: 'none',
           touchAction: 'none',
         };
       } else if (wasJustDropped) {
         style = {
-          animation: 'mcDropBounce 200ms cubic-bezier(0.22, 1, 0.36, 1)',
+          animation: 'mcDropBounce 170ms cubic-bezier(0.22, 1, 0.36, 1)',
         };
       }
 
@@ -434,6 +482,7 @@ export function useLongPressReorder<T extends { id: string }>({
         },
         style,
         isDraggedItem,
+        visualIndex: visualSlot,
       };
     },
     [dragState, registerItemRef, handleCardPointerDown]
@@ -450,14 +499,13 @@ export function useLongPressReorder<T extends { id: string }>({
           width: `${originRect.width}px`,
           height: `${originRect.height}px`,
           transform: `translate3d(${
-            dragState.pointerX - dragState.offsetX - originRect.left
+            pointerPosRef.current.x - dragState.offsetX - originRect.left
           }px, ${
-            dragState.pointerY - dragState.offsetY - originRect.top
-          }px, 0) scale(1.035) rotate(0.6deg)`,
+            pointerPosRef.current.y - dragState.offsetY - originRect.top
+          }px, 0) scale(1.03) rotate(0.4deg)`,
           boxShadow:
-            '0 24px 52px -12px rgba(4, 24, 13, 0.34), 0 8px 20px -6px rgba(4, 24, 13, 0.16)',
+            '0 22px 46px -12px rgba(4, 24, 13, 0.30), 0 8px 18px -6px rgba(4, 24, 13, 0.14)',
           willChange: 'transform',
-          transition: 'box-shadow 160ms ease',
           zIndex: 95,
           pointerEvents: 'none',
           userSelect: 'none',
@@ -472,6 +520,9 @@ export function useLongPressReorder<T extends { id: string }>({
   return {
     isDragging: Boolean(dragState?.draggingId),
     draggingItem,
+    draggingTargetIndex: dragState?.draggingId ? dragState.targetIndex : -1,
+    draggingVisualNumber: dragState?.draggingId ? dragState.targetIndex + 1 : 0,
+    registerFloatingRef,
     floatingOverlayStyle,
     getItemProps,
     shouldSuppressClick,

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -86,12 +86,21 @@ export const AdminAiTab: React.FC<AdminAiTabProps> = ({
     try {
       const items = await fetchDraftQuestions(200);
       setDrafts(items);
-    } catch {
-      // Keep current list on transient error
+    } catch (err) {
+      setNotice({ type: 'err', text: formatFriendlyFirestoreError(err) });
     } finally {
       setLoadingDrafts(false);
     }
   }, []);
+
+  const prevRunningRef = useRef(aiRunning);
+  useEffect(() => {
+    const finished = prevRunningRef.current && !aiRunning;
+    prevRunningRef.current = aiRunning;
+    if (finished) {
+      void loadDrafts();
+    }
+  }, [aiRunning, loadDrafts]);
 
   useEffect(() => {
     void loadDrafts();
@@ -235,6 +244,12 @@ export const AdminAiTab: React.FC<AdminAiTabProps> = ({
       return {
         label: 'Pause temporaire',
         cls: 'bg-[var(--warning-soft)] text-[var(--warning)]',
+      };
+    }
+    if (displayStatus === 'error') {
+      return {
+        label: 'Erreur récente',
+        cls: 'bg-[var(--danger-soft)] text-[var(--danger)]',
       };
     }
     if (!autoEnabled) {
@@ -388,6 +403,20 @@ export const AdminAiTab: React.FC<AdminAiTabProps> = ({
               )}
             </button>
           </div>
+
+          {aiState.lastMessage && (aiState.lastStatusAtMs > 0 || aiRunning) && (
+            <p
+              className={`rounded-xl px-3 py-2 text-xs font-medium ${
+                aiState.lastStatus === 'error'
+                  ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
+                  : aiState.lastStatus === 'quota'
+                  ? 'bg-[var(--warning-soft)] text-[var(--warning)]'
+                  : 'bg-[var(--bg)]/70 text-[var(--muted)]'
+              }`}
+            >
+              {aiState.lastMessage}
+            </p>
+          )}
         </div>
       </section>
 

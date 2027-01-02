@@ -243,10 +243,9 @@ Génère EXACTEMENT ${BATCH_SIZE} QCU en français :
   let rawText = '';
   try {
     const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
+      model: 'gemini-3.5-flash-lite',
       input: `Module : ${moduleTitle}\nCours : ${lessonTitle}${contentBlock}${existingBlock}\n\nGénère ${BATCH_SIZE} nouveaux QCU.`,
       system_instruction: systemInstruction,
-      generation_config: { thinking_level: 'low' },
       response_format: {
         type: 'text',
         mime_type: 'application/json',

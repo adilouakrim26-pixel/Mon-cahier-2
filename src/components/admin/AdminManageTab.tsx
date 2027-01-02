@@ -1,9 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   ArrowLeft,
   Bell,
-  BookOpen,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -14,6 +14,7 @@ import {
   EyeOff,
   Flag,
   FolderOpen,
+  GripVertical,
   Search,
   Trash2,
   Wrench,
@@ -26,6 +27,8 @@ import {
   isValidHttpsUrl,
   renameLessonTitle,
   saveAppUpdateConfig,
+  saveLessonsOrder,
+  saveModulesOrder,
   updateLessonModule,
   updatePublishedQuestion,
   type AppUpdateConfig,
@@ -43,7 +46,9 @@ import {
   type QuestionReportRecord,
 } from '../../lib/contentAudit';
 import { formatFriendlyFirestoreError } from '../../lib/firebase';
+import { sortLessonsIntelligently } from '../../lib/moduleMeta';
 import { indexToLetter } from '../../lib/sanitize';
+import { useLongPressReorder } from '../../hooks/useLongPressReorder';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { RenameDialog } from '../AdminQuickModals';
 import { ModuleArtwork } from '../ModuleArtwork';
@@ -104,9 +109,29 @@ export const AdminManageTab: React.FC<AdminManageTabProps> = ({
   const [wipeAllStep, setWipeAllStep] = useState<0 | 1 | 2>(0);
   const [securityRefreshKey, setSecurityRefreshKey] = useState(0);
 
+  const [optimisticModuleIds, setOptimisticModuleIds] = useState<string[] | null>(null);
+  const [optimisticLessonIds, setOptimisticLessonIds] = useState<{
+    moduleId: string;
+    ids: string[];
+  } | null>(null);
+
+  useEffect(() => {
+    setOptimisticModuleIds(null);
+  }, [modules]);
+
+  useEffect(() => {
+    setOptimisticLessonIds(null);
+  }, [lessons, selectedModuleId]);
+
+  const orderedModules = useMemo(() => {
+    if (!optimisticModuleIds) return modules;
+    const rank = new Map(optimisticModuleIds.map((id, i) => [id, i]));
+    return modules.slice().sort((a, b) => (rank.get(a.id) ?? 9999) - (rank.get(b.id) ?? 9999));
+  }, [modules, optimisticModuleIds]);
+
   const selectedModule = useMemo(
-    () => modules.find((m) => m.id === selectedModuleId) || null,
-    [modules, selectedModuleId]
+    () => orderedModules.find((m) => m.id === selectedModuleId) || null,
+    [orderedModules, selectedModuleId]
   );
 
   const inspectingLesson = useMemo(
@@ -123,7 +148,7 @@ export const AdminManageTab: React.FC<AdminManageTabProps> = ({
   }, [questions]);
 
   const moduleStats = useMemo(() => {
-    return modules.map((mod) => {
+    return orderedModules.map((mod) => {
       const modLessons = lessons.filter((l) => l.moduleId === mod.id);
       const lessonIdSet = new Set(modLessons.map((l) => l.id));
       const modQuestions = questions.filter((q) => q.moduleId === mod.id);
@@ -131,20 +156,78 @@ export const AdminManageTab: React.FC<AdminManageTabProps> = ({
         (q) => !q.lessonId || !lessonIdSet.has(q.lessonId)
       ).length;
       return {
+        id: mod.id,
         module: mod,
         lessonsCount: modLessons.length,
         questionsCount: modQuestions.length,
         orphanCount,
       };
     });
-  }, [modules, lessons, questions]);
+  }, [orderedModules, lessons, questions]);
 
   const moduleLessons = useMemo(() => {
     if (!selectedModuleId) return [];
-    return lessons
-      .filter((l) => l.moduleId === selectedModuleId)
-      .sort((a, b) => a.title.localeCompare(b.title, 'fr'));
-  }, [lessons, selectedModuleId]);
+    const base = sortLessonsIntelligently(
+      lessons
+        .filter((l) => l.moduleId === selectedModuleId)
+        .slice()
+        .sort((a, b) => {
+          const sa = typeof a.sortOrder === 'number' ? a.sortOrder : Number.MAX_SAFE_INTEGER;
+          const sb = typeof b.sortOrder === 'number' ? b.sortOrder : Number.MAX_SAFE_INTEGER;
+          if (sa !== sb) return sa - sb;
+          return a.title.localeCompare(b.title, 'fr');
+        }),
+      selectedModule
+    );
+    if (optimisticLessonIds && optimisticLessonIds.moduleId === selectedModuleId) {
+      const rank = new Map(optimisticLessonIds.ids.map((id, i) => [id, i]));
+      return base.slice().sort((a, b) => (rank.get(a.id) ?? 9999) - (rank.get(b.id) ?? 9999));
+    }
+    return base;
+  }, [lessons, selectedModuleId, selectedModule, optimisticLessonIds]);
+
+  const handleReorderModules = async (orderedIds: string[]) => {
+    setOptimisticModuleIds(orderedIds);
+    setNotice(null);
+    try {
+      await saveModulesOrder(orderedIds);
+      setNotice({ type: 'ok', text: 'Ordre des modules enregistré.' });
+      await onRefreshData();
+    } catch (err) {
+      setOptimisticModuleIds(null);
+      setNotice({ type: 'err', text: formatFriendlyFirestoreError(err) });
+    }
+  };
+
+  const handleReorderLessons = async (orderedIds: string[]) => {
+    if (!selectedModuleId) return;
+    setOptimisticLessonIds({ moduleId: selectedModuleId, ids: orderedIds });
+    setNotice(null);
+    try {
+      await saveLessonsOrder(orderedIds);
+      setNotice({ type: 'ok', text: 'Ordre des cours enregistré.' });
+      await onRefreshData();
+    } catch (err) {
+      setOptimisticLessonIds(null);
+      setNotice({ type: 'err', text: formatFriendlyFirestoreError(err) });
+    }
+  };
+
+  const modulesReorder = useLongPressReorder({
+    items: moduleStats,
+    disabled: Boolean(selectedModule) || busy,
+    onCommitOrder: (orderedIds) => {
+      void handleReorderModules(orderedIds);
+    },
+  });
+
+  const lessonsReorder = useLongPressReorder({
+    items: moduleLessons,
+    disabled: !selectedModule || Boolean(inspectingLesson || inspectOrphans) || busy,
+    onCommitOrder: (orderedIds) => {
+      void handleReorderLessons(orderedIds);
+    },
+  });
 
   const moduleOrphanQuestions = useMemo(() => {
     if (!selectedModuleId) return [];
@@ -702,93 +785,130 @@ export const AdminManageTab: React.FC<AdminManageTabProps> = ({
             </button>
           )}
 
-          <div className="mt-4 space-y-2.5">
+          <div className="mt-4 space-y-2">
             {moduleLessons.length === 0 ? (
               <div className="liquid-group rounded-2xl px-4 py-8 text-center text-xs text-[var(--subtle)]">
                 Aucun cours dans ce module pour l’instant.
               </div>
             ) : (
-              moduleLessons.map((lesson) => {
+              moduleLessons.map((lesson, idx) => {
                 const qCount = questionCountByLesson.get(lesson.id) || 0;
+                const dragProps = lessonsReorder.getItemProps(lesson.id, idx);
                 return (
-                  <div key={lesson.id} className="liquid-group rounded-2xl p-3.5 text-xs">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-bold leading-snug text-[var(--ink)]">
-                          {lesson.title}
-                        </p>
-                        <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-[var(--subtle)]">
-                          <span>
-                            {lesson.contentType === 'pdf'
-                              ? lesson.driveUrl
-                                ? 'PDF Drive'
-                                : 'PDF'
-                              : 'Résumé'}
-                            {lesson.pageCount ? ` · ${lesson.pageCount} p.` : ''}
-                          </span>
-                          <span
-                            className={`rounded-md px-2 py-0.5 font-mono-num font-bold tabular-nums ${
-                              qCount === 0
-                                ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
-                                : qCount < 10
-                                ? 'bg-[var(--warning-soft)] text-[var(--warning)]'
-                                : 'bg-[var(--success-soft)] text-[var(--success)]'
-                            }`}
-                          >
-                            {qCount} exercice{qCount > 1 ? 's' : ''}
-                          </span>
+                  <div
+                    key={lesson.id}
+                    ref={dragProps.ref}
+                    onPointerDown={dragProps.onPointerDown}
+                    onContextMenu={dragProps.onContextMenu}
+                    style={dragProps.style}
+                    className={
+                      dragProps.isDraggedItem
+                        ? 'flex min-h-[96px] items-center justify-center rounded-2xl border-2 border-dashed border-[var(--primary)]/55 bg-[var(--primary-soft)]/35'
+                        : 'liquid-group rounded-2xl p-3.5 text-xs select-none'
+                    }
+                  >
+                    {!dragProps.isDraggedItem && (
+                      <>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                            <span
+                              data-drag-handle="true"
+                              aria-label="Glisser pour réordonner"
+                              className="flex h-8 w-6 shrink-0 cursor-grab items-center justify-center rounded-lg text-[var(--subtle)] hover:text-[var(--primary)] active:cursor-grabbing touch-none"
+                            >
+                              <GripVertical className="h-4 w-4" />
+                            </span>
+                            <span
+                              className={`mt-0.5 w-6 shrink-0 font-condensed text-[20px] font-extrabold leading-none tabular-nums ${
+                                lessonsReorder.isDragging
+                                  ? 'text-[var(--primary)]'
+                                  : 'text-[var(--primary)]/70'
+                              }`}
+                            >
+                              {String(dragProps.visualIndex + 1).padStart(2, '0')}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <p className="text-sm font-bold leading-snug text-[var(--ink)]">
+                                {lesson.title}
+                              </p>
+                              <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-[var(--subtle)]">
+                                <span>
+                                  {lesson.contentType === 'pdf'
+                                    ? lesson.driveUrl
+                                      ? 'PDF Drive'
+                                      : 'PDF'
+                                    : 'Résumé'}
+                                  {lesson.pageCount ? ` · ${lesson.pageCount} p.` : ''}
+                                </span>
+                                <span
+                                  className={`rounded-md px-2 py-0.5 font-mono-num font-bold tabular-nums ${
+                                    qCount === 0
+                                      ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
+                                      : qCount < 10
+                                      ? 'bg-[var(--warning-soft)] text-[var(--warning)]'
+                                      : 'bg-[var(--success-soft)] text-[var(--success)]'
+                                  }`}
+                                >
+                                  {qCount} exercice{qCount > 1 ? 's' : ''}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div data-no-drag="true" className="flex shrink-0 items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => setLessonToRename(lesson)}
+                              aria-label={`Renommer ${lesson.title}`}
+                              className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--primary-soft)] text-[var(--primary)]"
+                            >
+                              <Edit3 className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => setLessonToDelete(lesson)}
+                              aria-label={`Supprimer ${lesson.title}`}
+                              className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--danger-soft)] text-[var(--danger)]"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
                         </div>
-                      </div>
 
-                      <div className="flex shrink-0 items-center gap-1">
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => setLessonToRename(lesson)}
-                          aria-label={`Renommer ${lesson.title}`}
-                          className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--primary-soft)] text-[var(--primary)]"
+                        <div
+                          data-no-drag="true"
+                          className="mt-3 flex flex-wrap items-center gap-2 border-t border-[var(--outline-soft)] pt-2.5"
                         >
-                          <Edit3 className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => setLessonToDelete(lesson)}
-                          aria-label={`Supprimer ${lesson.title}`}
-                          className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--danger-soft)] text-[var(--danger)]"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setInspectOrphans(false);
+                              setInspectingLessonId(lesson.id);
+                            }}
+                            className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[var(--primary-soft)] px-3 text-xs font-bold text-[var(--primary)] transition-transform active:scale-[0.98]"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            <span>Voir les exercices ({qCount})</span>
+                          </button>
 
-                    <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[var(--outline-soft)] pt-2.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setInspectOrphans(false);
-                          setInspectingLessonId(lesson.id);
-                        }}
-                        className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[var(--primary-soft)] px-3 text-xs font-bold text-[var(--primary)] transition hover:opacity-90"
-                      >
-                        <Eye className="h-3.5 w-3.5" />
-                        <span>Voir les exercices ({qCount})</span>
-                      </button>
-
-                      <select
-                        aria-label={`Déplacer ${lesson.title}`}
-                        disabled={busy}
-                        value={lesson.moduleId}
-                        onChange={(e) => void handleMoveLesson(lesson, e.target.value)}
-                        className="min-h-[38px] max-w-[165px] rounded-xl border border-[var(--outline)] bg-[var(--bg)] px-2.5 text-xs font-medium text-[var(--ink)]"
-                      >
-                        {modules.map((m) => (
-                          <option key={m.id} value={m.id}>
-                            ↳ {m.shortTitle || m.title}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                          <select
+                            aria-label={`Déplacer ${lesson.title}`}
+                            disabled={busy}
+                            value={lesson.moduleId}
+                            onChange={(e) => void handleMoveLesson(lesson, e.target.value)}
+                            className="min-h-[38px] max-w-[165px] rounded-xl border border-[var(--outline)] bg-[var(--bg)] px-2.5 text-xs font-medium text-[var(--ink)]"
+                          >
+                            {orderedModules.map((m) => (
+                              <option key={m.id} value={m.id}>
+                                ↳ {m.shortTitle || m.title}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </>
+                    )}
                   </div>
                 );
               })
@@ -796,7 +916,7 @@ export const AdminManageTab: React.FC<AdminManageTabProps> = ({
           </div>
         </section>
       ) : (
-        /* LEVEL 1: Visual Modules Grid */
+        /* LEVEL 1: Visual Modules Grid (Drag & Drop Reorderable with Live Numbers) */
         <section className="liquid-sheet rounded-[26px] p-5 sm:p-6">
           <div className="flex items-center gap-3">
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[var(--primary-soft)] text-[var(--primary)]">
@@ -807,40 +927,138 @@ export const AdminManageTab: React.FC<AdminManageTabProps> = ({
                 Modules et cours
               </h2>
               <p className="text-xs text-[var(--subtle)]">
-                Touchez un module pour gérer ses cours et vérifier ses exercices.
+                Maintenez ou glissez la poignée pour réordonner · touchez pour ouvrir.
               </p>
             </div>
           </div>
 
           <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            {moduleStats.map(({ module, lessonsCount, questionsCount, orphanCount }) => (
-              <button
-                key={module.id}
-                type="button"
-                onClick={() => setSelectedModuleId(module.id)}
-                className="liquid-group mc-press flex w-full items-center gap-3 rounded-2xl p-3.5 text-left transition hover:border-[var(--primary)]/45"
-              >
-                <ModuleArtwork
-                  artworkKey={module.artworkKey}
-                  code={module.code}
-                  title={module.title}
-                  size="sm"
-                />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-bold text-[var(--ink)]">
-                    {module.shortTitle || module.title}
-                  </p>
-                  <p className="mt-0.5 font-mono-num text-[11px] text-[var(--subtle)] tabular-nums">
-                    {lessonsCount} cours · {questionsCount} Q
-                    {orphanCount > 0 ? ` · ${orphanCount} à classer` : ''}
-                  </p>
+            {moduleStats.map(({ module, lessonsCount, questionsCount, orphanCount }, idx) => {
+              const dragProps = modulesReorder.getItemProps(module.id, idx);
+              return (
+                <div
+                  key={module.id}
+                  ref={dragProps.ref}
+                  onPointerDown={dragProps.onPointerDown}
+                  onContextMenu={dragProps.onContextMenu}
+                  style={dragProps.style}
+                  className={
+                    dragProps.isDraggedItem
+                      ? 'flex min-h-[70px] w-full items-center justify-center rounded-2xl border-2 border-dashed border-[var(--primary)]/55 bg-[var(--primary-soft)]/35'
+                      : 'liquid-group flex w-full items-center gap-2 rounded-2xl p-3 select-none transition-transform duration-150 hover:border-[var(--primary)]/45'
+                  }
+                >
+                  {!dragProps.isDraggedItem && (
+                    <>
+                      <span
+                        data-drag-handle="true"
+                        aria-label="Glisser pour réordonner"
+                        className="flex h-9 w-6 shrink-0 cursor-grab items-center justify-center rounded-lg text-[var(--subtle)] hover:text-[var(--primary)] active:cursor-grabbing touch-none"
+                      >
+                        <GripVertical className="h-4 w-4" />
+                      </span>
+                      <span
+                        className={`w-6 shrink-0 font-condensed text-[21px] font-extrabold leading-none tabular-nums ${
+                          modulesReorder.isDragging
+                            ? 'text-[var(--primary)]'
+                            : 'text-[var(--primary)]/70'
+                        }`}
+                      >
+                        {String(dragProps.visualIndex + 1).padStart(2, '0')}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (modulesReorder.shouldSuppressClick()) return;
+                          setSelectedModuleId(module.id);
+                        }}
+                        className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                      >
+                        <ModuleArtwork
+                          artworkKey={module.artworkKey}
+                          code={module.code}
+                          title={module.title}
+                          size="sm"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-bold text-[var(--ink)]">
+                            {module.shortTitle || module.title}
+                          </p>
+                          <p className="mt-0.5 font-mono-num text-[11px] text-[var(--subtle)] tabular-nums">
+                            {lessonsCount} cours · {questionsCount} Q
+                            {orphanCount > 0 ? ` · ${orphanCount} à classer` : ''}
+                          </p>
+                        </div>
+                        <ChevronRight className="h-4 w-4 shrink-0 text-[var(--subtle)]" />
+                      </button>
+                    </>
+                  )}
                 </div>
-                <ChevronRight className="h-4 w-4 shrink-0 text-[var(--subtle)]" />
-              </button>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}
+
+      {/* Floating Sticky Module Card During Admin Drag */}
+      {modulesReorder.isDragging &&
+        modulesReorder.draggingItem &&
+        modulesReorder.floatingOverlayStyle &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={modulesReorder.registerFloatingRef}
+            style={modulesReorder.floatingOverlayStyle}
+            className="liquid-glass-modal flex items-center gap-2.5 rounded-2xl p-3"
+          >
+            <span className="w-6 shrink-0 font-condensed text-[22px] font-extrabold leading-none text-[var(--primary)] tabular-nums">
+              {String(modulesReorder.draggingVisualNumber).padStart(2, '0')}
+            </span>
+            <ModuleArtwork
+              artworkKey={modulesReorder.draggingItem.module.artworkKey}
+              code={modulesReorder.draggingItem.module.code}
+              title={modulesReorder.draggingItem.module.title}
+              size="sm"
+            />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-bold text-[var(--ink)]">
+                {modulesReorder.draggingItem.module.shortTitle ||
+                  modulesReorder.draggingItem.module.title}
+              </p>
+              <p className="font-mono-num text-[11px] text-[var(--subtle)] tabular-nums">
+                {modulesReorder.draggingItem.lessonsCount} cours ·{' '}
+                {modulesReorder.draggingItem.questionsCount} Q
+              </p>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Floating Sticky Lesson Card During Admin Drag */}
+      {lessonsReorder.isDragging &&
+        lessonsReorder.draggingItem &&
+        lessonsReorder.floatingOverlayStyle &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={lessonsReorder.registerFloatingRef}
+            style={lessonsReorder.floatingOverlayStyle}
+            className="liquid-glass-modal flex items-center gap-2.5 rounded-2xl p-3.5"
+          >
+            <span className="w-6 shrink-0 font-condensed text-[22px] font-extrabold leading-none text-[var(--primary)] tabular-nums">
+              {String(lessonsReorder.draggingVisualNumber).padStart(2, '0')}
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-bold text-[var(--ink)]">
+                {lessonsReorder.draggingItem.title}
+              </p>
+              <p className="text-[11px] text-[var(--subtle)]">
+                {questionCountByLesson.get(lessonsReorder.draggingItem.id) || 0} exercice(s)
+              </p>
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* Collapsed Advanced Tools Disclosure */}
       <section className="liquid-sheet rounded-[24px]">
