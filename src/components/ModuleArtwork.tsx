@@ -74,11 +74,11 @@ export function getModuleTone(artworkKey = '', code = '', title = ''): ModuleTon
   }
   if (key.includes('genet') || key.includes('embryo') || key.includes('micro') || key.includes('bio') || key.includes('parasit')) {
     return {
-      accent: '#0284C7',
-      soft: 'rgba(2, 132, 199, 0.11)',
-      border: 'rgba(2, 132, 199, 0.30)',
-      tint: 'rgba(2, 132, 199, 0.035)',
-      deep: '#075985',
+      accent: '#7C3AED',
+      soft: 'rgba(124, 58, 237, 0.12)',
+      border: 'rgba(124, 58, 237, 0.28)',
+      tint: 'rgba(124, 58, 237, 0.04)',
+      deep: '#4C1D95',
     };
   }
   if (key.includes('pharm') || key.includes('chim') || key.includes('tox') || key.includes('inj') || key.includes('vacc')) {

@@ -4,6 +4,7 @@ import {
   Bell,
   Bookmark,
   BookOpen,
+  Camera,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -12,6 +13,7 @@ import {
   Globe,
   HardDrive,
   HelpCircle,
+  Languages,
   LogOut,
   Moon,
   Shield,
@@ -22,6 +24,8 @@ import {
   Type,
   UserCheck,
 } from 'lucide-react';
+import { useLanguage } from '../hooks/useLanguage';
+import type { AppLang } from '../lib/i18n';
 import type { AttemptRecord, Lesson, Question, UserProfile } from '../types';
 import {
   readStudyReminderPrefs,
@@ -56,9 +60,12 @@ import {
 
 interface SettingsSheetProps {
   open: boolean;
+  initialSubView?: 'main' | 'profile';
   onClose: () => void;
   profile: UserProfile | null;
   photoURL?: string | null;
+  customPhotoUrl?: string | null;
+  onChangeCustomPhoto?: (dataUrl: string | null) => void;
   avatarId?: AvatarPresetId;
   isAdmin: boolean;
   isOnline?: boolean;
@@ -136,9 +143,12 @@ const IOSSwitch: React.FC<IOSSwitchProps> = ({
 
 export const SettingsSheet: React.FC<SettingsSheetProps> = ({
   open,
+  initialSubView = 'main',
   onClose,
   profile,
   photoURL,
+  customPhotoUrl,
+  onChangeCustomPhoto,
   avatarId = 'auto',
   isAdmin,
   isOnline = true,
@@ -179,13 +189,16 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
   deletingAccount = false,
   pwa,
 }) => {
-  const [subView, setSubView] = useState<'main' | 'profile'>('main');
+  const { lang, setLang, t } = useLanguage();
+  const [subView, setSubView] = useState<'main' | 'profile'>(initialSubView);
   const hasReturnedFromSubRef = useRef(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [photoError, setPhotoError] = useState<string | null>(null);
 
   const [showIOS, setShowIOS] = useState(false);
   const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
-  const [openPrefPicker, setOpenPrefPicker] = useState<'lang' | 'size' | null>(null);
+  const [openPrefPicker, setOpenPrefPicker] = useState<'uiLang' | 'lang' | 'size' | null>(null);
   const [showOfflineList, setShowOfflineList] = useState(false);
   const [showBookmarksList, setShowBookmarksList] = useState(false);
   const [expandedBookmarkId, setExpandedBookmarkId] = useState<string | null>(null);
@@ -218,12 +231,57 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
       setShowBookmarksList(false);
       setExpandedBookmarkId(null);
       setPdfCheckMsg(null);
+      setPhotoError(null);
       return;
     }
+    setSubView(initialSubView);
     setDraftName(profile?.displayName || '');
     setDraftTrack(profile?.track || 'IPS1');
     setDraftAvatar(avatarId);
-  }, [open, profile?.displayName, profile?.track, avatarId]);
+  }, [open, initialSubView, profile?.displayName, profile?.track, avatarId]);
+
+  const handleGalleryPhotoSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !onChangeCustomPhoto) return;
+    if (!file.type.startsWith('image/')) {
+      setPhotoError(t.photoError);
+      return;
+    }
+    setPhotoError(null);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const size = 256;
+          const canvas = document.createElement('canvas');
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            setPhotoError(t.photoError);
+            return;
+          }
+          // Center-crop square
+          const minSide = Math.min(img.width, img.height);
+          const sx = (img.width - minSide) / 2;
+          const sy = (img.height - minSide) / 2;
+          ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+          const compressed = canvas.toDataURL('image/jpeg', 0.84);
+          onChangeCustomPhoto(compressed);
+        } catch {
+          setPhotoError(t.photoError);
+        }
+      };
+      img.onerror = () => setPhotoError(t.photoError);
+      if (typeof reader.result === 'string') {
+        img.src = reader.result;
+      }
+    };
+    reader.onerror = () => setPhotoError(t.photoError);
+    reader.readAsDataURL(file);
+  };
 
   useEffect(() => {
     if (!showOfflineList) return;
@@ -383,22 +441,66 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                 </button>
               </div>
 
-              {/* Centered Live Avatar Preview */}
+              {/* Centered Live Avatar Preview + Gallery Photo Upload */}
               <div className="flex flex-col items-center rounded-[18px] border border-[var(--outline)] bg-[var(--surface)] px-4 py-5 text-center">
-                <UserAvatar
-                  avatarId={draftAvatar}
-                  photoURL={photoURL}
-                  displayName={draftName.trim() || profile?.displayName}
-                  initials={profile?.initials}
-                  sizeClass="h-20 w-20"
-                  roundedClass="rounded-full ring-2 ring-[var(--profil)]/25"
+                <div className="relative">
+                  <UserAvatar
+                    avatarId={draftAvatar}
+                    photoURL={photoURL}
+                    customPhotoUrl={customPhotoUrl}
+                    displayName={draftName.trim() || profile?.displayName}
+                    initials={profile?.initials}
+                    sizeClass="h-24 w-24"
+                    roundedClass="rounded-full ring-2 ring-[var(--primary)]/30"
+                  />
+                  {onChangeCustomPhoto && (
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      aria-label={t.choosePhotoFromGallery}
+                      className="absolute -bottom-1 -end-1 flex h-9 w-9 items-center justify-center rounded-full border-2 border-[var(--surface)] bg-[var(--primary)] text-white shadow-md transition active:scale-90 dark:text-[#06160E]"
+                    >
+                      <Camera className="h-4 w-4" strokeWidth={2.2} />
+                    </button>
+                  )}
+                </div>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={handleGalleryPhotoSelected}
                 />
                 <p className="mt-3 font-editorial text-[19px] font-bold leading-snug text-[var(--ink)]">
-                  {draftName.trim() || profile?.displayName || 'Étudiant'}
+                  {draftName.trim() || profile?.displayName || t.defaultStudentName}
                 </p>
-                <p className="mt-0.5 text-xs font-medium text-[var(--profil)]">
-                  Filière {draftTrack} · UM6SS
+                <p className="mt-0.5 text-xs font-medium text-[var(--primary)]">
+                  {draftTrack} · UM6SS
                 </p>
+                {onChangeCustomPhoto && (
+                  <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[var(--outline)] bg-[var(--surface-warm)] px-3.5 text-xs font-semibold text-[var(--ink)] transition active:scale-95"
+                    >
+                      <Camera className="h-3.5 w-3.5" strokeWidth={2} />
+                      <span>{t.choosePhotoFromGallery}</span>
+                    </button>
+                    {customPhotoUrl && (
+                      <button
+                        type="button"
+                        onClick={() => onChangeCustomPhoto(null)}
+                        className="inline-flex min-h-[36px] items-center rounded-full px-3 text-xs font-semibold text-[var(--mistake)] transition hover:bg-[var(--mistake-soft)] active:scale-95"
+                      >
+                        {t.removePhoto}
+                      </button>
+                    )}
+                  </div>
+                )}
+                {photoError && (
+                  <p className="mt-2 text-xs font-medium text-[var(--mistake)]">{photoError}</p>
+                )}
               </div>
 
               {/* Profile Form */}
@@ -558,6 +660,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                   <UserAvatar
                     avatarId={avatarId}
                     photoURL={photoURL}
+                    customPhotoUrl={customPhotoUrl}
                     displayName={profile?.displayName}
                     initials={profile?.initials}
                     sizeClass="h-14 w-14"
@@ -756,6 +859,70 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                     </div>
                     <IOSSwitch checked={darkMode} />
                   </button>
+
+                  <div className="ml-[56px] border-t border-[var(--outline)]" />
+
+                  {/* Interface Language Picker (FR / AR / EN — Arabic device defaults to FR) */}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setOpenPrefPicker((prev) => (prev === 'uiLang' ? null : 'uiLang'))
+                    }
+                    aria-expanded={openPrefPicker === 'uiLang'}
+                    className="flex min-h-[52px] w-full items-center justify-between gap-3 px-4 py-2.5 text-start transition hover:bg-[var(--surface-warm)]"
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] bg-[var(--violet)] text-white">
+                        <Languages className="h-4 w-4" strokeWidth={2} />
+                      </span>
+                      <div>
+                        <p className="text-[14px] font-medium text-[var(--ink)]">
+                          {t.languageTitle}
+                        </p>
+                        <p className="text-[11px] text-[var(--subtle)]">{t.languageSubtitle}</p>
+                      </div>
+                    </div>
+                    <span className="flex shrink-0 items-center gap-1.5 text-xs font-semibold text-[var(--subtle)]">
+                      <span>{lang.toUpperCase()}</span>
+                      <ChevronRight
+                        className={`h-4 w-4 transition-transform ${
+                          openPrefPicker === 'uiLang' ? 'rotate-90' : 'rtl:rotate-180'
+                        }`}
+                        strokeWidth={1.8}
+                      />
+                    </span>
+                  </button>
+                  {openPrefPicker === 'uiLang' && (
+                    <div className="space-y-1 border-t border-[var(--outline)] bg-[var(--bg)] px-4 py-2.5">
+                      {(
+                        [
+                          { id: 'fr', label: t.langFr },
+                          { id: 'ar', label: t.langAr },
+                          { id: 'en', label: t.langEn },
+                        ] as { id: AppLang; label: string }[]
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            setLang(opt.id);
+                            setOpenPrefPicker(null);
+                          }}
+                          className={`flex min-h-[40px] w-full items-center justify-between rounded-[11px] px-3 text-xs font-semibold transition ${
+                            lang === opt.id
+                              ? 'bg-[var(--violet-soft)] text-[var(--violet)]'
+                              : 'text-[var(--ink)] hover:bg-[var(--surface)]'
+                          }`}
+                        >
+                          <span>{opt.label}</span>
+                          {lang === opt.id && <Check className="h-4 w-4 shrink-0" strokeWidth={2.2} />}
+                        </button>
+                      ))}
+                      <p className="px-2 pt-1 text-[10.5px] text-[var(--subtle)]">
+                        {t.languageAutoNote}
+                      </p>
+                    </div>
+                  )}
 
                   <div className="ml-[56px] border-t border-[var(--outline)]" />
 

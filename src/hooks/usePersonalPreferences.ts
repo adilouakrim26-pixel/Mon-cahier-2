@@ -7,6 +7,7 @@ export interface PersonalPreferencesState {
   lessonOrderByModule: Record<string, string[]>;
   reorderHintSeen: boolean;
   avatarId: AvatarPresetId;
+  customAvatarDataUrl: string | null;
 }
 
 const EMPTY_PREFS: PersonalPreferencesState = {
@@ -14,6 +15,7 @@ const EMPTY_PREFS: PersonalPreferencesState = {
   lessonOrderByModule: {},
   reorderHintSeen: false,
   avatarId: 'auto',
+  customAvatarDataUrl: null,
 };
 
 function storageKey(uid: string): string {
@@ -34,6 +36,11 @@ function readPrefs(uid: string): PersonalPreferencesState {
           : {},
       reorderHintSeen: Boolean(parsed.reorderHintSeen),
       avatarId: typeof parsed.avatarId === 'string' && parsed.avatarId ? (parsed.avatarId as AvatarPresetId) : 'auto',
+      customAvatarDataUrl:
+        typeof parsed.customAvatarDataUrl === 'string' &&
+        parsed.customAvatarDataUrl.startsWith('data:image/')
+          ? parsed.customAvatarDataUrl
+          : null,
     };
   } catch {
     return EMPTY_PREFS;
@@ -215,6 +222,13 @@ export function usePersonalPreferences(uid: string) {
     [updateAndSave]
   );
 
+  const setCustomAvatarDataUrl = useCallback(
+    (dataUrl: string | null) => {
+      updateAndSave((prev) => ({ ...prev, customAvatarDataUrl: dataUrl }));
+    },
+    [updateAndSave]
+  );
+
   const dismissReorderHint = useCallback(() => {
     updateAndSave((prev) => (prev.reorderHintSeen ? prev : { ...prev, reorderHintSeen: true }));
   }, [updateAndSave]);
@@ -224,6 +238,7 @@ export function usePersonalPreferences(uid: string) {
   return {
     prefs,
     avatarId: prefs.avatarId,
+    customAvatarDataUrl: prefs.customAvatarDataUrl,
     hasCustomModuleOrder: prefs.moduleOrder.length > 0,
     hasAnyCustomOrder: prefs.moduleOrder.length > 0 || hasCustomLessonOrder,
     hasCustomLessonOrderForModule: (moduleId: string) =>
@@ -238,6 +253,7 @@ export function usePersonalPreferences(uid: string) {
     resetLessonsOrderForModule,
     resetAllOrders,
     setAvatarId,
+    setCustomAvatarDataUrl,
     dismissReorderHint,
   };
 }

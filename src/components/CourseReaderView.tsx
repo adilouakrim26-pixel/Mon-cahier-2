@@ -43,12 +43,14 @@ import {
 import { formatFriendlyFirestoreError } from '../lib/firebase';
 import { useBackHandler } from '../hooks/useBackHandler';
 import { useLongPressReorder } from '../hooks/useLongPressReorder';
+import { useLanguage } from '../hooks/useLanguage';
+import { getLessonTopicVisual, getModuleAbbreviation } from '../lib/moduleMeta';
 import { ActionPopoverMenu, type PopoverMenuItem } from './ActionPopoverMenu';
 import { ConfirmDialog } from './ConfirmDialog';
 import { MoveModuleDialog, RenameDialog } from './AdminQuickModals';
 import { extractMarkdownHeadings, SafeMarkdown } from './SafeMarkdown';
 import { PdfReader } from './PdfReader';
-import { InstallMotionIcon, TriSpinLoader, VerifyCheckIcon } from './MicroMotions';
+import { TriSpinLoader, VerifyCheckIcon } from './MicroMotions';
 
 interface CourseReaderViewProps {
   modules: CourseModule[];
@@ -102,6 +104,7 @@ interface CourseReaderViewProps {
   onToggleComplete: (lessonId: string, markDone: boolean) => Promise<void>;
   onPracticeLesson: (lesson: Lesson) => void;
   onQuickPracticeLesson?: (lesson: Lesson) => void;
+  onOpenQuickQuiz?: (lesson: Lesson) => void;
   onBackToQuiz?: () => void;
   backToQuizLabel?: string;
   onRefreshData?: () => Promise<void>;
@@ -144,11 +147,13 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
   onToggleComplete,
   onPracticeLesson,
   onQuickPracticeLesson,
+  onOpenQuickQuiz,
   onBackToQuiz,
   backToQuizLabel,
   onRefreshData,
   onNotify,
 }) => {
+  const { t } = useLanguage();
   const [search, setSearch] = useState('');
   const [activeLessonId, setActiveLessonId] = useState<string | null>(initialLessonId || null);
   const [mobileShowReader, setMobileShowReader] = useState(
@@ -157,9 +162,8 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
   const [readerTab, setReaderTab] = useState<'summary' | 'pdf'>('pdf');
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [justToggledId, setJustToggledId] = useState<string | null>(null);
-  const [downloadingId, setDownloadingId] = useState<string | null>(null);
-  const [justDownloadedId, setJustDownloadedId] = useState<string | null>(null);
   const [focusFullscreen, setFocusFullscreen] = useState(false);
+  const [summaryExitNudge, setSummaryExitNudge] = useState(false);
   const [summaryTocOpen, setSummaryTocOpen] = useState(false);
   const [summarySearchOpen, setSummarySearchOpen] = useState(false);
   const [summarySearch, setSummarySearch] = useState('');
@@ -181,13 +185,33 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
   const lessonListScrollRef = useRef<HTMLDivElement | null>(null);
   const summaryScrollRef = useRef<HTMLDivElement | null>(null);
 
-  // Phone hardware Back button exits mobile lesson reader back to the lesson list (NOT out of the app!)
+  // Phone hardware Back button exits mobile lesson reader back to the lesson list (when NOT in fullscreen)
   useBackHandler(mobileShowReader && !focusFullscreen, 'lesson_reader', () => {
     setMobileShowReader(false);
   });
-  useBackHandler(focusFullscreen && readerTab === 'summary', 'summary_focus', () => {
-    setFocusFullscreen(false);
-  });
+
+  // Lock back navigation during Summary fullscreen mode; nudge the Liquid Glass X button instead
+  useEffect(() => {
+    if (!focusFullscreen || readerTab !== 'summary' || typeof window === 'undefined') return;
+    const guardState = { __mcSummaryFullscreenLock: true };
+    try {
+      window.history.pushState(guardState, '');
+    } catch {
+      // ignore
+    }
+    const onPopState = () => {
+      try {
+        window.history.pushState(guardState, '');
+      } catch {
+        // ignore
+      }
+      setSummaryExitNudge(false);
+      window.requestAnimationFrame(() => setSummaryExitNudge(true));
+      window.setTimeout(() => setSummaryExitNudge(false), 620);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [focusFullscreen, readerTab]);
 
   // Lock background scroll on mobile when full-height lesson reader is open
   useEffect(() => {
@@ -455,20 +479,9 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
   };
 
   const handleDownloadOffline = async (lesson: Lesson) => {
-    setDownloadingId(lesson.id);
     onNotify?.('Téléchargement hors ligne en cours…');
-    try {
-      const res = await cacheLessonForOffline(lesson);
-      if (res.ok) {
-        setJustDownloadedId(lesson.id);
-        window.setTimeout(() => {
-          setJustDownloadedId((prev) => (prev === lesson.id ? null : prev));
-        }, 1200);
-      }
-      onNotify?.(res.message);
-    } finally {
-      setDownloadingId(null);
-    }
+    const res = await cacheLessonForOffline(lesson);
+    onNotify?.(res.message);
   };
 
   const handleShareLesson = async (lesson: Lesson) => {
@@ -635,27 +648,32 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
     return items;
   };
 
+  const triggerExercisesForLesson = (lesson: Lesson) => {
+    if (onOpenQuickQuiz) {
+      onOpenQuickQuiz(lesson);
+    } else if (onQuickPracticeLesson && activeQuestionCount > 0) {
+      onQuickPracticeLesson(lesson);
+    } else {
+      onPracticeLesson(lesson);
+    }
+  };
+
   const lessonEndFooter = activeLesson ? (
     <div className="mc-card flex flex-col gap-2.5 p-3.5 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex items-center gap-2">
         <button
           type="button"
-          onClick={() =>
-            onQuickPracticeLesson && activeQuestionCount > 0
-              ? onQuickPracticeLesson(activeLesson)
-              : onPracticeLesson(activeLesson)
-          }
-          className="mc-btn-primary flex-1 sm:flex-none"
+          onClick={() => triggerExercisesForLesson(activeLesson)}
+          className="mc-btn-primary flex-1 sm:flex-none active:scale-[0.96]"
         >
-          <ClipboardCheck className="h-4 w-4 shrink-0" strokeWidth={1.8} />
-          <span>Faire des exercices sur ce cours</span>
+          <ClipboardCheck className="h-4 w-4 shrink-0" strokeWidth={1.9} />
+          <span>{t.endLessonExercises}</span>
         </button>
-        {onQuickPracticeLesson && activeQuestionCount > 0 && (
+        {onQuickPracticeLesson && activeQuestionCount > 0 && !onOpenQuickQuiz && (
           <button
             type="button"
             onClick={() => onPracticeLesson(activeLesson)}
             aria-label="Configurer la série d’exercices"
-            title="Configurer"
             className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] border border-[var(--outline)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--ink)] active:scale-95"
           >
             <SlidersHorizontal className="h-4 w-4" strokeWidth={1.8} />
@@ -667,9 +685,11 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
         <button
           type="button"
           onClick={() => handleSelectLesson(nextLesson.id)}
-          className="mc-btn-secondary"
+          className="mc-btn-secondary active:scale-[0.96]"
         >
-          <span className="max-w-[190px] truncate">Suivant : {nextLesson.title}</span>
+          <span className="max-w-[190px] truncate">
+            {t.nextLesson} · {nextLesson.title}
+          </span>
           <ArrowRight className="h-4 w-4 shrink-0 text-[var(--cours)] rtl:rotate-180" strokeWidth={1.8} />
         </button>
       )}
@@ -677,7 +697,7 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
   ) : null;
 
   return (
-    <div className={mobileShowReader ? 'space-y-4' : 'space-y-4 mc-animate-in'}>
+    <div className={mobileShowReader ? 'space-y-4' : 'space-y-4 mc-view-enter'}>
       {/* Header & Back to Modules + Module Filter */}
       {!mobileShowReader && (
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -685,16 +705,23 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
             <button
               type="button"
               onClick={onBackToModules}
-              className="mb-2 inline-flex items-center gap-1.5 rounded-[12px] border border-[var(--outline)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold text-[var(--cours)] transition hover:bg-[var(--cours-soft)] active:scale-95"
+              className="mb-2 inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[var(--outline)] bg-[var(--surface)] px-3.5 text-xs font-semibold text-[var(--cours)] transition hover:bg-[var(--cours-soft)] active:scale-95"
             >
-              <ArrowLeft className="h-3.5 w-3.5 rtl:rotate-180" strokeWidth={1.8} />
-              <span>Retour aux modules</span>
+              <ArrowLeft className="h-3.5 w-3.5 rtl:rotate-180" strokeWidth={2} />
+              <span>{t.backToModules}</span>
             </button>
-            <h1 className="font-editorial text-[26px] font-bold leading-tight text-[var(--ink)] sm:text-[32px]">
-              {selectedModule ? selectedModule.title : 'Lecture des cours'}
-            </h1>
-            <p className="mt-0.5 text-xs text-[var(--muted)]">
-              Touchez un cours pour le lire. Cochez « Terminé » une fois la lecture finie.
+            <div className="flex flex-wrap items-baseline gap-2.5">
+              {selectedModule && (
+                <span className="font-condensed text-[28px] font-extrabold leading-none text-[var(--primary)] sm:text-[34px]">
+                  {getModuleAbbreviation(selectedModule)}
+                </span>
+              )}
+              <h1 className="font-editorial text-[24px] font-bold leading-tight text-[var(--ink)] sm:text-[30px]">
+                {selectedModule ? selectedModule.title : t.navCours}
+              </h1>
+            </div>
+            <p className="mt-1 text-xs font-medium text-[var(--muted)] tabular-nums">
+              {t.coursesCount(filteredLessons.length)}
             </p>
           </div>
 
@@ -860,9 +887,21 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
               filteredLessons.map((lesson, idx) => {
                 const selected = lesson.id === activeLessonId;
                 const done = completedLessonIds.has(lesson.id);
-                const lessonHasPdf = lessonHasPdfSource(lesson);
                 const offlineReady = isLessonOfflineReady(lesson, cachedOfflineIds);
                 const dragProps = getItemProps(lesson.id, idx);
+                const topic = getLessonTopicVisual(lesson, idx);
+                const TopicIcon = topic.icon;
+                const lastAtt = lastAttemptByLesson.get(lesson.id);
+                const totalQ = lessonQuestionCounts.get(lesson.id) || 0;
+                const qIds = lessonQuestionIdsMap?.get(lesson.id) || [];
+                const seenQ = qIds.reduce((n, id) => n + (seenCounts[id] ? 1 : 0), 0);
+                const statusLabel = lastAtt
+                  ? `${formatMoroccanGrade(lastAtt.score, lastAtt.total)}`
+                  : done
+                  ? t.lessonStatusDone
+                  : seenQ > 0
+                  ? t.lessonStatusInProgress
+                  : t.lessonStatusNew;
 
                 return (
                   <div
@@ -870,111 +909,129 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                     ref={dragProps.ref}
                     onPointerDown={dragProps.onPointerDown}
                     onContextMenu={dragProps.onContextMenu}
-                    style={dragProps.style}
+                    style={{
+                      ...dragProps.style,
+                      borderColor: selected ? `${topic.accent}66` : undefined,
+                    }}
                     className={
                       dragProps.isDraggedItem
-                        ? 'flex min-h-[72px] w-full items-center justify-center rounded-[14px] border-2 border-dashed border-[var(--cours)]/40 bg-[var(--cours-soft)]/35'
-                        : `relative flex min-h-[70px] w-full items-start gap-2 rounded-[14px] border p-3 select-none transition-colors ${
+                        ? 'flex min-h-[78px] w-full items-center justify-center rounded-[20px] border-2 border-dashed border-[var(--primary)]/40 bg-[var(--primary-soft)]/35'
+                        : `group relative flex min-h-[78px] w-full items-center gap-3 overflow-hidden rounded-[20px] border bg-[var(--surface)] px-3.5 py-3 select-none transition-all duration-180 active:scale-[0.985] ${
                             selected
-                              ? 'border-[var(--cours)]/55 border-s-[3px] border-s-[var(--cours)] bg-[var(--cours-soft)]/60'
+                              ? 'shadow-[0_10px_24px_-14px_rgba(11,31,20,0.20)]'
                               : isDragging
-                              ? 'border-[var(--outline)] bg-[var(--surface)]'
-                              : 'border-[var(--outline)] bg-[var(--surface)] hover:bg-[var(--surface-warm)]'
+                              ? 'border-[var(--outline)]'
+                              : 'border-[var(--outline)] hover:bg-[var(--surface-warm)]'
                           }`
                     }
                   >
                     {!dragProps.isDraggedItem && (
                       <>
-                        <button
-                          type="button"
-                          data-no-drag="true"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void handleToggle(lesson.id, done);
+                        {/* Soft translucent topic tint in corner */}
+                        <div
+                          aria-hidden="true"
+                          style={{
+                            background: `radial-gradient(circle at 0% 50%, ${topic.soft} 0%, transparent 56%)`,
                           }}
-                          disabled={togglingId === lesson.id}
-                          aria-label={
-                            done
-                              ? `Marquer ${lesson.title} comme non terminé`
-                              : `Marquer ${lesson.title} comme terminé`
-                          }
-                          title={done ? 'Terminé (toucher pour annuler)' : 'Marquer comme terminé'}
-                          className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition active:scale-90"
-                        >
-                          <VerifyCheckIcon
-                            size={20}
-                            done={done}
-                            animate={justToggledId === lesson.id}
-                          />
-                        </button>
+                          className="pointer-events-none absolute inset-0"
+                        />
 
+                        {/* Large Translucent Editorial Index Numeral (01, 02, 03...) */}
                         <button
                           type="button"
                           onClick={() => {
                             if (shouldSuppressClick()) return;
                             handleSelectLesson(lesson.id);
                           }}
-                          className="min-w-0 flex-1 text-start"
+                          className="relative flex min-w-0 flex-1 items-center gap-3 text-start"
                         >
-                          <p className="text-[14px] font-semibold leading-snug text-[var(--ink)]">
-                            {lesson.title}
-                          </p>
-                          <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] text-[var(--subtle)]">
-                            {(() => {
-                              const lastAtt = lastAttemptByLesson.get(lesson.id);
-                              const totalQ = lessonQuestionCounts.get(lesson.id) || 0;
-                              const qIds = lessonQuestionIdsMap?.get(lesson.id) || [];
-                              const seenQ = qIds.reduce((n, id) => n + (seenCounts[id] ? 1 : 0), 0);
-                              const statusLabel = lastAtt
-                                ? `Dernière note ${formatMoroccanGrade(lastAtt.score, lastAtt.total)}`
-                                : done
-                                ? 'Lu'
-                                : 'Pas commencé';
-                              const statusClass = lastAtt
-                                ? 'font-semibold text-[var(--primary)]'
-                                : done
-                                ? 'font-semibold text-[var(--success)]'
-                                : 'text-[var(--subtle)]';
-                              return (
+                          <span
+                            style={{ color: topic.accent }}
+                            className="w-[34px] shrink-0 font-condensed text-[30px] font-extrabold leading-none opacity-28 tabular-nums transition-opacity group-hover:opacity-45"
+                            aria-hidden="true"
+                          >
+                            {String(idx + 1).padStart(2, '0')}
+                          </span>
+
+                          {/* Distinct Topic-Specific Icon Badge */}
+                          <span
+                            style={{
+                              backgroundColor: topic.soft,
+                              color: topic.accent,
+                            }}
+                            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[13px]"
+                            aria-hidden="true"
+                          >
+                            <TopicIcon className="h-[19px] w-[19px]" strokeWidth={2} />
+                          </span>
+
+                          <div className="min-w-0 flex-1">
+                            <p className="line-clamp-2 text-[14px] font-bold leading-snug text-[var(--ink)]">
+                              {lesson.title}
+                            </p>
+                            <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] font-medium text-[var(--muted)] tabular-nums">
+                              <span
+                                style={{
+                                  color: done
+                                    ? 'var(--success)'
+                                    : lastAtt
+                                    ? topic.accent
+                                    : undefined,
+                                }}
+                                className={done || lastAtt ? 'font-semibold' : undefined}
+                              >
+                                {statusLabel}
+                              </span>
+                              {totalQ > 0 && (
                                 <>
-                                  <span className="font-mono-num font-semibold text-[var(--primary)]">
-                                    {String(idx + 1).padStart(2, '0')}
-                                  </span>
                                   <span aria-hidden="true">·</span>
-                                  <span className={statusClass}>{statusLabel}</span>
-                                  {totalQ > 0 && (
-                                    <>
-                                      <span aria-hidden="true">·</span>
-                                      <span className="font-mono-num tabular-nums">
-                                        Vu {seenQ}/{totalQ} Q
-                                      </span>
-                                    </>
-                                  )}
-                                  {lesson.pageCount ? (
-                                    <>
-                                      <span aria-hidden="true">·</span>
-                                      <span className="tabular-nums">{lesson.pageCount} p.</span>
-                                    </>
-                                  ) : null}
-                                  {offlineReady && (
-                                    <>
-                                      <span aria-hidden="true">·</span>
-                                      <span className="font-medium text-[var(--success)]">
-                                        Hors ligne
-                                      </span>
-                                    </>
-                                  )}
+                                  <span className="font-mono-num">{totalQ} Q</span>
                                 </>
-                              );
-                            })()}
+                              )}
+                              {lesson.pageCount ? (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span>{lesson.pageCount} p.</span>
+                                </>
+                              ) : null}
+                              {offlineReady && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="text-[var(--success)]">OK</span>
+                                </>
+                              )}
+                            </div>
                           </div>
                         </button>
 
-                        <div className="-mt-1 -me-1 shrink-0">
+                        {/* Compact Complete Check + Three Dots */}
+                        <div className="relative flex shrink-0 items-center gap-0.5" data-no-drag="true">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleToggle(lesson.id, done);
+                            }}
+                            disabled={togglingId === lesson.id}
+                            aria-label={
+                              done
+                                ? `Marquer ${lesson.title} comme non terminé`
+                                : `Marquer ${lesson.title} comme terminé`
+                            }
+                            className="flex h-9 w-9 items-center justify-center rounded-full transition active:scale-90"
+                          >
+                            <VerifyCheckIcon
+                              size={19}
+                              done={done}
+                              animate={justToggledId === lesson.id}
+                            />
+                          </button>
+
                           <ActionPopoverMenu
                             menuId={`lesson_${lesson.id}`}
                             ariaLabel={`Actions pour ${lesson.title}`}
                             items={buildLessonMenuItems(lesson, idx)}
+                            buttonClassName="h-9 w-9 rounded-full"
                           />
                         </div>
                       </>
@@ -1023,127 +1080,62 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                 </div>
               )}
 
-              {/* Calm Warm Paper Reader Top Bar */}
+              {/* Clean Focused Reader Top Bar — ONLY Exercices + Fullscreen (+ mobile close) */}
               <div
                 style={{
-                  paddingTop: mobileShowReader && !onBackToQuiz ? 'max(6px, env(safe-area-inset-top))' : undefined,
+                  paddingTop:
+                    mobileShowReader && !onBackToQuiz
+                      ? 'max(8px, env(safe-area-inset-top))'
+                      : undefined,
                 }}
-                className="flex shrink-0 items-center gap-1.5 border-b border-[var(--outline)] bg-[var(--surface-warm)] px-2.5 py-2 sm:gap-2 sm:px-3.5"
+                className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--outline)] bg-[var(--surface)] px-3 py-2.5 sm:px-4"
               >
-                <button
-                  type="button"
-                  onClick={() => setMobileShowReader(false)}
-                  aria-label="Fermer le lecteur"
-                  className="inline-flex h-9 shrink-0 items-center gap-1 rounded-[10px] border border-[var(--outline)] bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--cours)] transition active:scale-95 lg:hidden"
-                >
-                  <X className="h-4 w-4 shrink-0" strokeWidth={1.8} />
-                  <span>Fermer</span>
-                </button>
+                <div className="flex min-w-0 flex-1 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setMobileShowReader(false)}
+                    aria-label={t.close}
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--outline)] bg-[var(--surface-warm)] text-[var(--ink)] transition active:scale-90 lg:hidden"
+                  >
+                    <ArrowLeft className="h-4 w-4 rtl:rotate-180" strokeWidth={2} />
+                  </button>
 
-                <div className="min-w-0 flex-1 px-0.5">
-                  <h2 className="line-clamp-2 text-[14px] font-semibold leading-tight text-[var(--ink)] sm:text-[15px]">
-                    {activeLesson.title}
-                  </h2>
-                  <p className="flex flex-wrap items-center gap-x-1.5 truncate text-[11px] font-medium text-[var(--subtle)]">
-                    <span>{activeLesson.moduleTitle || 'IPS1'}</span>
-                    {activeLesson.pageCount ? (
-                      <span>· {activeLesson.pageCount} p.</span>
-                    ) : null}
-                    {activePageProgress && activePageProgress.pagesViewed && activePageProgress.pagesViewed.length > 0 && (
-                      <span className="tabular-nums text-[var(--muted)]">
-                        · {activePageProgress.pagesViewed.length}/{activePageProgress.numPages} lues
-                      </span>
-                    )}
-                    {activeOfflineReady && (
-                      <span className="font-semibold text-[var(--success)]">· Hors ligne ✓</span>
-                    )}
-                  </p>
+                  <div className="min-w-0 flex-1">
+                    <h2 className="truncate text-[14.5px] font-bold leading-tight text-[var(--ink)] sm:text-[15.5px]">
+                      {activeLesson.title}
+                    </h2>
+                    <p className="truncate text-[11px] font-medium text-[var(--muted)] tabular-nums">
+                      {activeLesson.moduleTitle || 'IPS1'}
+                      {activeLesson.pageCount ? ` · ${activeLesson.pageCount} p.` : ''}
+                      {activeOfflineReady ? ' · Hors ligne' : ''}
+                    </p>
+                  </div>
                 </div>
 
-                {hasPdfAvailable && !cachedOfflineIds.has(activeLesson.id) && (
+                {/* Strictly ONLY: Exercices + Fullscreen */}
+                <div className="flex shrink-0 items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => void handleDownloadOffline(activeLesson)}
-                    disabled={downloadingId === activeLesson.id}
-                    aria-label="Enregistrer ce cours hors ligne"
-                    title="Enregistrer hors ligne"
-                    className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[10px] border border-[var(--outline)] bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--ink)] transition active:scale-95 disabled:opacity-60"
+                    onClick={() => triggerExercisesForLesson(activeLesson)}
+                    className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-gradient-to-br from-[#0B4D25] to-[#15803D] px-3.5 text-xs font-bold text-white shadow-sm transition hover:opacity-95 active:scale-95 whitespace-nowrap"
                   >
-                    <InstallMotionIcon
-                      size={16}
-                      status={
-                        downloadingId === activeLesson.id
-                          ? 'downloading'
-                          : justDownloadedId === activeLesson.id
-                          ? 'done'
-                          : 'idle'
-                      }
-                      animateDone={justDownloadedId === activeLesson.id}
-                    />
-                    <span className="hidden sm:inline">Hors ligne</span>
+                    <ClipboardCheck className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+                    <span>{t.exercises}</span>
                   </button>
-                )}
 
-                <button
-                  type="button"
-                  onClick={() => void handleToggle(activeLesson.id, activeIsDone)}
-                  disabled={togglingId === activeLesson.id}
-                  aria-label={activeIsDone ? 'Marquer comme non terminé' : 'Marquer comme terminé'}
-                  title={activeIsDone ? 'Cours terminé' : 'Marquer comme terminé'}
-                  className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[10px] border px-2.5 text-xs font-semibold transition active:scale-95 ${
-                    activeIsDone
-                      ? 'border-[var(--success)]/45 bg-[var(--success-soft)] text-[var(--success)]'
-                      : 'border-[var(--outline)] bg-[var(--surface)] text-[var(--muted)]'
-                  }`}
-                >
-                  <VerifyCheckIcon
-                    size={16}
-                    done={activeIsDone}
-                    animate={justToggledId === activeLesson.id}
-                  />
-                  <span className="hidden sm:inline">
-                    {activeIsDone ? 'Terminé' : 'À terminer'}
-                  </span>
-                </button>
-
-                <div className="flex shrink-0 items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onQuickPracticeLesson && activeQuestionCount > 0
-                        ? onQuickPracticeLesson(activeLesson)
-                        : onPracticeLesson(activeLesson)
-                    }
-                    className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[10px] bg-[var(--cours)] px-2.5 text-xs font-semibold text-white transition active:scale-95 whitespace-nowrap sm:px-3 dark:text-[#0E1511]"
-                  >
-                    <ClipboardCheck className="h-4 w-4 shrink-0" strokeWidth={1.8} />
-                    <span>Exercices</span>
-                  </button>
-                  {onQuickPracticeLesson && activeQuestionCount > 0 && (
+                  {(hasPdfAvailable || hasSummary) && (
                     <button
                       type="button"
-                      onClick={() => onPracticeLesson(activeLesson)}
-                      aria-label="Configurer la série"
-                      title="Configurer le nombre ou le format"
-                      className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-[var(--outline)] bg-[var(--surface)] text-[var(--muted)] transition hover:text-[var(--ink)] active:scale-95 sm:inline-flex"
+                      onClick={() => setFocusFullscreen(true)}
+                      aria-label={t.fullscreen}
+                      title={t.fullscreen}
+                      className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--outline)] bg-[var(--surface-warm)] text-[var(--ink)] transition hover:bg-[var(--surface-variant)] active:scale-90 sm:w-auto sm:gap-1.5 sm:px-3"
                     >
-                      <SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={1.8} />
+                      <Maximize2 className="h-4 w-4 shrink-0" strokeWidth={2} />
+                      <span className="hidden text-xs font-semibold sm:inline">{t.fullscreen}</span>
                     </button>
                   )}
                 </div>
-
-                {(hasPdfAvailable || hasSummary) && (
-                  <button
-                    type="button"
-                    onClick={() => setFocusFullscreen(true)}
-                    aria-label="Plein écran"
-                    title="Plein écran"
-                    className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[10px] border border-[var(--outline)] bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--ink)] transition active:scale-95"
-                  >
-                    <Maximize2 className="h-4 w-4 shrink-0" strokeWidth={1.8} />
-                    <span className="hidden sm:inline">Plein écran</span>
-                  </button>
-                )}
               </div>
 
               {hasPdfAvailable && hasSummary && (
@@ -1385,15 +1377,15 @@ export const CourseReaderView: React.FC<CourseReaderViewProps> = ({
                           <button
                             type="button"
                             onClick={() => setFocusFullscreen(false)}
-                            aria-label="Quitter le mode Focus"
+                            aria-label={t.exitFullscreenHint}
                             style={{
-                              top: 'max(12px, env(safe-area-inset-top))',
-                              boxShadow: 'var(--shadow-float)',
+                              top: 'max(14px, env(safe-area-inset-top))',
                             }}
-                            className="fixed end-3 z-30 inline-flex h-10 items-center gap-1.5 rounded-full border border-[var(--outline)] bg-[var(--surface-warm)]/95 px-3.5 text-xs font-semibold text-[var(--ink)] backdrop-blur-md transition active:scale-95"
+                            className={`liquid-glass-exit fixed end-3.5 z-30 flex h-11 w-11 items-center justify-center rounded-full ${
+                              summaryExitNudge ? 'mc-exit-nudge' : ''
+                            }`}
                           >
-                            <X className="h-4 w-4" strokeWidth={1.8} />
-                            <span>Fermer</span>
+                            <X className="h-5 w-5" strokeWidth={2.2} />
                           </button>
                           <div
                             className="h-full w-full overflow-y-auto overscroll-contain px-4 pt-12 pb-10 sm:px-8"

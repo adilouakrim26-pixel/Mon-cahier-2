@@ -16,6 +16,7 @@ export interface CourseModule {
   artworkKey?: string;
   keywords: string[];
   sortOrder: number;
+  semester?: 'S1' | 'S2';
   visibility?: string;
 }
 

@@ -152,6 +152,9 @@ import { QcmHubView } from './components/QcmHubView';
 import { QuizPlayer } from './components/QuizPlayer';
 import { OnboardingModal } from './components/OnboardingModal';
 import type { SearchTarget } from './components/GlobalSearchBar';
+import { LanguageProvider } from './hooks/useLanguage';
+import { FermiliSplashMorph } from './components/FermiliLogo';
+import { QuickLessonQuizSheet } from './components/QuickLessonQuizSheet';
 import { TriSpinLoader, VerifyCheckIcon } from './components/MicroMotions';
 import type { AvatarPresetId } from './lib/avatars';
 import { maybeFireLocalStudyReminder } from './lib/reminders';
@@ -249,9 +252,27 @@ function MonCahierApp() {
   const [openReaderOnJump, setOpenReaderOnJump] = useState(false);
   const [lastLessonId, setLastLessonId] = useState<string | null>(() => readLastLessonId());
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsSubView, setSettingsSubView] = useState<'main' | 'profile'>('main');
   const [builderOpen, setBuilderOpen] = useState(false);
   const [builderLessonId, setBuilderLessonId] = useState<string | undefined>(undefined);
   const [builderModuleId, setBuilderModuleId] = useState<string | undefined>(undefined);
+  const [quickQuizLesson, setQuickQuizLesson] = useState<Lesson | null>(null);
+  const [showSplash, setShowSplash] = useState<boolean>(() => {
+    try {
+      if (sessionStorage.getItem('fermili_splash_done') === '1') return false;
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  const handleSplashDone = useCallback(() => {
+    setShowSplash(false);
+    try {
+      sessionStorage.setItem('fermili_splash_done', '1');
+    } catch {
+      // ignore
+    }
+  }, []);
   const [activeSession, setActiveSession] = useState<ActiveQuizSession | null>(null);
   const [activeDraftSeed, setActiveDraftSeed] = useState<{
     answers: Record<string, number[]>;
@@ -2184,9 +2205,19 @@ function MonCahierApp() {
         syncing={syncing}
         syncConfirmed={syncConfirmed}
         onSync={() => void loadStudyData(user, true)}
-        onOpenSettings={() => setSettingsOpen(true)}
+        darkMode={darkMode}
+        onToggleDarkMode={handleToggleDarkMode}
+        onOpenSettings={() => {
+          setSettingsSubView('main');
+          setSettingsOpen(true);
+        }}
+        onOpenEditProfile={() => {
+          setSettingsSubView('profile');
+          setSettingsOpen(true);
+        }}
         profile={profile}
         photoURL={user.photoURL}
+        customPhotoUrl={personalPrefs.customAvatarDataUrl}
         avatarId={personalPrefs.avatarId}
         pwa={pwa}
       >
@@ -2306,6 +2337,7 @@ function MonCahierApp() {
               onToggleComplete={handleToggleLessonComplete}
               onPracticeLesson={handlePracticeLesson}
               onQuickPracticeLesson={handleQuickPracticeLesson}
+              onOpenQuickQuiz={(lesson) => setQuickQuizLesson(lesson)}
               onBackToQuiz={
                 quizReturnContext
                   ? () => {
@@ -2339,6 +2371,7 @@ function MonCahierApp() {
           ) : (
             <ModulesView
               uid={user.uid}
+              studentName={profile?.displayName || user.displayName || ''}
               modules={orderedModules}
               lessons={lessons}
               quizzes={quizzes}
@@ -2465,12 +2498,30 @@ function MonCahierApp() {
         onLaunch={(session) => handleStartSession(session)}
       />
 
+      {/* Minimal Liquid Glass Quick Quiz Launch Sheet (from inside a lesson) */}
+      <QuickLessonQuizSheet
+        open={Boolean(quickQuizLesson)}
+        lesson={quickQuizLesson}
+        modules={modules}
+        questions={questions}
+        seenCounts={seenCounts}
+        uid={user.uid}
+        onClose={() => setQuickQuizLesson(null)}
+        onLaunch={(session) => handleStartSession(session)}
+      />
+
       {/* Swipeable Liquid Glass Settings Sheet */}
       <SettingsSheet
         open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
+        initialSubView={settingsSubView}
+        onClose={() => {
+          setSettingsOpen(false);
+          setSettingsSubView('main');
+        }}
         profile={profile}
         photoURL={user.photoURL}
+        customPhotoUrl={personalPrefs.customAvatarDataUrl}
+        onChangeCustomPhoto={(dataUrl) => personalPrefs.setCustomAvatarDataUrl(dataUrl)}
         avatarId={personalPrefs.avatarId}
         isAdmin={adminAccess}
         isOnline={isOnline}
@@ -2559,6 +2610,9 @@ function MonCahierApp() {
           )}
         </div>
       )}
+      {showSplash && (
+        <FermiliSplashMorph onDone={handleSplashDone} motionEnabled={motionEnabled} />
+      )}
     </>
   );
 }
@@ -2566,7 +2620,9 @@ function MonCahierApp() {
 export default function App() {
   return (
     <ErrorBoundary>
-      <MonCahierApp />
+      <LanguageProvider>
+        <MonCahierApp />
+      </LanguageProvider>
     </ErrorBoundary>
   );
 }

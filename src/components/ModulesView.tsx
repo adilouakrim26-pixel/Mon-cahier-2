@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowDown,
+  ArrowRight,
   ArrowUp,
   ArrowUpToLine,
   BookOpen,
@@ -23,13 +24,15 @@ import {
   type LessonPageProgress,
   type RecentItem,
 } from '../lib/studentState';
+import { getModuleAbbreviation, getModuleSemester } from '../lib/moduleMeta';
 import { useLongPressReorder } from '../hooks/useLongPressReorder';
+import { useLanguage } from '../hooks/useLanguage';
 import { formatFriendlyFirestoreError } from '../lib/firebase';
 import { deleteModuleById, renameModuleTitle } from '../lib/adminOps';
 import { ActionPopoverMenu, type PopoverMenuItem } from './ActionPopoverMenu';
 import { ConfirmDialog } from './ConfirmDialog';
 import { RenameDialog } from './AdminQuickModals';
-import { GlobalSearchBar, type SearchTarget } from './GlobalSearchBar';
+import type { SearchTarget } from './GlobalSearchBar';
 import { getModuleTone, ModuleArtwork } from './ModuleArtwork';
 import { MilestoneFlagIcon, TriSpinLoader } from './MicroMotions';
 
@@ -39,6 +42,7 @@ interface ModulesViewProps {
   quizzes?: QuizDef[];
   questions?: Question[];
   uid?: string;
+  studentName?: string;
   completedLessonIds: Set<string>;
   lastLesson: Lesson | null;
   isLoading?: boolean;
@@ -72,7 +76,11 @@ interface ModulesViewProps {
   reorderHintSeen: boolean;
   onToggleLessonComplete: (lessonId: string, markDone: boolean) => Promise<void>;
   onCommitModuleOrder: (orderedIds: string[]) => void;
-  onMoveModuleByStep: (orderedModules: CourseModule[], moduleId: string, action: 'top' | 'up' | 'down') => void;
+  onMoveModuleByStep: (
+    orderedModules: CourseModule[],
+    moduleId: string,
+    action: 'top' | 'up' | 'down'
+  ) => void;
   onResetModuleOrder: () => void;
   onResetLessonsOrderForModule: (moduleId: string) => void;
   onDismissReorderHint: () => void;
@@ -84,22 +92,38 @@ interface ModulesViewProps {
   onNotify?: (msg: string) => void;
 }
 
+/**
+ * Deterministic Bento rhythm so modules feel creative and distinct without orphan gaps:
+ * On a 2-column mobile grid: wide tile (col-span-2) at index 0, then pairs (1,1),
+ * repeating every 5 items when there are plenty of modules — and smartly widening the
+ * last lone tile if the remaining count would be odd.
+ */
+function getBentoSpanClass(idx: number, total: number, isPinned: boolean): string {
+  if (total === 1) return 'col-span-2 lg:col-span-2';
+  if (isPinned) return 'col-span-2 lg:col-span-2';
+
+  // Pattern on 2-col mobile: [2, 1, 1, 1, 1] -> rows of (2), (1+1), (1+1)
+  const mod5 = idx % 5;
+  const isWideMobile = total >= 3 && mod5 === 0;
+
+  // On desktop 4-col grid: featured tile spans 2 cols
+  if (isWideMobile) {
+    return 'col-span-2 sm:col-span-2 lg:col-span-2';
+  }
+  return 'col-span-1 sm:col-span-1 lg:col-span-1';
+}
+
 export const ModulesView: React.FC<ModulesViewProps> = ({
   modules,
   lessons,
-  quizzes = [],
-  questions = [],
-  uid = 'anon',
   completedLessonIds,
   lastLesson,
   isLoading = false,
   isOnline = true,
   isAdmin = false,
-  lessonQuestionCounts,
-  recentItems = [],
+  studentName,
   pinnedModuleIds = [],
   moduleDownloadState = null,
-  onSelectSearchTarget,
   onTogglePinModule,
   onDownloadModuleOffline,
   onCancelModuleDownload,
@@ -117,14 +141,21 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
   onRefreshData,
   onNotify,
 }) => {
+  const { t } = useLanguage();
   const [query, setQuery] = useState('');
+  const [semester, setSemester] = useState<'S1' | 'S2'>('S1');
   const [justCompletedModuleId, setJustCompletedModuleId] = useState<string | null>(null);
   const prevModuleCompleteRef = useRef<Map<string, boolean> | null>(null);
 
-  // Admin modal state (only triggered if isAdmin is true)
   const [moduleToRename, setModuleToRename] = useState<CourseModule | null>(null);
   const [moduleToDelete, setModuleToDelete] = useState<CourseModule | null>(null);
   const [adminBusy, setAdminBusy] = useState(false);
+
+  const firstName = useMemo(() => {
+    const clean = (studentName || '').trim();
+    if (!clean) return t.defaultStudentName;
+    return clean.split(/\s+/)[0] || clean;
+  }, [studentName, t.defaultStudentName]);
 
   const lessonCounts = useMemo(() => {
     const map = new Map<string, { total: number; done: number }>();
@@ -137,7 +168,6 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
     return map;
   }, [lessons, completedLessonIds]);
 
-  // Detect transition to 100% module completion
   useEffect(() => {
     const nextMap = new Map<string, boolean>();
     let newlyCompleted: string | null = null;
@@ -147,16 +177,14 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
       nextMap.set(mod.id, isComplete);
       if (prevModuleCompleteRef.current !== null) {
         const wasComplete = prevModuleCompleteRef.current.get(mod.id) ?? false;
-        if (!wasComplete && isComplete) {
-          newlyCompleted = mod.id;
-        }
+        if (!wasComplete && isComplete) newlyCompleted = mod.id;
       }
     }
     prevModuleCompleteRef.current = nextMap;
     if (newlyCompleted) {
       setJustCompletedModuleId(newlyCompleted);
-      const t = window.setTimeout(() => setJustCompletedModuleId(null), 1100);
-      return () => window.clearTimeout(t);
+      const timer = window.setTimeout(() => setJustCompletedModuleId(null), 1100);
+      return () => window.clearTimeout(timer);
     }
   }, [modules, lessonCounts]);
 
@@ -172,17 +200,23 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
   const filterActive = Boolean(trimmedQuery);
   const pinnedSet = useMemo(() => new Set(pinnedModuleIds), [pinnedModuleIds]);
 
+  const semesterModules = useMemo(() => {
+    return modules.filter((m) => getModuleSemester(m) === semester);
+  }, [modules, semester]);
+
   const orderedWithPins = useMemo(() => {
-    if (pinnedModuleIds.length === 0) return modules;
-    const pinned = modules.filter((m) => pinnedSet.has(m.id));
-    const rest = modules.filter((m) => !pinnedSet.has(m.id));
+    const base = semesterModules;
+    if (pinnedModuleIds.length === 0) return base;
+    const pinned = base.filter((m) => pinnedSet.has(m.id));
+    const rest = base.filter((m) => !pinnedSet.has(m.id));
     return [...pinned, ...rest];
-  }, [modules, pinnedModuleIds, pinnedSet]);
+  }, [semesterModules, pinnedModuleIds, pinnedSet]);
 
   const filteredModules = useMemo(() => {
     if (!trimmedQuery) return orderedWithPins;
     return orderedWithPins.filter((m) => {
-      const haystack = [m.code, m.title, m.shortTitle, m.subtitle, ...m.keywords]
+      const abbr = getModuleAbbreviation(m);
+      const haystack = [abbr, m.code, m.title, m.shortTitle, m.subtitle, ...m.keywords]
         .filter(Boolean)
         .join(' ')
         .toLowerCase();
@@ -190,7 +224,6 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
     });
   }, [orderedWithPins, trimmedQuery]);
 
-  // 400ms long-press drag reorder
   const {
     isDragging,
     draggingItem,
@@ -250,13 +283,13 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
     const studentItems: PopoverMenuItem[] = [
       {
         id: 'continue',
-        label: resumeTarget ? 'Continuer où je me suis arrêté' : 'Ouvrir le module',
+        label: resumeTarget ? t.continueStudy : mod.title,
         icon: BookOpen,
         onSelect: () => (resumeTarget ? onOpenLesson(resumeTarget) : onOpenModule(mod.id)),
       },
       {
         id: 'practice',
-        label: 'Voir les exercices',
+        label: t.exercises,
         icon: ClipboardCheck,
         onSelect: () => onPracticeModule(mod.id),
       },
@@ -275,7 +308,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
     if (onDownloadModuleOffline && modLessons.length > 0) {
       studentItems.push({
         id: 'dl-mod',
-        label: `Tout hors ligne (${modLessons.length} · ~${formatBytesCompact(modApproxBytes)})`,
+        label: `Hors ligne (${modLessons.length} · ~${formatBytesCompact(modApproxBytes)})`,
         icon: Download,
         onSelect: () => onDownloadModuleOffline(mod.id),
       });
@@ -292,14 +325,14 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
         },
         {
           id: 'up',
-          label: 'Déplacer vers le haut',
+          label: 'Monter',
           icon: ArrowUp,
           disabled: idx === 0,
           onSelect: () => onMoveModuleByStep(filteredModules, mod.id, 'up'),
         },
         {
           id: 'down',
-          label: 'Déplacer vers le bas',
+          label: 'Descendre',
           icon: ArrowDown,
           disabled: idx === filteredModules.length - 1,
           onSelect: () => onMoveModuleByStep(filteredModules, mod.id, 'down'),
@@ -310,17 +343,13 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
     if ((hasCustomLessons || hasCustomModuleOrder) && studentItems.length < 7) {
       studentItems.push({
         id: 'reset-order',
-        label: hasCustomLessons
-          ? 'Réinitialiser l’ordre des leçons'
-          : 'Réinitialiser l’ordre',
+        label: 'Réinitialiser l’ordre',
         icon: RotateCcw,
         onSelect: () => {
           if (hasCustomLessons) {
             onResetLessonsOrderForModule(mod.id);
-            onNotify?.(`Ordre des leçons réinitialisé pour ${mod.shortTitle || mod.title}.`);
           } else {
             onResetModuleOrder();
-            onNotify?.('Ordre d’origine des modules rétabli.');
           }
         },
       });
@@ -353,101 +382,122 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
 
   if (isLoading && modules.length === 0) {
     return (
-      <div className="space-y-5 mc-animate-in">
-        <div className="flex flex-col gap-2">
-          <div className="mc-skeleton h-8 w-40 rounded-[10px]" />
-          <div className="mc-skeleton h-4 w-52 rounded-[8px]" />
+      <div className="space-y-4 mc-view-enter">
+        <div className="mc-skeleton h-[132px] w-full rounded-[26px]" />
+        <div className="flex gap-2.5">
+          <div className="mc-skeleton h-[46px] flex-1 rounded-[16px]" />
+          <div className="mc-skeleton h-[46px] w-[108px] rounded-[16px]" />
         </div>
-        <div className="mc-card-hero flex items-center gap-3 px-5 py-6">
-          <TriSpinLoader size={22} label="Chargement de vos cours" className="shrink-0 text-[var(--cours)]" />
-          <div className="min-w-0">
-            <p className="text-sm font-semibold text-[var(--ink)]">
-              Chargement de vos modules…
-            </p>
-            <p className="text-xs text-[var(--muted)]">
-              Préparation de vos cours enregistrés.
-            </p>
-          </div>
-        </div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <div className="mc-skeleton h-36 rounded-[20px]" />
-          <div className="mc-skeleton h-36 rounded-[20px]" />
-          <div className="mc-skeleton h-36 rounded-[20px]" />
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="mc-skeleton col-span-2 h-[142px] rounded-[24px]" />
+          <div className="mc-skeleton h-[136px] rounded-[24px]" />
+          <div className="mc-skeleton h-[136px] rounded-[24px]" />
         </div>
       </div>
     );
   }
 
   return (
-    <div data-section="cours" className="space-y-5 mc-animate-in">
-      {/* Clean Top Header: Modules title + icon-only search button */}
-      <header className="flex flex-wrap items-center justify-between gap-3 pt-1">
-        <div className="min-w-0 flex-1">
-          <h1 className="font-editorial text-[29px] sm:text-[34px] font-bold leading-[1.08] text-[var(--ink)]">
-            Modules
-          </h1>
-          <p className="mt-1 text-xs font-medium text-[var(--muted)] tabular-nums">
-            {modules.length} modules · {totalCompleted}/{lessons.length} leçons lues ({overallPercent}%)
-          </p>
+    <div data-section="cours" className="space-y-4 mc-view-enter">
+      {/* 1. Deep Forest Emerald Welcome Banner with Alive Violet Ambient Glows */}
+      <section className="mc-welcome-stage rounded-[26px] px-5 py-5 sm:px-7 sm:py-6">
+        <div className="relative z-10 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div className="min-w-0">
+            <h1 className="font-editorial text-[26px] font-bold leading-tight tracking-tight text-white sm:text-[32px]">
+              {t.welcomePrefix}, {firstName}
+            </h1>
+            <p className="mt-1 text-[13.5px] font-medium text-white/80 sm:text-[14px]">
+              {t.welcomeSubtitle}
+            </p>
+            <p className="mt-2.5 text-[12px] font-medium text-[#BBF7D0] tabular-nums">
+              {t.modulesSummary(modules.length, totalCompleted, lessons.length, overallPercent)}
+            </p>
+          </div>
+
+          {lastLesson && (
+            <button
+              type="button"
+              onClick={() => onOpenLesson(lastLesson)}
+              className="inline-flex min-h-[44px] max-w-full shrink-0 items-center justify-center gap-2 self-start rounded-[14px] border border-white/22 bg-white/12 px-4 text-xs font-semibold text-white backdrop-blur-md transition hover:bg-white/18 active:scale-[0.96] sm:self-auto"
+            >
+              <span className="max-w-[190px] truncate">
+                {t.continueStudy} · {lastLesson.title}
+              </span>
+              <ArrowRight className="h-3.5 w-3.5 shrink-0 rtl:rotate-180" strokeWidth={2.2} />
+            </button>
+          )}
         </div>
+      </section>
 
-        {onSelectSearchTarget && (
-          <GlobalSearchBar
-            modules={modules}
-            lessons={lessons}
-            quizzes={quizzes}
-            questions={questions}
-            lessonQuestionCounts={lessonQuestionCounts}
-            recentItems={recentItems}
-            uid={uid}
-            onSelectTarget={onSelectSearchTarget}
-          />
-        )}
-      </header>
-
-      {/* Fallback search input only if GlobalSearchBar isn't wired */}
-      {!onSelectSearchTarget && (
-        <div className="relative">
+      {/* 2. Search Bar + S1 / S2 Semester Switcher */}
+      <div className="flex items-center gap-2.5">
+        <div className="relative min-w-0 flex-1">
           <Search
             className="pointer-events-none absolute top-1/2 start-3.5 h-4 w-4 -translate-y-1/2 text-[var(--muted)]"
-            strokeWidth={1.8}
+            strokeWidth={1.9}
             aria-hidden="true"
           />
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Chercher un module…"
-            aria-label="Chercher un module"
-            className="min-h-[46px] w-full rounded-[14px] border border-[var(--outline)] bg-[var(--surface)] pe-10 ps-10 text-sm text-[var(--ink)] placeholder:text-[var(--muted)] outline-none transition-colors focus:border-[var(--accent)]"
+            placeholder={t.searchModulesPlaceholder}
+            aria-label={t.searchModulesPlaceholder}
+            className="h-[46px] w-full rounded-[16px] border border-[var(--outline)] bg-[var(--surface)] pe-9 ps-10 text-[14px] font-medium text-[var(--ink)] placeholder:text-[var(--subtle)] outline-none transition focus:border-[var(--primary)] focus:ring-2 focus:ring-[var(--primary)]/15"
           />
           {query && (
             <button
               type="button"
               onClick={() => setQuery('')}
-              aria-label="Effacer la recherche"
-              className="absolute top-1/2 end-2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--surface-variant)] hover:text-[var(--ink)]"
+              aria-label={t.close}
+              className="absolute top-1/2 end-1.5 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-[var(--muted)] hover:bg-[var(--surface-variant)]"
             >
-              <X className="h-4 w-4" strokeWidth={1.8} />
+              <X className="h-3.5 w-3.5" strokeWidth={2} />
             </button>
           )}
         </div>
-      )}
 
-      {/* Active Module Offline Batch Download Progress (only visible while active/failed) */}
+        {/* Interactive S1 / S2 Segmented Control */}
+        <div
+          role="group"
+          aria-label="Semester"
+          className="inline-flex h-[46px] shrink-0 items-center rounded-[16px] border border-[var(--outline)] bg-[var(--surface)] p-1"
+        >
+          {(['S1', 'S2'] as const).map((sem) => {
+            const active = semester === sem;
+            return (
+              <button
+                key={sem}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setSemester(sem)}
+                className={`flex h-full min-w-[48px] items-center justify-center rounded-[12px] px-3 font-condensed text-[15px] font-bold tracking-wide transition-all duration-200 active:scale-95 ${
+                  active
+                    ? 'bg-gradient-to-br from-[#0B4D25] to-[#15803D] text-white shadow-sm'
+                    : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                }`}
+              >
+                {sem}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Active Module Offline Batch Download Progress */}
       {moduleDownloadState && (
         <div className="mc-card flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs">
           <div className="min-w-0 flex-1">
             <p className="font-semibold text-[var(--ink)] tabular-nums">
               {moduleDownloadState.running
-                ? `Téléchargement hors ligne : ${moduleDownloadState.done}/${moduleDownloadState.total}`
+                ? `${moduleDownloadState.done}/${moduleDownloadState.total}`
                 : moduleDownloadState.failed > 0
-                ? `${moduleDownloadState.failed} cours non téléchargé(s) — réessayer`
-                : `Module prêt hors ligne (${moduleDownloadState.done}/${moduleDownloadState.total})`}
+                ? `${moduleDownloadState.failed} err`
+                : `${moduleDownloadState.done}/${moduleDownloadState.total} OK`}
             </p>
             <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-variant)]">
               <div
-                className="h-full rounded-full bg-[var(--cours)] transition-all duration-200"
+                className="h-full rounded-full bg-[var(--primary)] transition-all duration-200"
                 style={{
                   width: `${
                     moduleDownloadState.total > 0
@@ -464,15 +514,15 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
               onClick={onCancelModuleDownload}
               className="mc-btn-secondary min-h-[36px] px-3 text-xs"
             >
-              Annuler
+              {t.close}
             </button>
           ) : moduleDownloadState.failed > 0 && onDownloadModuleOffline ? (
             <button
               type="button"
               onClick={() => onDownloadModuleOffline(moduleDownloadState.moduleId)}
-              className="mc-btn-secondary min-h-[36px] px-3 text-xs text-[var(--cours)]"
+              className="mc-btn-secondary min-h-[36px] px-3 text-xs text-[var(--primary)]"
             >
-              Réessayer
+              {t.sync}
             </button>
           ) : null}
         </div>
@@ -480,56 +530,76 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
 
       {/* Discreet one-time gesture tip */}
       {!reorderHintSeen && !filterActive && filteredModules.length > 1 && (
-        <div className="flex items-center justify-between gap-2 text-xs text-[var(--muted)]">
-          <span>Astuce : appui long sur un module pour changer l’ordre.</span>
+        <div className="flex items-center justify-between gap-2 px-1 text-[11.5px] text-[var(--muted)]">
+          <span>Astuce : appui long sur un module pour le déplacer.</span>
           <button
             type="button"
             onClick={onDismissReorderHint}
-            aria-label="Fermer l’astuce"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg hover:bg-[var(--surface-variant)]"
+            aria-label={t.close}
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full hover:bg-[var(--surface-variant)]"
           >
             <X className="h-3.5 w-3.5" strokeWidth={1.8} />
           </button>
         </div>
       )}
 
-      {/* Modules Only — Harmonized Colored-Framed Cards */}
+      {/* 3. Bento Creative Module Grid */}
       {filteredModules.length === 0 ? (
-        <div className="mc-card p-8 text-center sm:p-10">
-          <BookOpen className="mx-auto h-7 w-7 text-[var(--muted)]" strokeWidth={1.6} />
-          <p className="mt-3 text-base font-semibold text-[var(--ink)]">
-            {modules.length === 0
-              ? 'Aucun module disponible pour le moment.'
-              : 'Aucun module trouvé'}
+        <div className="mc-card flex flex-col items-center justify-center p-8 text-center sm:p-10">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--violet-soft)] text-[var(--violet)]">
+            <BookOpen className="h-6 w-6" strokeWidth={1.7} />
+          </div>
+          <p className="mt-3 text-base font-bold text-[var(--ink)]">
+            {semester === 'S2' && semesterModules.length === 0
+              ? t.noS2Title
+              : modules.length === 0
+              ? t.noModulesTitle
+              : t.noModulesSearch}
           </p>
-          <p className="mt-1 text-sm text-[var(--muted)]">
-            {modules.length === 0
-              ? isOnline
-                ? 'Connectez-vous à Internet, puis touchez Synchroniser.'
-                : 'Vous êtes hors ligne et aucun cours n’est encore enregistré.'
-              : 'Essayez avec un autre mot-clé.'}
+          <p className="mt-1 max-w-xs text-xs text-[var(--muted)]">
+            {semester === 'S2' && semesterModules.length === 0
+              ? t.noS2Desc
+              : !isOnline && modules.length === 0
+              ? 'Offline'
+              : ''}
           </p>
-          {modules.length === 0 && onRefreshData && (
+          {semester === 'S2' && semesterModules.length === 0 ? (
             <button
               type="button"
-              onClick={() => void onRefreshData()}
+              onClick={() => setSemester('S1')}
               className="mc-btn-primary mt-4 min-h-[44px] text-sm"
             >
-              Synchroniser
+              {t.backToS1}
             </button>
+          ) : (
+            modules.length === 0 &&
+            onRefreshData && (
+              <button
+                type="button"
+                onClick={() => void onRefreshData()}
+                className="mc-btn-primary mt-4 min-h-[44px] text-sm"
+              >
+                {t.sync}
+              </button>
+            )
           )}
         </div>
       ) : (
-        <section aria-label="Liste des modules">
-          <div className="grid grid-cols-2 gap-3 sm:gap-3.5 lg:grid-cols-3">
+        <section aria-label={t.navCours}>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-3.5 lg:grid-cols-4">
             {filteredModules.map((mod, idx) => {
               const counts = lessonCounts.get(mod.id) || { total: 0, done: 0 };
               const pct = counts.total > 0 ? Math.round((counts.done / counts.total) * 100) : 0;
               const isModuleComplete = counts.total > 0 && counts.done === counts.total;
               const animateMilestone = justCompletedModuleId === mod.id;
               const dragProps = getItemProps(mod.id, idx);
-              const chapterNum = String(idx + 1).padStart(2, '0');
               const tone = getModuleTone(mod.artworkKey, mod.code, mod.title);
+              const abbr = getModuleAbbreviation(mod);
+              const isPinned = pinnedSet.has(mod.id);
+              const spanClass = filterActive
+                ? 'col-span-1 sm:col-span-1 lg:col-span-1'
+                : getBentoSpanClass(idx, filteredModules.length, isPinned);
+              const isWide = spanClass.includes('col-span-2');
 
               return (
                 <div
@@ -539,99 +609,126 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                   onContextMenu={dragProps.onContextMenu}
                   style={{
                     ...dragProps.style,
-                    borderColor: dragProps.isDraggedItem ? tone.accent : tone.border,
                     backgroundColor: dragProps.isDraggedItem ? tone.soft : undefined,
                   }}
-                  className={
+                  className={`${spanClass} ${
                     dragProps.isDraggedItem
-                      ? 'flex min-h-[156px] items-center justify-center rounded-[22px] border-2 border-dashed'
-                      : 'group relative flex flex-col justify-between overflow-hidden rounded-[22px] border-[1.5px] bg-[var(--surface)]/95 p-3.5 sm:p-4 backdrop-blur-sm select-none transition-transform duration-150 active:scale-[0.985]'
-                  }
+                      ? 'flex min-h-[144px] items-center justify-center rounded-[24px] border-2 border-dashed border-[var(--primary)]/40'
+                      : 'group relative flex flex-col justify-between overflow-hidden rounded-[24px] border border-[var(--outline)] bg-[var(--surface)] p-4 select-none transition-all duration-200 hover:shadow-[0_12px_28px_-14px_rgba(11,31,20,0.16)] active:scale-[0.975]'
+                  }`}
                 >
                   {!dragProps.isDraggedItem && (
                     <>
-                      {/* Subtle harmonious colored wash */}
+                      {/* Soft color-coded ambient wash (subtle differentiation without heavy thick borders) */}
                       <div
                         aria-hidden="true"
-                        style={{ backgroundColor: tone.tint }}
+                        style={{
+                          background: `radial-gradient(circle at 92% 10%, ${tone.soft} 0%, transparent 62%), linear-gradient(180deg, ${tone.tint} 0%, transparent 55%)`,
+                        }}
                         className="pointer-events-none absolute inset-0"
                       />
 
-                      <div className="relative">
-                        <div className="flex items-start justify-between gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (shouldSuppressClick()) return;
-                              onOpenModule(mod.id);
-                            }}
-                            className="flex min-w-0 flex-1 items-center gap-2 text-start"
-                          >
-                            <ModuleArtwork
-                              artworkKey={mod.artworkKey}
-                              code={mod.code}
-                              title={mod.title}
-                              size="md"
-                            />
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-1">
-                                <span
-                                  style={{ color: tone.accent }}
-                                  className="font-condensed text-[14px] font-extrabold leading-none tabular-nums"
-                                >
-                                  {chapterNum}
-                                </span>
-                                {pinnedSet.has(mod.id) && (
-                                  <Pin
-                                    className="h-3 w-3 shrink-0 text-[var(--gold)]"
-                                    strokeWidth={2}
-                                    aria-label="Épinglé"
-                                  />
-                                )}
-                              </div>
-                              {mod.code && (
-                                <p className="mt-0.5 truncate font-mono-num text-[10px] font-bold text-[var(--muted)] uppercase">
-                                  {mod.code}
-                                </p>
-                              )}
-                            </div>
-                          </button>
-
-                          <div data-no-drag="true" className="shrink-0">
-                            <ActionPopoverMenu
-                              menuId={`mod_${mod.id}`}
-                              ariaLabel={`Actions pour ${mod.title}`}
-                              items={buildModuleMenuItems(mod, idx)}
-                            />
-                          </div>
-                        </div>
-
+                      <div className="relative flex items-start justify-between gap-2">
                         <button
                           type="button"
                           onClick={() => {
                             if (shouldSuppressClick()) return;
                             onOpenModule(mod.id);
                           }}
-                          className="mt-3 block w-full text-start"
+                          className="flex min-w-0 flex-1 items-center gap-3 text-start"
                         >
-                          <h2 className="line-clamp-2 min-h-[38px] text-[14.5px] font-bold leading-snug text-[var(--ink)] transition-colors group-hover:text-[var(--primary)] sm:min-h-[42px] sm:text-[15.5px]">
-                            {mod.title}
-                          </h2>
-                          <p className="mt-1 truncate text-[11.5px] font-medium text-[var(--muted)] tabular-nums">
-                            {counts.total} cours
-                            {isModuleComplete ? (
-                              <span className="ms-1.5 inline-flex items-center gap-0.5 font-semibold text-[var(--success)]">
-                                · <MilestoneFlagIcon size={11} animate={animateMilestone} /> Terminé
-                              </span>
-                            ) : pct > 0 ? (
-                              ` · ${pct}%`
-                            ) : null}
-                          </p>
+                          <ModuleArtwork
+                            artworkKey={mod.artworkKey}
+                            code={mod.code}
+                            title={mod.title}
+                            size={isWide ? 'md' : 'sm'}
+                          />
+                          {isWide && (
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  style={{ color: tone.accent }}
+                                  className="font-condensed text-[24px] font-extrabold leading-none tracking-tight"
+                                >
+                                  {abbr}
+                                </span>
+                                {isPinned && (
+                                  <Pin
+                                    className="h-3.5 w-3.5 shrink-0 text-[var(--gold)]"
+                                    strokeWidth={2.2}
+                                  />
+                                )}
+                              </div>
+                              <p className="mt-1 truncate text-[12.5px] font-medium text-[var(--muted)]">
+                                {mod.title}
+                              </p>
+                            </div>
+                          )}
                         </button>
+
+                        <div data-no-drag="true" className="-me-1.5 -mt-1.5 shrink-0">
+                          <ActionPopoverMenu
+                            menuId={`mod_${mod.id}`}
+                            ariaLabel={`Actions ${abbr}`}
+                            items={buildModuleMenuItems(mod, idx)}
+                            buttonClassName="h-9 w-9 rounded-full"
+                          />
+                        </div>
                       </div>
 
-                      <div className="relative mt-3">
-                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-variant)]">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (shouldSuppressClick()) return;
+                          onOpenModule(mod.id);
+                        }}
+                        className="relative mt-4 block w-full text-start"
+                      >
+                        {!isWide && (
+                          <>
+                            <div className="flex items-center gap-1.5">
+                              <h2
+                                style={{ color: tone.accent }}
+                                className="font-condensed text-[22px] font-extrabold leading-none tracking-tight"
+                              >
+                                {abbr}
+                              </h2>
+                              {isPinned && (
+                                <Pin
+                                  className="h-3 w-3 shrink-0 text-[var(--gold)]"
+                                  strokeWidth={2.2}
+                                />
+                              )}
+                            </div>
+                            <p className="mt-1 truncate text-[11.5px] font-medium text-[var(--muted)]">
+                              {mod.title}
+                            </p>
+                          </>
+                        )}
+
+                        <div
+                          className={`flex items-center justify-between gap-2 text-[11.5px] font-medium text-[var(--subtle)] tabular-nums ${
+                            isWide ? 'mt-0' : 'mt-3'
+                          }`}
+                        >
+                          <span>
+                            {t.coursesCount(counts.total)}
+                            {isModuleComplete && (
+                              <span className="ms-1.5 inline-flex items-center gap-0.5 font-semibold text-[var(--success)]">
+                                · <MilestoneFlagIcon size={11} animate={animateMilestone} />{' '}
+                                {t.completedLabel}
+                              </span>
+                            )}
+                          </span>
+                          <span
+                            style={{ color: isModuleComplete ? 'var(--success)' : tone.accent }}
+                            className="font-mono-num text-[11px] font-bold"
+                          >
+                            {pct}%
+                          </span>
+                        </div>
+
+                        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-variant)]">
                           <div
                             className="h-full rounded-full transition-all duration-300"
                             style={{
@@ -640,7 +737,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                             }}
                           />
                         </div>
-                      </div>
+                      </button>
                     </>
                   )}
                 </div>
@@ -658,7 +755,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
         createPortal(
           <div
             style={floatingOverlayStyle}
-            className="elevation-2 flex items-center gap-3.5 rounded-[22px] p-3.5 pe-12"
+            className="liquid-glass-modal flex items-center gap-3 rounded-[24px] p-3.5 pe-8"
           >
             <ModuleArtwork
               artworkKey={draggingItem.artworkKey}
@@ -667,10 +764,10 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
               size="md"
             />
             <div className="min-w-0 flex-1">
-              <p className="font-mono-num text-[11.5px] font-bold text-[var(--primary)]">
-                {draggingItem.code}
+              <p className="font-condensed text-[20px] font-extrabold leading-none text-[var(--primary)]">
+                {getModuleAbbreviation(draggingItem)}
               </p>
-              <p className="mt-0.5 truncate font-display text-[15px] font-bold text-[var(--ink)]">
+              <p className="mt-0.5 truncate text-[12px] font-medium text-[var(--muted)]">
                 {draggingItem.title}
               </p>
             </div>
@@ -678,7 +775,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
           document.body
         )}
 
-      {/* Admin-Only Rename & Destructive Confirmation Modals */}
+      {/* Admin-Only Rename & Delete Modals */}
       {isAdmin && (
         <>
           <RenameDialog
@@ -699,11 +796,11 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
               moduleToDelete
                 ? `sera supprimé définitivement (${
                     lessonCounts.get(moduleToDelete.id)?.total || 0
-                  } cours liés ne seront plus regroupés sous ce module).`
+                  } cours liés).`
                 : ''
             }
             safeLabel="Annuler"
-            confirmLabel="Supprimer le module"
+            confirmLabel="Supprimer"
             intent="destructive"
             busy={adminBusy}
             onCancel={() => setModuleToDelete(null)}

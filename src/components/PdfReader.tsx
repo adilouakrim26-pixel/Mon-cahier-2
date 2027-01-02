@@ -342,8 +342,32 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
     [controlledFullscreen, onFullscreenChange]
   );
 
-  // Android / Phone hardware Back button cleanly exits Focus Mode FIRST
-  useBackHandler(fullscreen, 'pdf_focus', () => setFullscreen(false));
+  const [exitNudge, setExitNudge] = useState(false);
+
+  // Lock accidental back navigation while fullscreen is active; nudge the Liquid Glass X button instead
+  useEffect(() => {
+    if (!fullscreen || typeof window === 'undefined') return;
+    const guardState = { __mcFullscreenLock: true };
+    try {
+      window.history.pushState(guardState, '');
+    } catch {
+      // ignore
+    }
+    const onPopState = () => {
+      try {
+        window.history.pushState(guardState, '');
+      } catch {
+        // ignore
+      }
+      setExitNudge(false);
+      window.requestAnimationFrame(() => setExitNudge(true));
+      window.setTimeout(() => setExitNudge(false), 620);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+    };
+  }, [fullscreen]);
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const visibilityMapRef = useRef<Map<number, number>>(new Map());
@@ -684,16 +708,17 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
         aria-modal="true"
         aria-label={`Mode Focus — ${title}`}
       >
-        {/* Single Floating Exit Focus Button ONLY */}
+        {/* Floating Liquid Glass X Exit Button ONLY */}
         <button
           type="button"
           onClick={() => setFullscreen(false)}
-          aria-label="Fermer le mode Focus"
-          style={{ top: 'max(12px, env(safe-area-inset-top))' }}
-          className="fixed right-3 z-30 inline-flex h-10 items-center gap-1.5 rounded-full border border-white/15 bg-[#171E1A]/90 px-3.5 text-xs font-semibold text-[#EEF3EF] shadow-lg backdrop-blur-md transition active:scale-95"
+          aria-label="Fermer le mode plein écran"
+          style={{ top: 'max(14px, env(safe-area-inset-top))' }}
+          className={`liquid-glass-exit-dark fixed end-3.5 z-30 flex h-11 w-11 items-center justify-center rounded-full ${
+            exitNudge ? 'mc-exit-nudge' : ''
+          }`}
         >
-          <X className="h-4 w-4" strokeWidth={1.8} />
-          <span>Fermer</span>
+          <X className="h-5 w-5" strokeWidth={2.2} />
         </button>
 
         {mode === 'canvas' ? (

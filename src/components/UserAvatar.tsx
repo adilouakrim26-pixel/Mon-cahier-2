@@ -4,6 +4,7 @@ import type { AvatarPresetId } from '../lib/avatars';
 interface UserAvatarProps {
   avatarId?: AvatarPresetId | string;
   photoURL?: string | null;
+  customPhotoUrl?: string | null;
   displayName?: string | null;
   initials?: string | null;
   sizeClass?: string;
@@ -13,16 +14,16 @@ interface UserAvatarProps {
 
 /**
  * Resilient student avatar:
+ * - Shows custom gallery-uploaded photo when available (highest priority).
  * - Shows Google photo when avatarId is 'auto' and photoURL loads cleanly.
- * - For anyone who hasn't changed their profile and has no photo (or picks 'scholar'),
- *   renders a bespoke emerald & antique-gold academic student avatar SVG instead of an empty fallback.
- * - Supports curated medical/study presets plus clean initials badge.
+ * - Otherwise renders a bespoke emerald & antique-gold academic student avatar SVG or initials badge.
  */
 export const UserAvatar: React.FC<UserAvatarProps> = ({
   avatarId = 'auto',
   photoURL,
+  customPhotoUrl,
   displayName,
-  initials = 'MC',
+  initials = 'F',
   sizeClass = 'h-9 w-9',
   roundedClass = 'rounded-xl',
   className = '',
@@ -31,12 +32,23 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
 
   useEffect(() => {
     setImgFailed(false);
-  }, [photoURL, avatarId]);
+  }, [photoURL, customPhotoUrl, avatarId]);
 
   const effectivePreset: Exclude<AvatarPresetId, 'auto'> =
     avatarId === 'auto' || !avatarId
       ? 'scholar'
       : (avatarId as Exclude<AvatarPresetId, 'auto'>);
+
+  if (customPhotoUrl && !imgFailed && customPhotoUrl.startsWith('data:image/')) {
+    return (
+      <img
+        src={customPhotoUrl}
+        alt={displayName || 'Profil'}
+        onError={() => setImgFailed(true)}
+        className={`${sizeClass} ${roundedClass} shrink-0 border border-[var(--outline)] object-cover shadow-sm ${className}`}
+      />
+    );
+  }
 
   const canShowGooglePhoto = Boolean(photoURL) && !imgFailed && avatarId === 'auto';
 

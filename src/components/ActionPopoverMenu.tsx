@@ -242,7 +242,7 @@ export const ActionPopoverMenu: React.FC<ActionPopoverMenuProps> = ({
               maxHeight: `${coords.maxHeight}px`,
               transformOrigin: `${coords.originY} ${coords.originX}`,
             }}
-            className="elevation-2 z-[110] overflow-y-auto overscroll-contain rounded-[18px] p-1.5 text-[var(--ink)] mc-animate-in"
+            className="liquid-glass-modal z-[110] overflow-y-auto overscroll-contain rounded-[20px] p-1.5 text-[var(--ink)] mc-menu-spring"
           >
             {items.map((item) => {
               const Icon = item.icon;
