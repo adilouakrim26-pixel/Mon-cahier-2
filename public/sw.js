@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fermli-shell-v4';
+const CACHE_NAME = 'fermli-shell-v5';
 const FONT_CACHE = 'mon-cahier-fonts-v1';
 const APP_SHELL = [
   '/',
@@ -54,6 +54,7 @@ self.addEventListener('fetch', (event) => {
     url.hostname.includes('googleapis.com') ||
     url.hostname.includes('firebaseapp.com') ||
     url.hostname.includes('google.com') ||
+    url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/__/') ||
     url.pathname.startsWith('/src/') ||
     url.pathname.startsWith('/node_modules/') ||
@@ -98,28 +99,40 @@ self.addEventListener('fetch', (event) => {
   // Never intercept other gstatic assets (e.g. Auth scripts)
   if (url.hostname.includes('gstatic.com')) return;
 
-  // Navigation requests: fast network race with cached app shell fallback (max 2.5s wait)
+  // Navigation requests: fast network race with cached app shell fallback (max 4s wait)
   if (request.mode === 'navigate') {
     event.respondWith(
       new Promise((resolve) => {
         let settled = false;
-        const finishWithCache = () => {
+        const finishWithCache = (rawResponse) => {
           if (settled) return;
           settled = true;
           caches
             .match('/index.html')
             .then((res) => res || caches.match('/'))
-            .then((fallback) => resolve(fallback || Response.error()));
+            .then((fallback) => resolve(fallback || rawResponse || Response.error()));
         };
 
-        const timer = setTimeout(finishWithCache, 2500);
+        const timer = setTimeout(() => finishWithCache(null), 4000);
 
         fetch(request)
-          .then((response) => {
+          .then(async (response) => {
             clearTimeout(timer);
-            if (response && response.ok && url.origin === self.location.origin) {
-              const copy = response.clone();
-              caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', copy));
+            if (!response || !response.ok) {
+              finishWithCache(response);
+              return;
+            }
+            if (url.origin === self.location.origin) {
+              const probeCopy = response.clone();
+              const cacheCopy = response.clone();
+              probeCopy
+                .text()
+                .then((html) => {
+                  if (!html.includes('/@vite/client')) {
+                    return caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', cacheCopy));
+                  }
+                })
+                .catch(() => {});
             }
             if (!settled) {
               settled = true;
@@ -128,7 +141,7 @@ self.addEventListener('fetch', (event) => {
           })
           .catch(() => {
             clearTimeout(timer);
-            finishWithCache();
+            finishWithCache(null);
           });
       })
     );

@@ -494,6 +494,13 @@ Produis maintenant ${count} nouveaux QCU distincts et rigoureux pour ce cours.`;
         });
         return;
       }
+      if (status === 404 || /404|not_found/i.test(rawMsg)) {
+        console.error('Gemini model 404 error:', rawMsg);
+        res.status(502).json({
+          error: 'Modèle IA temporairement indisponible. Réessayez dans un instant.',
+        });
+        return;
+      }
       if (status === 401 || status === 403 || /api key not valid|invalid api key/i.test(rawMsg)) {
         res.status(403).json({
           error: 'Clé Gemini invalide ou non autorisée côté serveur.',
@@ -508,6 +515,18 @@ Produis maintenant ${count} nouveaux QCU distincts et rigoureux pour ce cours.`;
     }
   });
 
+  app.get('/favicon.ico', (_req: Request, res: Response) => {
+    const publicIcon = path.resolve(__dirname, 'public', 'pwa-192x192.png');
+    const distIcon = path.resolve(__dirname, 'dist', 'pwa-192x192.png');
+    const target = fs.existsSync(publicIcon) ? publicIcon : distIcon;
+    if (fs.existsSync(target)) {
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.sendFile(target);
+      return;
+    }
+    res.status(204).end();
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -517,8 +536,28 @@ Produis maintenant ${count} nouveaux QCU distincts et rigoureux pour ce cours.`;
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, 'dist');
-    app.use(express.static(distPath));
+    app.use(
+      '/assets',
+      express.static(path.join(distPath, 'assets'), {
+        maxAge: '365d',
+        immutable: true,
+      })
+    );
+    app.use(
+      express.static(distPath, {
+        setHeaders(res, filePath) {
+          if (
+            filePath.endsWith('index.html') ||
+            filePath.endsWith('sw.js') ||
+            filePath.endsWith('manifest.webmanifest')
+          ) {
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+          }
+        },
+      })
+    );
     app.get(/^(?!\/api(?:\/|$)).*/, (_req, res) => {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
