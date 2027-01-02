@@ -28,6 +28,73 @@ function normalize(artworkKey = '', code = '', title = ''): string {
     .replace(/[\u0300-\u036f]/g, '');
 }
 
+type ModuleToneToken =
+  | 'anat'
+  | 'psycho'
+  | 'mtu'
+  | 'sp'
+  | 'semio'
+  | 'bio'
+  | 'pharm'
+  | 'socio'
+  | 'intro';
+
+const MODULE_PRINT_PALETTE: Record<
+  ModuleToneToken,
+  { accent: string; deep: string; soft: string }
+> = {
+  anat: { accent: '#9F1239', deep: '#6E0D28', soft: 'rgba(159, 18, 57, 0.12)' },
+  intro: { accent: '#166534', deep: '#0E4222', soft: 'rgba(22, 101, 52, 0.12)' },
+  mtu: { accent: '#9A5B13', deep: '#663B0A', soft: 'rgba(154, 91, 19, 0.12)' },
+  psycho: { accent: '#5E3A87', deep: '#3D2459', soft: 'rgba(94, 58, 135, 0.12)' },
+  sp: { accent: '#1A635D', deep: '#10403C', soft: 'rgba(26, 99, 93, 0.12)' },
+  bio: { accent: '#7D2F5F', deep: '#521E3E', soft: 'rgba(125, 47, 95, 0.12)' },
+  semio: { accent: '#2A6949', deep: '#19442E', soft: 'rgba(42, 105, 73, 0.12)' },
+  pharm: { accent: '#526A1E', deep: '#364613', soft: 'rgba(82, 106, 30, 0.12)' },
+  socio: { accent: '#7E4F22', deep: '#533213', soft: 'rgba(126, 79, 34, 0.12)' },
+};
+
+function getModuleToneToken(artworkKey = '', code = '', title = ''): ModuleToneToken {
+  const key = normalize(artworkKey, code, title);
+
+  if (key.includes('anat') || key.includes('cardio') || key.includes('urg') || key.includes('reanim') || key.includes('hemato') || key.includes('sang')) {
+    return 'anat';
+  }
+  if (key.includes('psych') || key.includes('neuro') || key.includes('comm')) {
+    return 'psycho';
+  }
+  if (key.includes('methodo') || key.includes('mtu') || key.includes('travail universitaire')) {
+    return 'mtu';
+  }
+  if (key.includes('epidemio') || key.includes('sante publique') || key.includes('hyg') || key.includes('prevent')) {
+    return 'sp';
+  }
+  if (key.includes('semio') || key.includes('clin')) {
+    return 'semio';
+  }
+  if (key.includes('biolog') || key.includes('genet') || key.includes('embryo') || key.includes('micro') || key.includes('parasit') || key.includes('immuno')) {
+    return 'bio';
+  }
+  if (key.includes('pharm') || key.includes('chim') || key.includes('tox') || key.includes('bioch')) {
+    return 'pharm';
+  }
+  if (key.includes('socio') || key.includes('ethiq') || key.includes('droit')) {
+    return 'socio';
+  }
+  return 'intro';
+}
+
+/**
+ * Returns concrete hex/rgba colors (safe for HTML5 Canvas 2D / CanvasGradient / PDF export).
+ */
+export function getModulePrintColors(
+  artworkKey = '',
+  code = '',
+  title = ''
+): { accent: string; deep: string; soft: string } {
+  return MODULE_PRINT_PALETTE[getModuleToneToken(artworkKey, code, title)];
+}
+
 /**
  * Mature clinical-editorial domain palette (ZERO blue, distinct yet cohesive).
  * Uses CSS custom properties from src/index.css so light and dark modes switch
@@ -35,52 +102,22 @@ function normalize(artworkKey = '', code = '', title = ''): string {
  * brightness so every line and border stays crisp and effortless to read.
  */
 export function getModuleTone(artworkKey = '', code = '', title = ''): ModuleTone {
-  const key = normalize(artworkKey, code, title);
-
-  const buildTone = (token: string): ModuleTone => {
-    const accent = `var(--mod-${token}-accent)`;
-    const deep = `var(--mod-${token}-deep)`;
-    const rgb = `var(--mod-${token}-rgb)`;
-    return {
-      accent,
-      deep,
-      soft: `rgba(${rgb}, var(--mod-soft-alpha))`,
-      border: `rgba(${rgb}, var(--mod-border-alpha))`,
-      subtleBorder: `rgba(${rgb}, 0.22)`,
-      tint: `rgba(${rgb}, var(--mod-tint-alpha))`,
-      cardBg: `linear-gradient(145deg, color-mix(in srgb, ${accent} var(--mod-card-mix-a), var(--mod-card-base)) 0%, color-mix(in srgb, ${accent} var(--mod-card-mix-b), var(--mod-card-base)) 100%)`,
-      badgeBg: `linear-gradient(145deg, var(--mod-badge-base) 0%, color-mix(in srgb, ${accent} var(--mod-badge-mix), var(--mod-badge-base)) 100%)`,
-      shadow: `0 8px 22px -14px rgba(${rgb}, var(--mod-shadow-alpha))`,
-      shadowStrong: `0 10px 26px -12px rgba(${rgb}, calc(var(--mod-shadow-alpha) * 1.45))`,
-    };
+  const token = getModuleToneToken(artworkKey, code, title);
+  const accent = `var(--mod-${token}-accent)`;
+  const deep = `var(--mod-${token}-deep)`;
+  const rgb = `var(--mod-${token}-rgb)`;
+  return {
+    accent,
+    deep,
+    soft: `rgba(${rgb}, var(--mod-soft-alpha))`,
+    border: `rgba(${rgb}, var(--mod-border-alpha))`,
+    subtleBorder: `rgba(${rgb}, 0.22)`,
+    tint: `rgba(${rgb}, var(--mod-tint-alpha))`,
+    cardBg: `linear-gradient(145deg, color-mix(in srgb, ${accent} var(--mod-card-mix-a), var(--mod-card-base)) 0%, color-mix(in srgb, ${accent} var(--mod-card-mix-b), var(--mod-card-base)) 100%)`,
+    badgeBg: `linear-gradient(145deg, var(--mod-badge-base) 0%, color-mix(in srgb, ${accent} var(--mod-badge-mix), var(--mod-badge-base)) 100%)`,
+    shadow: `0 8px 22px -14px rgba(${rgb}, var(--mod-shadow-alpha))`,
+    shadowStrong: `0 10px 26px -12px rgba(${rgb}, calc(var(--mod-shadow-alpha) * 1.45))`,
   };
-
-  if (key.includes('anat') || key.includes('cardio') || key.includes('urg') || key.includes('reanim') || key.includes('hemato') || key.includes('sang')) {
-    return buildTone('anat');
-  }
-  if (key.includes('psych') || key.includes('neuro') || key.includes('comm')) {
-    return buildTone('psycho');
-  }
-  if (key.includes('methodo') || key.includes('mtu') || key.includes('travail universitaire')) {
-    return buildTone('mtu');
-  }
-  if (key.includes('epidemio') || key.includes('sante publique') || key.includes('hyg') || key.includes('prevent')) {
-    return buildTone('sp');
-  }
-  if (key.includes('semio') || key.includes('clin')) {
-    return buildTone('semio');
-  }
-  if (key.includes('biolog') || key.includes('genet') || key.includes('embryo') || key.includes('micro') || key.includes('parasit') || key.includes('immuno')) {
-    return buildTone('bio');
-  }
-  if (key.includes('pharm') || key.includes('chim') || key.includes('tox') || key.includes('bioch')) {
-    return buildTone('pharm');
-  }
-  if (key.includes('socio') || key.includes('ethiq') || key.includes('droit')) {
-    return buildTone('socio');
-  }
-  // Introduction aux sciences infirmières / soins infirmiers & default
-  return buildTone('intro');
 }
 
 const PLATE = 'var(--mod-icon-plate)';

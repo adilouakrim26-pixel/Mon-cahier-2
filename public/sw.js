@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fermli-shell-v3';
+const CACHE_NAME = 'fermli-shell-v4';
 const FONT_CACHE = 'mon-cahier-fonts-v1';
 const APP_SHELL = [
   '/',
@@ -46,7 +46,7 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
 
-  // Never intercept Firebase, Firestore, Google Auth, or API calls
+  // Never intercept Firebase, Firestore, Google Auth, API calls, or Vite dev source modules
   if (
     url.hostname.includes('firestore.googleapis.com') ||
     url.hostname.includes('identitytoolkit.googleapis.com') ||
@@ -54,7 +54,10 @@ self.addEventListener('fetch', (event) => {
     url.hostname.includes('googleapis.com') ||
     url.hostname.includes('firebaseapp.com') ||
     url.hostname.includes('google.com') ||
-    url.pathname.startsWith('/__/')
+    url.pathname.startsWith('/__/') ||
+    url.pathname.startsWith('/src/') ||
+    url.pathname.startsWith('/node_modules/') ||
+    url.pathname.startsWith('/@')
   ) {
     // Allow Google Fonts CSS to be cached safely for instant offline typography
     if (url.hostname === 'fonts.googleapis.com') {

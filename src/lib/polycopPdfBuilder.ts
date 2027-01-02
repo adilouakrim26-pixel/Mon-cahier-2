@@ -5,7 +5,7 @@ import type { CourseModule, Lesson } from '../types';
 import { lessonMatchesModule } from './firestoreData';
 import { loadLessonPdfBytes } from './pdfChunks';
 import { buildSmartLessonDisplayMap, sortLessonsIntelligently } from './moduleMeta';
-import { getModuleTone } from '../components/ModuleArtwork';
+import { getModulePrintColors } from '../components/ModuleArtwork';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerSrc;
 
@@ -55,20 +55,29 @@ function wrapCanvasText(
   text: string,
   maxWidth: number
 ): string[] {
-  const words = text.trim().split(/\s+/).filter(Boolean);
+  const paragraphs = text.replace(/\r\n/g, '\n').split('\n');
   const lines: string[] = [];
-  let line = '';
-  for (const w of words) {
-    const test = line ? `${line} ${w}` : w;
-    if (ctx.measureText(test).width > maxWidth && line) {
-      lines.push(line);
-      line = w;
-    } else {
-      line = test;
+  for (const para of paragraphs) {
+    const words = para.trim().split(/\s+/).filter(Boolean);
+    if (words.length === 0) continue;
+    let line = '';
+    for (const w of words) {
+      const test = line ? `${line} ${w}` : w;
+      if (ctx.measureText(test).width > maxWidth && line) {
+        lines.push(line);
+        line = w;
+      } else {
+        line = test;
+      }
     }
+    if (line) lines.push(line);
   }
-  if (line) lines.push(line);
   return lines;
+}
+
+function safeCanvasColor(color: string | undefined, fallback: string): string {
+  if (!color || color.includes('var(')) return fallback;
+  return color;
 }
 
 function canvasToPngBytes(canvas: HTMLCanvasElement): Promise<Uint8Array> {
@@ -569,7 +578,7 @@ async function renderModuleDividerCanvasBytes(group: ModuleTocGroup): Promise<Ui
 
   // Soft upper color wash tinted with module accent
   const washGrad = ctx.createLinearGradient(28, 0, w, 390);
-  washGrad.addColorStop(0, group.softColor);
+  washGrad.addColorStop(0, safeCanvasColor(group.softColor, 'rgba(22, 101, 52, 0.12)'));
   washGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
   ctx.fillStyle = washGrad;
   ctx.fillRect(28, 0, w - 28, 390);
@@ -1030,7 +1039,7 @@ export async function buildPrintablePolycopPdf(params: {
         ? applyLessonOrder(mod.id, rawModLessons)
         : sortLessonsIntelligently(rawModLessons, mod);
 
-    const tone = getModuleTone(mod.artworkKey, mod.code, mod.title);
+    const tone = getModulePrintColors(mod.artworkKey, mod.code, mod.title);
     const displayMap = buildSmartLessonDisplayMap(orderedModLessons, mod);
 
     groupedModules.push({
@@ -1046,7 +1055,7 @@ export async function buildPrintablePolycopPdf(params: {
 
   const remaining = selectedLessons.filter((l) => !assigned.has(l.id));
   if (remaining.length > 0) {
-    const tone = getModuleTone('other', 'AUTRES', 'Autres cours');
+    const tone = getModulePrintColors('other', 'AUTRES', 'Autres cours');
     const orderedRem = sortLessonsIntelligently(remaining);
     groupedModules.push({
       moduleId: '__other__',
